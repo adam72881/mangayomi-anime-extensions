@@ -8,7 +8,7 @@ const mangayomiSources = [
         "typeSource": "single",
         "isNsfw": true,
         "itemType": 1,
-        "version": "1.0.0",
+        "version": "1.0.1",
         "dateFormat": "",
         "dateFormatLocale": "",
         "pkgPath": "anime/src/it/soop.js",
@@ -44,50 +44,42 @@ const CDN_MAP = { gs_cdn: "gs_cdn_pc_web", lg_cdn: "lg_cdn_pc_web" };
 const CDN_BAD = { gs_cdn: 1, gs_cdn_chromecast: 1, lg_cdn_chromecast: 1, gs_cdn_pc_app: 1, kt_cdn: 1 };
 const CDN_NEXT = ["gcp_cdn", "gs_cdn_pc_web", "lg_cdn_pc_web", "gs_cdn_mobile_web", "lg_cdn_mobile_web", "azure_cdn", "aws_cf"];
 
-// Prima pagina delle categorie del sito, ordinate per spettatori (5 dicembre 2026).
-// Il valore è il numero che selectType=cate accetta davvero.
+// Il numero di categoria ha 8 cifre: le prime 4 sono il gruppo del sito
+// (elenco categorie, 5 dicembre 2026). Fuori da Popolari, Ultimi e ricerca:
+//   0004 giochi PC (LoL, StarCraft, PUBG, «altri giochi», anche i videogiochi di calcio)
+//   0036 giochi mobile
+//   0072 LCK, 0088 SOOPER LEAGUE (esport)
+//   0037 calcio (Premier League, Champions, nazionale)
+//   0057 sport (biliardo, golf, nuoto, fitness)
+//   0019 arti marziali, 0014 baseball, 0069 basket, 0084 sport amatoriali
+//   0098 motorsport, 0105 KBO
+var DROP_GROUP = {
+    "0004": 1, "0036": 1, "0072": 1, "0088": 1,
+    "0037": 1, "0057": 1, "0019": 1, "0014": 1,
+    "0069": 1, "0084": 1, "0098": 1, "0105": 1,
+};
+
+function isGameOrSport(cateNo) {
+    var no = padCate(cateNo);
+    return no.length >= 4 && !!DROP_GROUP[no.substring(0, 4)];
+}
+
+// Solo le categorie che restano, quelle che selectType=cate accetta davvero.
 const CATEGORIES = [
     ["", "Tutte"],
     ["00130000", "Talk / Cam"],
-    ["00040019", "League of Legends"],
-    ["00040070", "FC Online"],
     ["00810000", "Virtual"],
-    ["00040121", "Altri giochi"],
-    ["00040001", "StarCraft"],
-    ["00040066", "PUBG"],
-    ["00040005", "Sudden Attack"],
-    ["00040017", "Minecraft"],
-    ["00370011", "Premier League"],
-    ["00040032", "MapleStory"],
     ["00020007", "Hobby"],
-    ["00040427", "World of Warcraft: Forever"],
-    ["00040131", "VRChat"],
     ["00330000", "Mukbang"],
-    ["00040016", "StarCraft II"],
-    ["00040075", "Teamfight Tactics"],
-    ["00040110", "Valorant"],
     ["00030001", "Musica e ballo"],
-    ["00360144", "템빨: Overgeared"],
-    ["00040158", "MapleStory Worlds"],
     ["00590000", "Doppiaggio / Radio"],
     ["00030002", "Musica in streaming"],
     ["00740000", "Viaggi"],
     ["00020009", "Arte"],
-    ["00040387", "프로젝트 제타"],
-    ["00360126", "Aion 2"],
     ["00270006", "Criptovalute"],
-    ["00360031", "PUBG Mobile"],
-    ["00360141", "Realm of Dokkaebi"],
-    ["00040163", "Tekken 8"],
-    ["00040007", "Special Force"],
-    ["00040058", "Overwatch"],
     ["00670000", "Pesca"],
-    ["00040043", "Tales Runner"],
-    ["00040189", "Project Zomboid"],
-    ["00040008", "Giochi retro"],
-    ["00040425", "EA Sports FC 27"],
-    ["00040096", "천하제일상 거상"],
-    ["00190004", "Arti marziali"],
+    ["00020011", "Oroscopo"],
+    ["00580000", "Animali"],
 ];
 
 // Stessi termini di rule34tv.js. Il controllo non si disattiva.
@@ -383,6 +375,7 @@ class DefaultExtension extends MProvider {
     keep(item) {
         if (!item || !item.id) return false;
         if (blockedReason(item)) return false;
+        if (isGameOrSport(item.cateNo)) return false;
         if (textBlocked(item)) return false;
         return true;
     }
@@ -429,31 +422,54 @@ class DefaultExtension extends MProvider {
             items.sort(function (a, b) { return (b.viewers || 0) - (a.viewers || 0); });
         }
         var total = parseInt(data.data.totalCount, 10) || 0;
-        var self = this;
         return {
-            list: items.map(function (item) { return self.card(item); }),
-            hasNextPage: rows.length > 0 && page * PER_PAGE < total,
+            items: items,
+            hasNext: rows.length > 0 && page * PER_PAGE < total,
         };
     }
 
-    async liveFilled(page, order, cate) {
-        var current = page || 1;
-        var parsed = await this.livePage(current, order, cate);
-        var extra = 0;
-        while (!parsed.list.length && parsed.hasNextPage && extra < 3) {
-            extra++;
-            current++;
-            parsed = await this.livePage(current, order, cate);
+    // Le prime pagine dell'API sono quasi tutte giochi e sport. Si continua a
+    // leggere finché la pagina dell'app è piena, o finché il sito non ha altro.
+    async filteredLive(page, order, cate) {
+        var start = ((page || 1) - 1) * PER_PAGE;
+        var need = start + PER_PAGE;
+        var items = [];
+        var seen = {};
+        var apiPage = 1;
+        var apiMore = true;
+        var guard = 0;
+        while (items.length < need && apiMore && guard < 20) {
+            guard++;
+            var batch = await this.livePage(apiPage, order, cate);
+            apiPage++;
+            apiMore = batch.hasNext;
+            for (var i = 0; i < batch.items.length; i++) {
+                var item = batch.items[i];
+                if (seen[item.id]) continue;
+                seen[item.id] = true;
+                items.push(item);
+            }
         }
-        return parsed;
+        var slice = items.slice(start, start + PER_PAGE);
+        if (order === "broad_start") {
+            slice.sort(function (a, b) { return String(b.start).localeCompare(String(a.start)); });
+        } else {
+            slice.sort(function (a, b) { return (b.viewers || 0) - (a.viewers || 0); });
+        }
+        var self = this;
+        var hasNext = items.length > start + PER_PAGE || (apiMore && slice.length === PER_PAGE);
+        return {
+            list: slice.map(function (item) { return self.card(item); }),
+            hasNextPage: hasNext,
+        };
     }
 
     async getPopular(page) {
-        return this.liveFilled(page || 1, "view_cnt", "");
+        return this.filteredLive(page || 1, "view_cnt", "");
     }
 
     async getLatestUpdates(page) {
-        return this.liveFilled(page || 1, "broad_start", "");
+        return this.filteredLive(page || 1, "broad_start", "");
     }
 
     targetOf(text) {
@@ -489,44 +505,71 @@ class DefaultExtension extends MProvider {
         if (target && target.id) {
             return { list: [{ name: target.id, imageUrl: "", link: BASE + "/" + target.id, author: target.id }], hasNextPage: false };
         }
-        if (!text) return this.liveFilled(n, order, cate);
-        var url = SEARCH + "?m=liveSearch&szKeyword=" + encodeURIComponent(text)
-            + "&szOrder=" + order
-            + "&nPageNo=" + n
-            + "&nListCnt=" + PER_PAGE
-            + "&szPlatform=pc";
-        var data = await this.getJson(url);
-        if (!data || String(data.RESULT) !== "1") {
-            throw new Error("SOOP non ha dato i risultati della ricerca. Tocca Riprova.");
-        }
-        var rows = data.REAL_BROAD || [];
+        if (!text) return this.filteredLive(n, order, cate);
+        return this.searchLive(text, n, cate, order, target);
+    }
+
+    // Stessa esclusione di Popolari: giochi e sport non entrano, e si leggono
+    // altre pagine della ricerca se quelle rimaste sono poche.
+    async searchLive(text, page, cate, order, target) {
+        var start = (page - 1) * PER_PAGE;
+        var need = start + PER_PAGE;
         var items = [];
-        for (var i = 0; i < rows.length; i++) {
-            var item = asItem(rows[i]);
-            if (this.keep(item)) items.push(item);
+        var seen = {};
+        var exact = [];
+        var exactSeen = {};
+        var apiPage = 1;
+        var more = true;
+        var guard = 0;
+        var saw = false;
+        while (items.length < need && more && guard < 12) {
+            guard++;
+            var url = SEARCH + "?m=liveSearch&szKeyword=" + encodeURIComponent(text)
+                + "&szOrder=" + order
+                + "&nPageNo=" + apiPage
+                + "&nListCnt=" + PER_PAGE
+                + "&szPlatform=pc";
+            var data = await this.getJson(url);
+            if (!data || String(data.RESULT) !== "1") {
+                throw new Error("SOOP non ha dato i risultati della ricerca. Tocca Riprova.");
+            }
+            apiPage++;
+            var rows = data.REAL_BROAD || [];
+            if (rows.length) saw = true;
+            more = (data.HAS_MORE_LIST === true || String(data.HAS_MORE_LIST) === "true") && rows.length > 0;
+            for (var i = 0; i < rows.length; i++) {
+                var item = asItem(rows[i]);
+                if (!this.keep(item)) continue;
+                if (cate && item.cateNo !== cate) continue;
+                var hit = item.nick === text || item.id.toLowerCase() === text.toLowerCase();
+                if (hit) {
+                    if (!exactSeen[item.id]) {
+                        exactSeen[item.id] = true;
+                        exact.push(item);
+                    }
+                    continue;
+                }
+                if (seen[item.id]) continue;
+                seen[item.id] = true;
+                items.push(item);
+            }
+            if (page === 1 && exact.length) break;
         }
-        items = this.dedupe(items);
-        // Il tocco sul tag manda il nome dello streamer: si apre il suo canale,
-        // anche se in ricerca è scelta un'altra categoria.
-        var exact = items.filter(function (item) {
-            return item.nick === text || item.id.toLowerCase() === text.toLowerCase();
-        });
-        var more = data.HAS_MORE_LIST === true || String(data.HAS_MORE_LIST) === "true";
-        if (exact.length) {
-            items = exact;
-            more = false;
-        } else if (cate) {
-            items = items.filter(function (item) { return item.cateNo === cate; });
+        var self = this;
+        if (page === 1 && exact.length) {
+            return { list: exact.map(function (item) { return self.card(item); }), hasNextPage: false };
         }
-        if (!items.length && target && target.maybeId && n === 1) {
+        if (!items.length && !exact.length && target && target.maybeId && page === 1 && !saw) {
             return { list: [{ name: target.maybeId, imageUrl: "", link: BASE + "/" + target.maybeId, author: target.maybeId }], hasNextPage: false };
         }
-        items.sort(function (a, b) {
-            if (order === "broad_start") return String(b.start).localeCompare(String(a.start));
-            return (b.viewers || 0) - (a.viewers || 0);
-        });
-        var self = this;
-        return { list: items.map(function (item) { return self.card(item); }), hasNextPage: more && rows.length > 0 };
+        var slice = items.slice(start, start + PER_PAGE);
+        if (order === "broad_start") {
+            slice.sort(function (a, b) { return String(b.start).localeCompare(String(a.start)); });
+        } else {
+            slice.sort(function (a, b) { return (b.viewers || 0) - (a.viewers || 0); });
+        }
+        var hasNext = items.length > start + PER_PAGE || (more && slice.length === PER_PAGE);
+        return { list: slice.map(function (item) { return self.card(item); }), hasNextPage: hasNext };
     }
 
     userOf(url) {
@@ -897,7 +940,7 @@ class DefaultExtension extends MProvider {
         return [
             {
                 type_name: "HeaderFilter",
-                name: "Popolari: le dirette con più spettatori. Recenti: quelle appena iniziate. Cerca il nome dello streamer o una parola del titolo. Il primo tag della scheda è lo streamer: toccandolo si apre il suo canale. Le categorie sono quelle del sito. Dirette 19+, a pagamento o con password non compaiono: SOOP le riserva a un account con verifica d'identità coreana e l'estensione non aggira quel controllo. Titoli e tag che indicano minori sono esclusi.",
+                name: "Popolari: le dirette con più spettatori, senza giochi né sport. Recenti: quelle appena iniziate, stessa esclusione. Cerca il nome dello streamer o una parola del titolo. Il primo tag della scheda è lo streamer: toccandolo si apre il suo canale. Nei filtri restano talk, virtual, musica, radio, mangiate e il resto della vita quotidiana. Dirette 19+, a pagamento o con password non compaiono. Titoli e tag che indicano minori sono esclusi.",
             },
             { type_name: "SelectFilter", name: "Categoria", state: 0, values: options(CATEGORIES) },
             {

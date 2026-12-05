@@ -22,7 +22,7 @@ Estensioni anime e video per l'app [Mangayomi](https://github.com/kodjodevf/mang
 > | Chaturbate 🔞 | chaturbate.com | any | live cams: popular, new, search, gender and hashtag filters, followed rooms with your account |
 > | Stripchat 🔞 | stripchat.com | any | live cams: popular, new, gender and category filters, name search, quality picker |
 > | BongaCams 🔞 | bongacams.com | any | live cams: most viewers first, new, gender and language filters (Italian speakers…), name search, up to 1080p |
-| SOOP 🔞 | sooplive.com (ex AfreecaTV) | KO | live streams: most viewers, just started, site categories, streamer or title search; one «Diretta» at the highest quality; channel replays; 19+, paid and password streams stay closed |
+| SOOP 🔞 | sooplive.com (ex AfreecaTV) | KO | live streams without games or sports: most viewers, just started, talk, music, radio, mukbang; one «Diretta» at the highest quality |
 > | PandaTV 🔞 | pandalive.co.kr | KO | live: most viewers, newest, site sorts and categories, BJ or title search; one “Diretta” at the highest quality; 19+, fan, paid and password rooms stay closed; minor terms blocked |
 > | JAV Guru 🔞 | jav.guru | EN | paginated most-viewed, latest, search, all site categories; detail with cover, description and tags; stream up to 1080p |
 > | Rule34TV 🔞 | rule34tv.com | EN | 3D (MMD, Blender, SFM, Koikatsu): featured, hot, latest, artists, series, tags, search; one episode; minor terms blocked |
@@ -64,6 +64,7 @@ Poi in **Browse → Anime Extensions** installa le sorgenti che vuoi. Per gli ag
 ## Ultime novità
 
 - **PandaTV 1.0.0** — nuova estensione per le dirette di pandalive.co.kr. Popolari sono quelle con più spettatori, Recenti le ultime andate in onda. Ordini del sito (spettatori, in evidenza, recenti, LIVE+, NEW BJ) e le sue categorie. Ricerca per BJ, titolo o link. Scheda con miniatura dal vivo, titolo, BJ, spettatori e categoria; il BJ è il primo tag e apre il canale. Un solo «Diretta», qualità più alta, senza Auto. 19+, fan, pagamento e password non si aprono. I minori sono sempre esclusi. Sulla TV Tizen l'elenco può non aprirsi, perché il sito non consegna questi dati a un altro indirizzo.
+- **SOOP 1.0.1** — da Popolari, Recenti e dalla ricerca senza categoria escono i giochi e gli sport (anche esport, calcio e le sottocategorie). Nei filtri restano talk, virtual, musica, radio, mangiate e il resto. Le pagine si riempiono lo stesso, leggendo più pagine del sito.
 - **SOOP 1.0.0** — nuova estensione per le dirette di SOOP (ex AfreecaTV, sooplive.com). Popolari sono le dirette con più spettatori, Recenti quelle appena iniziate. Le categorie sono quelle del sito. Si cerca per streamer o per titolo: la scheda ha miniatura dal vivo, titolo, nome, spettatori e categoria. Il primo tag è lo streamer e apre il suo canale. Un episodio «Diretta» parte dalla qualità più alta, senza Auto. Se è offline lo dice. Ci sono anche le repliche del canale. Le dirette 19+, a pagamento o con password non si aprono. I minori sono sempre esclusi.
 - **Rule34Video 1.0.0** — nuova estensione per rule34video.com. Popolari è Più visti di sempre, Recenti gli ultimi caricati. Più visti e Più votati hanno oggi, settimana, mese e sempre. Tipo (Straight, Gay, Futa, Music, Iwara), durata, qualità, data di caricamento e chi ha caricato sono i filtri del sito. Artisti, utenti, tag, categorie e personaggi. La scheda ha un solo «Episodio 1», con miniatura, titolo, chi ha caricato, durata e visualizzazioni. Il video parte dalla qualità più alta (fino a 4K). I minori sono sempre esclusi. For you è solo per chi ha l'account, quindi non c'è.
 - **Rule34TV 1.0.1** — la scheda di un video ha solo «Episodio 1». L'artista è un genere, senza «verified»: toccarlo (o cercare il nome) apre i suoi video. Stesso discorso per serie e tag. Niente compilation: il sito non ce l'ha.
@@ -126,7 +127,7 @@ Tutte le versioni: [CHANGELOG](CHANGELOG.md) · Stato tecnico e come continuare:
 | **PMVHaven** | 1.7.0 | pmvhaven.com | EN | PMV 18+: qualità a scelta, ordini, categorie, Asiatiche (titoli CJK), ricerca, playlist, profili, «Mai visti» |
 | **Rule34TV** | 1.0.1 | rule34tv.com | EN | Animazioni 3D 18+: Hot, recenti, artisti, serie, tag; un solo episodio per video; minori esclusi |
 | **Rule34Video** | 1.0.0 | rule34video.com | EN | Archivio 3D 18+: più visti, recenti, voti, artisti, utenti, tag, personaggi; MP4 fino a 4K; un solo episodio; minori esclusi |
-| **SOOP** | 1.0.0 | sooplive.com | KO | Dirette 18+: più spettatori, appena iniziate, categorie del sito, ricerca per streamer o titolo; «Diretta» alla qualità più alta; repliche del canale; 19+, a pagamento e con password escluse |
+| **SOOP** | 1.0.1 | sooplive.com | KO | Dirette 18+ senza giochi né sport: più spettatori, appena iniziate, talk, musica, radio, mangiate; «Diretta» alla qualità più alta |
 | **PandaTV** | 1.0.0 | pandalive.co.kr | KO | Dirette 18+: più spettatori, recenti, categorie del sito, ricerca BJ o titolo; un solo «Diretta» alla qualità più alta; 19+, fan, pagamento e password chiusi; minori esclusi |
 
 Se un sito cambia dominio: apri le impostazioni della sorgente e aggiorna il campo **Dominio**.
