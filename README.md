@@ -22,6 +22,7 @@ Estensioni anime e video per l'app [Mangayomi](https://github.com/kodjodevf/mang
 > | Chaturbate 🔞 | chaturbate.com | any | live cams: popular, new, search, gender and hashtag filters, followed rooms with your account |
 > | Stripchat 🔞 | stripchat.com | any | live cams: popular, new, gender and category filters, name search, quality picker |
 > | BongaCams 🔞 | bongacams.com | any | live cams: most viewers first, new, gender and language filters (Italian speakers…), name search, up to 1080p |
+| SOOP 🔞 | sooplive.com (ex AfreecaTV) | KO | live streams: most viewers, just started, site categories, streamer or title search; one «Diretta» at the highest quality; channel replays; 19+, paid and password streams stay closed |
 > | JAV Guru 🔞 | jav.guru | EN | paginated most-viewed, latest, search, all site categories; detail with cover, description and tags; stream up to 1080p |
 > | Rule34TV 🔞 | rule34tv.com | EN | 3D (MMD, Blender, SFM, Koikatsu): featured, hot, latest, artists, series, tags, search; one episode; minor terms blocked |
 > | Rule34Video 🔞 | rule34video.com | EN | 3D archive: popular, latest, top rated, most viewed, artists, uploaders, tags, characters; MP4 up to 4K; minor terms blocked |
@@ -61,6 +62,7 @@ Poi in **Browse → Anime Extensions** installa le sorgenti che vuoi. Per gli ag
 
 ## Ultime novità
 
+- **SOOP 1.0.0** — nuova estensione per le dirette di SOOP (ex AfreecaTV, sooplive.com). Popolari sono le dirette con più spettatori, Recenti quelle appena iniziate. Le categorie sono quelle del sito. Si cerca per streamer o per titolo: la scheda ha miniatura dal vivo, titolo, nome, spettatori e categoria. Il primo tag è lo streamer e apre il suo canale. Un episodio «Diretta» parte dalla qualità più alta, senza Auto. Se è offline lo dice. Ci sono anche le repliche del canale. Le dirette 19+, a pagamento o con password non si aprono. I minori sono sempre esclusi.
 - **Rule34Video 1.0.0** — nuova estensione per rule34video.com. Popolari è Più visti di sempre, Recenti gli ultimi caricati. Più visti e Più votati hanno oggi, settimana, mese e sempre. Tipo (Straight, Gay, Futa, Music, Iwara), durata, qualità, data di caricamento e chi ha caricato sono i filtri del sito. Artisti, utenti, tag, categorie e personaggi. La scheda ha un solo «Episodio 1», con miniatura, titolo, chi ha caricato, durata e visualizzazioni. Il video parte dalla qualità più alta (fino a 4K). I minori sono sempre esclusi. For you è solo per chi ha l'account, quindi non c'è.
 - **Rule34TV 1.0.1** — la scheda di un video ha solo «Episodio 1». L'artista è un genere, senza «verified»: toccarlo (o cercare il nome) apre i suoi video. Stesso discorso per serie e tag. Niente compilation: il sito non ce l'ha.
 - **Rule34TV 1.0.0** — nuova estensione per rule34tv.com. Popolari è Hot di sempre, Recenti gli ultimi caricati. In evidenza, Hot con i periodi del sito, artisti, serie e tag, con i video a pagine. Scheda con artista, durata e visualizzazioni. Il sito non ha più votati, durata minima né ordine casuale. I minori sono sempre esclusi.
@@ -122,6 +124,7 @@ Tutte le versioni: [CHANGELOG](CHANGELOG.md) · Stato tecnico e come continuare:
 | **PMVHaven** | 1.7.0 | pmvhaven.com | EN | PMV 18+: qualità a scelta, ordini, categorie, Asiatiche (titoli CJK), ricerca, playlist, profili, «Mai visti» |
 | **Rule34TV** | 1.0.1 | rule34tv.com | EN | Animazioni 3D 18+: Hot, recenti, artisti, serie, tag; un solo episodio per video; minori esclusi |
 | **Rule34Video** | 1.0.0 | rule34video.com | EN | Archivio 3D 18+: più visti, recenti, voti, artisti, utenti, tag, personaggi; MP4 fino a 4K; un solo episodio; minori esclusi |
+| **SOOP** | 1.0.0 | sooplive.com | KO | Dirette 18+: più spettatori, appena iniziate, categorie del sito, ricerca per streamer o titolo; «Diretta» alla qualità più alta; repliche del canale; 19+, a pagamento e con password escluse |
 
 Se un sito cambia dominio: apri le impostazioni della sorgente e aggiorna il campo **Dominio**.
 

@@ -1,5 +1,13 @@
 # Novità
 
+## SOOP 1.0.0
+
+- **Nuova estensione per le dirette di SOOP** (ex AfreecaTV). sooplive.co.kr e play.sooplive.co.kr portano a sooplive.com. Popolari sono le dirette con più spettatori, Recenti quelle appena iniziate. In ricerca ci sono le categorie della prima pagina del sito (Talk / Cam, League of Legends, PUBG, Minecraft…) e l'ordine più spettatori o più recenti. Si cerca il nome dello streamer o una parola del titolo. La scheda ha la miniatura dal vivo, il titolo, lo streamer, gli spettatori e la categoria. Il primo tag è lo streamer: toccandolo si apre il suo canale.
+- C'è un solo episodio «Diretta», e parte dalla qualità più alta (1080p, poi 720p, 540p, 360p). Non c'è Auto. Sulla TV resta solo la qualità più alta (per una replica divisa in parti, la più alta di ogni parte). Se lo streamer è offline, la scheda lo dice. Sotto la diretta ci sono le repliche pubbliche del canale.
+- Le dirette 19+, a pagamento o con password non compaiono. Aprendone una a mano, il messaggio lo dice. Senza account il sito, per una diretta 19+, risponde che serve l'accesso e non dà la playlist; per una diretta con password non dà il video. L'estensione non aggira questi controlli e non salva un login.
+- Playlist e segmenti di una diretta pubblica e di una replica rispondono anche senza Cookie, Referer e User-Agent. Sulla TV Tizen, che toglie quegli header e non ha la WebView, il file è un MPEG-TS (diretta) o un MP4 a pezzi (replica) con video e audio già insieme.
+- I titoli e i tag che indicano minori sono esclusi, con la stessa lista di Rule34TV. La ricerca di quei termini viene rifiutata.
+
 ## Rule34Video 1.0.0
 
 - **Nuova estensione per rule34video.com.** Popolari è Più visti di sempre, Recenti gli ultimi caricati. In ricerca: Più visti e Più votati con oggi, settimana, mese e sempre; tipo Straight, Gay, Futa, Music e Iwara; ordine più recenti, più visti, più votati, più lunghi e casuale; durata (sotto 1 minuto, 1–5, 5–20, oltre 20), qualità (720p, 1080p, 4K) e data di caricamento, come sul sito. Artisti (modelli), utenti, tag, categorie e personaggi. Cercare un nome apre la pagina giusta: è quello che fa Mangayomi toccando un genere. Il primo genere è chi ha caricato il video, senza «verified».
