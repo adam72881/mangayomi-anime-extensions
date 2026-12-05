@@ -1,5 +1,12 @@
 # Novità
 
+## PandaTV 1.0.0
+
+- **Nuova estensione per le dirette di PandaTV (pandalive.co.kr).** Popolari sono quelle con più spettatori, Recenti le ultime andate in onda. In ricerca: gli ordini della pagina LIVE (più spettatori, in evidenza, più recenti, LIVE+ senza ritardo, NEW BJ) e le categorie del sito (personali, musica, giochi, sport, altro, talk, mangiate, istruzione, shopping, adulti). Si cerca il nome del BJ, il titolo, oppure si incolla il link. La scheda ha la miniatura dal vivo, il titolo, il BJ, gli spettatori e la categoria. Il BJ è il primo tag: toccarlo apre il canale. C'è un solo episodio, «Diretta», e parte dalla qualità più alta, senza Auto. Sulla TV resta solo quella qualità; se l'audio è un flusso a parte, viaggia col video.
+- Chi ha pagato per stare in cima all'elenco non passa davanti a chi ha più spettatori o è appena andato in onda. Se il BJ è offline si dice. Le dirette 19+, solo per fan, a pagamento o con password non partono: cercando quel BJ si vede perché. Non si aggirano. Un login salvato, come su Chaturbate, non le aprirebbe da fuori Corea: il sito blocca l'accesso dall'estero e la verifica 19+ è un controllo a parte.
+- Titoli e tag che indicano minori sono esclusi, con la stessa lista delle altre estensioni e le stesse parole in coreano. Il filtro non si disattiva.
+- Sulla TV Tizen l'elenco può non aprirsi: il sito consegna questi dati al proprio indirizzo, e quell'app li chiede da un altro. Telefono e Fire TV non passano da quel browser e questo limite non ce l'hanno.
+
 ## SOOP 1.0.0
 
 - **Nuova estensione per le dirette di SOOP** (ex AfreecaTV). sooplive.co.kr e play.sooplive.co.kr portano a sooplive.com. Popolari sono le dirette con più spettatori, Recenti quelle appena iniziate. In ricerca ci sono le categorie della prima pagina del sito (Talk / Cam, League of Legends, PUBG, Minecraft…) e l'ordine più spettatori o più recenti. Si cerca il nome dello streamer o una parola del titolo. La scheda ha la miniatura dal vivo, il titolo, lo streamer, gli spettatori e la categoria. Il primo tag è lo streamer: toccandolo si apre il suo canale.
