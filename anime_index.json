@@ -220,6 +220,28 @@
     "notes": ""
   },
   {
+    "name": "PandaTV",
+    "id": 9021847365,
+    "baseUrl": "https://www.pandalive.co.kr",
+    "lang": "ko",
+    "typeSource": "single",
+    "iconUrl": "https://www.google.com/s2/favicons?sz=64&domain=pandalive.co.kr",
+    "dateFormat": "",
+    "dateFormatLocale": "",
+    "isNsfw": true,
+    "hasCloudflare": false,
+    "sourceCodeUrl": "https://raw.githubusercontent.com/adam72881/mangayomi-anime-extensions/main/src/pandatv.js",
+    "apiUrl": "https://api.pandalive.co.kr",
+    "version": "1.0.0",
+    "isManga": false,
+    "itemType": 1,
+    "isFullData": false,
+    "appMinVerReq": "0.5.0",
+    "additionalParams": "",
+    "sourceCodeLanguage": 1,
+    "notes": ""
+  },
+  {
     "name": "JAV Guru",
     "id": 8841203391,
     "baseUrl": "https://jav.guru",
