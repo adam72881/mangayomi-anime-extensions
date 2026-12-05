@@ -7,6 +7,11 @@
 - Titoli e tag che indicano minori sono esclusi, con la stessa lista delle altre estensioni e le stesse parole in coreano. Il filtro non si disattiva.
 - Sulla TV Tizen l'elenco può non aprirsi: il sito consegna questi dati al proprio indirizzo, e quell'app li chiede da un altro. Telefono e Fire TV non passano da quel browser e questo limite non ce l'hanno.
 
+## SOOP 1.0.1
+
+- **Niente giochi né sport.** Popolari, Recenti e la ricerca senza una categoria non mostrano più quelle dirette: giochi per PC e mobile, esport (LCK compreso), calcio, baseball, basket, arti marziali e gli altri sport. Il gruppo è quello del numero di categoria del sito, quindi entra anche una sottocategoria nuova dello stesso tipo. Nei filtri restano Talk / Cam, Virtual, Hobby, Mukbang, musica, radio, viaggi, arte, criptovalute, pesca, oroscopo e animali.
+- Se dopo il filtro la pagina sarebbe corta, si leggono altre pagine del sito finché ce ne sono abbastanza. Diretta, qualità, tag dello streamer, minori e 19+ restano come nella 1.0.0.
+
 ## SOOP 1.0.0
 
 - **Nuova estensione per le dirette di SOOP** (ex AfreecaTV). sooplive.co.kr e play.sooplive.co.kr portano a sooplive.com. Popolari sono le dirette con più spettatori, Recenti quelle appena iniziate. In ricerca ci sono le categorie della prima pagina del sito (Talk / Cam, League of Legends, PUBG, Minecraft…) e l'ordine più spettatori o più recenti. Si cerca il nome dello streamer o una parola del titolo. La scheda ha la miniatura dal vivo, il titolo, lo streamer, gli spettatori e la categoria. Il primo tag è lo streamer: toccandolo si apre il suo canale.
