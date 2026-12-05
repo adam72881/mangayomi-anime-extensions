@@ -8,7 +8,7 @@ const mangayomiSources = [
         "typeSource": "single",
         "isNsfw": true,
         "itemType": 1,
-        "version": "1.3.5",
+        "version": "1.3.6",
         "dateFormat": "",
         "dateFormatLocale": "",
         "pkgPath": "anime/src/it/chaturbate.js",
@@ -128,17 +128,17 @@ class DefaultExtension extends MProvider {
         // lo stesso accesso. Il sito la chiede di nuovo dopo un po' di inattività.
         if ((res.statusCode === 401 || res.statusCode === 403 || res.statusCode === 451 || !/^\s*[\[{]/.test(body)) && /verify your age|age[ _-]?verif|ageverif|visitors in italy|yoti|agekey|face ?scan|age_gate|agegate/i.test(body.slice(0, 200000)) ||
             /^\s*\{/.test(body) && /"(?:code|error|detail|status)"\s*:\s*"[^"]*age[ _-]?verif/i.test(body.slice(0, 2000))) {
-            throw new Error("Chaturbate chiede la verifica dell'età (obbligatoria in Italia). Tocca Webview, scegli un metodo (Yoti, Face Scan o AgeKey) e completala, poi torna qui e tocca Riprova. Dopo un po' di inattività il sito la chiede di nuovo.");
+            throw new Error(this.erroreEta());
         }
         if (res.statusCode === 403 || res.statusCode === 429 || /<title>\s*(just a moment|attention required)/i.test(body)) {
-            throw new Error("Chaturbate chiede una verifica. Tocca Webview, superala e poi tocca Riprova.");
+            throw new Error(this.erroreControllo());
         }
         if (res.statusCode === 404) return null;
         if (res.statusCode >= 400) throw new Error("Chaturbate ha risposto con errore " + res.statusCode + ". Tocca Riprova.");
         try {
             return JSON.parse(body);
         } catch (e) {
-            throw new Error("Chaturbate ha risposto con una pagina invece che con l'elenco: probabilmente chiede una verifica (età o sicurezza). Tocca Webview, completala e poi tocca Riprova.");
+            throw new Error(this.errorePagina());
         }
     }
 
@@ -195,6 +195,27 @@ class DefaultExtension extends MProvider {
 
     setting(key) {
         try { return new SharedPreferences().get(key); } catch (e) { return null; }
+    }
+
+    // L'app della TV espone Mly. Sul telefono questo nome non c'è: il resto
+    // dell'estensione resta com'è (Webview, più qualità, partenza da 1080p).
+    onTv() {
+        try { return typeof Mly !== "undefined" && !!(Mly && Mly.runtime); } catch (e) { return false; }
+    }
+
+    erroreEta() {
+        if (this.onTv()) return "Chaturbate chiede la verifica dell'età o l'accesso. Premi «Accesso»: la pagina si apre in questa app. Completa Yoti (anche con il QR del telefono) oppure entra nel tuo account, poi premi Indietro. Resta salvato. La verifica non si aggira.";
+        return "Chaturbate chiede la verifica dell'età (obbligatoria in Italia). Tocca Webview, scegli un metodo (Yoti, Face Scan o AgeKey) e completala, poi torna qui e tocca Riprova. Dopo un po' di inattività il sito la chiede di nuovo.";
+    }
+
+    erroreControllo() {
+        if (this.onTv()) return "Chaturbate chiede un controllo del browser. Premi «Accesso», completalo nella pagina e premi Indietro. Resta salvato. Il controllo non si aggira.";
+        return "Chaturbate chiede una verifica. Tocca Webview, superala e poi tocca Riprova.";
+    }
+
+    errorePagina() {
+        if (this.onTv()) return "Chaturbate ha risposto con una pagina invece che con i dati: chiede la verifica dell'età o un controllo. Premi «Accesso», completalo e premi Indietro. Resta salvato.";
+        return "Chaturbate ha risposto con una pagina invece che con l'elenco: probabilmente chiede una verifica (età o sicurezza). Tocca Webview, completala e poi tocca Riprova.";
     }
 
     // Popolari: le camgirl in diretta, prima quelle con più spettatori; oppure,
@@ -263,6 +284,7 @@ class DefaultExtension extends MProvider {
     }
 
     async getVideoList(url) {
+        if (this.onTv()) return this.videoOnTv(url);
         var user = this.user(url);
         var ctx = await this.context(user);
         if (ctx.room_status !== "public" || !ctx.hls_source) {
@@ -306,6 +328,42 @@ class DefaultExtension extends MProvider {
                 audios: [{ file: audio, label: "Audio" }],
             };
         });
+    }
+
+    // Sulla TV una sola voce: la qualità più alta della stanza, audio compreso.
+    // Niente «Auto» e niente scelta. Il link principale si legge una volta;
+    // al lettore arriva la variante, che si può riaprire.
+    async videoOnTv(url) {
+        var user = this.user(url);
+        var ctx = await this.context(user);
+        if (ctx.room_status !== "public" || !ctx.hls_source) {
+            var st = STATUS_TEXT[ctx.room_status] || "offline";
+            throw new Error(user + " non è in diretta pubblica adesso (" + st.toLowerCase() + "). Riprova più tardi o scegli un'altra stanza.");
+        }
+        var headers = { "Referer": BASE + "/" + user + "/", "Origin": BASE, "User-Agent": UA };
+        var picked = await this.bestVariant(String(ctx.hls_source), headers);
+        if (!picked) {
+            var again = await this.context(user);
+            if (!again.hls_source) throw new Error(user + " ha appena chiuso la diretta.");
+            picked = await this.bestVariant(String(again.hls_source), headers);
+            if (!picked) {
+                var fresh = String(again.hls_source);
+                return [{ url: fresh, originalUrl: fresh, quality: "Massima", headers: headers }];
+            }
+        }
+        var label = picked.height ? (picked.height + "p" + (picked.fps >= 50 ? "60" : "")) : "Massima";
+        var item = { url: picked.url, originalUrl: picked.url, quality: label, headers: headers };
+        if (picked.audio) item.audios = [{ file: picked.audio, label: "Audio" }];
+        return [item];
+    }
+
+    async bestVariant(src, headers) {
+        var master = "";
+        try { master = String((await this.client.get(src, headers)).body || ""); } catch (e) {}
+        var list = this.variants(master, src);
+        if (!list.length) return null;
+        var withAudio = list.filter(function (v) { return v.audio; });
+        return (withAudio.length ? withAudio : list)[0];
     }
 
     async readVariants(src, headers) {
