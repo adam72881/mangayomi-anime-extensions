@@ -8,7 +8,7 @@ const mangayomiSources = [
         "typeSource": "single",
         "isNsfw": true,
         "itemType": 1,
-        "version": "1.0.0",
+        "version": "1.0.1",
         "dateFormat": "",
         "dateFormatLocale": "",
         "pkgPath": "anime/src/it/rule34tv.js",
@@ -531,6 +531,32 @@ class DefaultExtension extends MProvider {
         return "";
     }
 
+    // Artista, poi serie, poi tag: lo slug del nome deve essere proprio quella pagina.
+    async exactEntity(text) {
+        var slug = slugify(text);
+        if (!slug || hasMinorMark(slug) || hasMinorMark(slug.replace(/-/g, " "))) return null;
+        var base = this.getBaseUrl();
+        var kinds = ["artist", "series", "tag"];
+        var self = this;
+        var pages = await pool(kinds, 3, function (kind) {
+            return self.getHtml(base + self.entityPath(kind, slug));
+        });
+        var hits = [];
+        for (var i = 0; i < kinds.length; i++) {
+            var page = pages[i];
+            if (!page || self.isMissing(page)) continue;
+            if (!parseVideos(page.body).length) continue;
+            hits.push(kinds[i]);
+        }
+        if (!hits.length) return null;
+        // Una sola pagina: è quella (Femdom68 è solo un artista, «high heels» solo un tag).
+        // Se lo stesso nome è serie e anche un artista omonimo (iwara), vale il catalogo.
+        if (hits.length === 1) return { kind: hits[0], slug: slug };
+        if (hits.indexOf("series") !== -1) return { kind: "series", slug: slug };
+        if (hits.indexOf("tag") !== -1) return { kind: "tag", slug: slug };
+        return { kind: "artist", slug: slug };
+    }
+
     async search(query, page, filters) {
         var text = String(query == null ? "" : query).trim();
         if (text) assertAllowedText(text);
@@ -561,6 +587,10 @@ class DefaultExtension extends MProvider {
         }
 
         if (text) {
+            // Il nome semplice, senza @, è la pagina dell'artista, della serie o del tag
+            // quando il sito ce l'ha. È quello che Mangayomi cerca toccando un genere.
+            var exact = await this.exactEntity(text);
+            if (exact) return this.entityVideos(exact.kind, exact.slug, ordine, n);
             return this.videoListingFilled(function (p) {
                 var url = self.getBaseUrl() + "/search?q=" + encodeURIComponent(text) + "&tab=videos&sort=" + (ordine === "views" ? "views" : "latest");
                 if (p > 1) url += "&videos_page=" + p;
@@ -653,7 +683,9 @@ class DefaultExtension extends MProvider {
                 if (!id || seen[id]) continue;
                 seen[id] = true;
                 if (!cover && v.img) cover = v.img;
-                var ch = { name: v.title || ("Video " + (chapters.length + 1)), url: absUrl(this.getBaseUrl(), v.href) };
+                // Solo «Episodio N»: un numero nel titolo (77133, 2026…) diventa
+                // per Mangayomi il numero dell'episodio e fa comparire «episodi mancanti».
+                var ch = { name: "Episodio " + (chapters.length + 1), url: absUrl(this.getBaseUrl(), v.href) };
                 if (v.img) ch.thumbnailUrl = v.img;
                 chapters.push(ch);
             }
@@ -671,16 +703,25 @@ class DefaultExtension extends MProvider {
         };
     }
 
+    pushGenre(genre, name) {
+        var n = String(name || "").replace(/\bverified\b/gi, " ").replace(/\s+/g, " ").trim();
+        if (!n || hasMinorMark(n)) return;
+        for (var i = 0; i < genre.length; i++) {
+            if (genre[i].toLowerCase() === n.toLowerCase()) return;
+        }
+        genre.push(n);
+    }
+
     async videoDetail(full) {
         var page = await this.getHtml(full);
         if (this.isMissing(page)) throw new Error("Questo video non esiste più su Rule34TV.");
         var html = page.body;
         var h1 = /<h1[^>]*>([\s\S]*?)<\/h1>/i.exec(html);
         var title = h1 ? stripTags(h1[1]) : pageTitle(html);
-        var artistBlock = this.sectionOf(html, "Artist");
+        var artistBlock = stripIcons(this.sectionOf(html, "Artist") || html);
         var artist = "";
-        var am = /model-card__name[^>]*>([\s\S]*?)<\/span>/i.exec(artistBlock || html);
-        if (am) artist = stripTags(stripIcons(am[1]));
+        var am = /model-card__name[^>]*>([\s\S]*?)<\/span>/i.exec(artistBlock);
+        if (am) artist = stripTags(am[1]).replace(/\bverified\b/gi, " ").replace(/\s+/g, " ").trim();
         var series = this.chipNames(this.sectionOf(html, "Series"), true);
         var tags = this.chipNames(this.sectionOf(html, "Tags"), false);
         if (hasMinorMark(title) || hasMinorMark(artist)) {
@@ -692,12 +733,15 @@ class DefaultExtension extends MProvider {
         for (var t = 0; t < tags.length; t++) {
             if (hasMinorMark(tags[t])) throw new Error("Questo video è escluso: titolo, tag o serie indicano minori.");
         }
+        var meta = /class="post-meta\b[^"]*"[^>]*>([\s\S]*?)<\/div>/i.exec(html);
+        var metaHtml = meta ? meta[1] : "";
         var views = "";
-        var vm = /visibility[\s\S]{0,120}<b>([^<]+)<\/b>/i.exec(html);
+        var vm = /visibility[\s\S]{0,80}<b>([^<]+)<\/b>/i.exec(metaHtml);
         if (vm) views = stripTags(vm[1]);
         var dur = "";
-        var dm = /schedule[\s\S]{0,120}<b>([^<]+)<\/b>/i.exec(html);
+        var dm = /schedule[\s\S]{0,80}<b>([^<]+)<\/b>/i.exec(metaHtml);
         if (dm) dur = stripTags(dm[1]);
+        if (!dur) dur = clockFromSchema(html);
         var about = "";
         var desc = /id="desc-clamp"[^>]*>([\s\S]*?)<\/div>/i.exec(html);
         if (desc) about = stripTags(desc[1]);
@@ -708,8 +752,9 @@ class DefaultExtension extends MProvider {
         var description = head.join(" · ");
         if (about) description = description ? (description + "\n\n" + about) : about;
         var genre = [];
-        for (var s = 0; s < series.length; s++) genre.push(series[s]);
-        for (var g = 0; g < tags.length; g++) genre.push(tags[g]);
+        this.pushGenre(genre, artist);
+        for (var s = 0; s < series.length; s++) this.pushGenre(genre, series[s]);
+        for (var g = 0; g < tags.length; g++) this.pushGenre(genre, tags[g]);
         var og = /property="og:image"[^>]*content="([^"]+)"/i.exec(html) || /content="([^"]+)"[^>]*property="og:image"/i.exec(html);
         var image = og ? decodeEntities(og[1]) : "";
         var when = "";
@@ -718,20 +763,13 @@ class DefaultExtension extends MProvider {
             var ms = Date.parse(time[1]);
             if (ms) when = String(ms);
         }
-        var chapter = { name: title || "Video", url: full };
+        // Un solo episodio, chiamato «Episodio 1» e nient'altro: il titolo del video
+        // è già il nome della scheda. I simili e gli altri video dell'artista non
+        // stanno qui; quelli dell'artista si aprono toccando il suo genere.
+        var chapter = { name: "Episodio 1", url: full };
         if (image) chapter.thumbnailUrl = image;
         if (when) chapter.dateUpload = when;
         var chapters = [chapter];
-        var similar = parseVideos(this.sectionOf(html, "You May Also Like"));
-        var selfId = videoIdOf(full);
-        for (var k = 0; k < similar.length; k++) {
-            var sim = similar[k];
-            if (!this.keepVideo(sim)) continue;
-            if (videoIdOf(sim.href) === selfId) continue;
-            var ch = { name: "Simile · " + (sim.title || "Video"), url: absUrl(this.getBaseUrl(), sim.href) };
-            if (sim.img) ch.thumbnailUrl = sim.img;
-            chapters.push(ch);
-        }
         var detail = {
             name: title || "Video",
             link: full,
@@ -844,7 +882,7 @@ class DefaultExtension extends MProvider {
         return [
             {
                 type_name: "HeaderFilter",
-                name: "Popolari è Hot di sempre. Recenti sono gli ultimi caricati. In evidenza è la fascia della home (solo la prima pagina). Hot usa i periodi del sito. Artisti, Serie e Tag: senza testo è l'elenco; con un nome e Mostra su Video si aprono i suoi video, a pagine. Si può anche scrivere @artista, #tag o serie:nome. Il sito non ha più votati, durata, durata minima né ordine casuale. I video che indicano minori non compaiono e la ricerca di quei termini viene rifiutata.",
+                name: "Popolari è Hot di sempre. Recenti sono gli ultimi caricati. In evidenza è la fascia della home (solo la prima pagina). Hot usa i periodi del sito. Artisti, Serie e Tag: senza testo è l'elenco; con un nome si aprono i suoi video, a pagine. Cercare il nome di un artista, di una serie o di un tag (anche senza @) apre quella pagina: è quello che fa Mangayomi toccando un genere. Il sito non ha compilation, playlist, più votati, durata minima né ordine casuale. I video che indicano minori non compaiono e la ricerca di quei termini viene rifiutata.",
             },
             {
                 type_name: "SelectFilter",
@@ -905,6 +943,17 @@ class DefaultExtension extends MProvider {
             },
         ];
     }
+}
+
+function clockFromSchema(html) {
+    var m = /"duration"\s*:\s*"PT(?:(\d+)H)?(?:(\d+)M)?(?:(\d+)S)?"/i.exec(html || "");
+    if (!m || (!m[1] && !m[2] && !m[3])) return "";
+    var h = parseInt(m[1] || "0", 10);
+    var min = parseInt(m[2] || "0", 10);
+    var s = parseInt(m[3] || "0", 10);
+    function pad(n) { return (n < 10 ? "0" : "") + n; }
+    if (h) return pad(h) + ":" + pad(min) + ":" + pad(s);
+    return pad(min) + ":" + pad(s);
 }
 
 function decodeURIComponentSafe(s) {
