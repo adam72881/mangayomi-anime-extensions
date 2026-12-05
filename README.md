@@ -23,6 +23,7 @@ Estensioni anime e video per l'app [Mangayomi](https://github.com/kodjodevf/mang
 > | Stripchat 🔞 | stripchat.com | any | live cams: popular, new, gender and category filters, name search, quality picker |
 > | BongaCams 🔞 | bongacams.com | any | live cams: most viewers first, new, gender and language filters (Italian speakers…), name search, up to 1080p |
 > | JAV Guru 🔞 | jav.guru | EN | paginated most-viewed, latest, search, all site categories; detail with cover, description and tags; stream up to 1080p |
+| Rule34TV 🔞 | rule34tv.com | EN | 3D (MMD, Blender, SFM, Koikatsu): featured, hot, latest, artists, series, tags, search; similar videos; minor terms blocked |
 > | Link universale 🔞 | any site | any | save any site in the settings: popular, latest and search adapt to it; or paste a video, series or site link |
 >
 > No Cloudflare/anti-bot bypass: logins only use your own account.
@@ -59,6 +60,7 @@ Poi in **Browse → Anime Extensions** installa le sorgenti che vuoi. Per gli ag
 
 ## Ultime novità
 
+- **Rule34TV 1.0.0** — nuova estensione per rule34tv.com. Popolari è Hot di sempre, Recenti gli ultimi caricati. In evidenza, Hot con i periodi del sito, artisti, serie e tag, con i video a pagine. Scheda con artista, durata, visualizzazioni e video simili. Il sito non ha più votati, durata minima né ordine casuale. I minori sono sempre esclusi.
 - **PMVHaven 1.7.0** — filtro Asiatiche: solo titoli con scrittura cinese, coreana o giapponese (Tutte, Cinese, Coreano, Giapponese). Non è la ricerca «asian», che sul sito è in inglese.
 - **JAV Guru 1.1.0** — Popolari è la classifica di tutti i più visti, con le pagine dopo (prima solo i 30 di oggi). Nel filtro ci sono tutte le categorie e i tag del sito: sceglierne una elenca i suoi video, pagina dopo pagina. Non ci sono minori, contenuti non consensuali, violenza, zoofilia e shock. Il video non cambia.
 - **AnimeSaturn 1.0.0** — nuova estensione per animesaturn.net (non 18+). Popolari sono gli anime in corso, Recenti le ultime uscite, con le pagine dopo. Ricerca e filtri del sito: generi, anno, stato, tipo, stagione, audio, Doppiato ITA / Sub ITA, ordinamento e studio. Scheda con trama intera, generi, stato e studio. Il file è un mp4 che parte senza Referer. Non c'è un altro indirizzo del sito che lo dia senza il Referer di play.saturncdn.net: su telefono e computer l'estensione lo invia; sulla TV Tizen fetch non può impostarlo e l'episodio non si apre. AnimeSaturn resta anche in Link universale.
@@ -115,6 +117,7 @@ Tutte le versioni: [CHANGELOG](CHANGELOG.md) · Stato tecnico e come continuare:
 | **HentaiWorld** | 2.8.0 | hentaiworld.me | IT | Hentai 18+: Sub ITA / Sub ENG / Dub ITA, generi, stato, trama |
 | **HypnoTube** | 1.4.1 | hypnotube.com | EN | Video 18+: categorie, ordini, ricerca, playlist, profili |
 | **PMVHaven** | 1.7.0 | pmvhaven.com | EN | PMV 18+: qualità a scelta, ordini, categorie, Asiatiche (titoli CJK), ricerca, playlist, profili, «Mai visti» |
+| **Rule34TV** | 1.0.0 | rule34tv.com | EN | Animazioni 3D 18+: Hot, recenti, artisti, serie, tag, simili; minori esclusi |
 
 Se un sito cambia dominio: apri le impostazioni della sorgente e aggiorna il campo **Dominio**.
 
