@@ -1,5 +1,9 @@
 # Novità
 
+## PandaTV 1.0.1
+
+- **Sulla TV la diretta non si scarica più nel browser.** Il CDN della playlist risponde 403 se mancano Referer e Origin, e la TV non può metterli su quella richiesta. L'estensione consegna il master con quegli header; l'app 0.3.11 prova hls.js e, se il CDN rifiuta, il lettore Samsung, che può inviarli. Sul telefono non cambia: si parte dalla qualità più alta, senza Auto. 19+, fan, pagamento e password restano chiusi.
+
 ## PandaTV 1.0.0
 
 - **Nuova estensione per le dirette di PandaTV (pandalive.co.kr).** Popolari sono quelle con più spettatori, Recenti le ultime andate in onda. In ricerca: gli ordini della pagina LIVE (più spettatori, in evidenza, più recenti, LIVE+ senza ritardo, NEW BJ) e le categorie del sito (personali, musica, giochi, sport, altro, talk, mangiate, istruzione, shopping, adulti). Si cerca il nome del BJ, il titolo, oppure si incolla il link. La scheda ha la miniatura dal vivo, il titolo, il BJ, gli spettatori e la categoria. Il BJ è il primo tag: toccarlo apre il canale. C'è un solo episodio, «Diretta», e parte dalla qualità più alta, senza Auto. Sulla TV resta solo quella qualità; se l'audio è un flusso a parte, viaggia col video.

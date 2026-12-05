@@ -63,6 +63,7 @@ Poi in **Browse → Anime Extensions** installa le sorgenti che vuoi. Per gli ag
 
 ## Ultime novità
 
+- **PandaTV 1.0.1** — sulla TV la playlist non si scarica più nel browser: il CDN vuole Referer e Origin, e li manda il lettore Samsung (app 0.3.11). Sul telefono si parte ancora dalla qualità più alta, senza Auto.
 - **PandaTV 1.0.0** — nuova estensione per le dirette di pandalive.co.kr. Popolari sono quelle con più spettatori, Recenti le ultime andate in onda. Ordini del sito (spettatori, in evidenza, recenti, LIVE+, NEW BJ) e le sue categorie. Ricerca per BJ, titolo o link. Scheda con miniatura dal vivo, titolo, BJ, spettatori e categoria; il BJ è il primo tag e apre il canale. Un solo «Diretta», qualità più alta, senza Auto. 19+, fan, pagamento e password non si aprono. I minori sono sempre esclusi. Sulla TV Tizen l'elenco può non aprirsi, perché il sito non consegna questi dati a un altro indirizzo.
 - **SOOP 1.0.1** — da Popolari, Recenti e dalla ricerca senza categoria escono i giochi e gli sport (anche esport, calcio e le sottocategorie). Nei filtri restano talk, virtual, musica, radio, mangiate e il resto. Le pagine si riempiono lo stesso, leggendo più pagine del sito.
 - **SOOP 1.0.0** — nuova estensione per le dirette di SOOP (ex AfreecaTV, sooplive.com). Popolari sono le dirette con più spettatori, Recenti quelle appena iniziate. Le categorie sono quelle del sito. Si cerca per streamer o per titolo: la scheda ha miniatura dal vivo, titolo, nome, spettatori e categoria. Il primo tag è lo streamer e apre il suo canale. Un episodio «Diretta» parte dalla qualità più alta, senza Auto. Se è offline lo dice. Ci sono anche le repliche del canale. Le dirette 19+, a pagamento o con password non si aprono. I minori sono sempre esclusi.
@@ -128,7 +129,7 @@ Tutte le versioni: [CHANGELOG](CHANGELOG.md) · Stato tecnico e come continuare:
 | **Rule34TV** | 1.0.1 | rule34tv.com | EN | Animazioni 3D 18+: Hot, recenti, artisti, serie, tag; un solo episodio per video; minori esclusi |
 | **Rule34Video** | 1.0.0 | rule34video.com | EN | Archivio 3D 18+: più visti, recenti, voti, artisti, utenti, tag, personaggi; MP4 fino a 4K; un solo episodio; minori esclusi |
 | **SOOP** | 1.0.1 | sooplive.com | KO | Dirette 18+ senza giochi né sport: più spettatori, appena iniziate, talk, musica, radio, mangiate; «Diretta» alla qualità più alta |
-| **PandaTV** | 1.0.0 | pandalive.co.kr | KO | Dirette 18+: più spettatori, recenti, categorie del sito, ricerca BJ o titolo; un solo «Diretta» alla qualità più alta; 19+, fan, pagamento e password chiusi; minori esclusi |
+| **PandaTV** | 1.0.1 | pandalive.co.kr | KO | Dirette 18+: più spettatori, recenti, categorie del sito, ricerca BJ o titolo; un solo «Diretta» alla qualità più alta; 19+, fan, pagamento e password chiusi; minori esclusi |
 
 Se un sito cambia dominio: apri le impostazioni della sorgente e aggiorna il campo **Dominio**.
 

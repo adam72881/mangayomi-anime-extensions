@@ -8,7 +8,7 @@ const mangayomiSources = [
         "typeSource": "single",
         "isNsfw": true,
         "itemType": 1,
-        "version": "1.0.0",
+        "version": "1.0.1",
         "dateFormat": "",
         "dateFormatLocale": "",
         "pkgPath": "anime/src/it/pandatv.js",
@@ -645,14 +645,44 @@ class DefaultExtension extends MProvider {
         return videos;
     }
 
+    // Sulla TV il browser non può mandare Referer e Origin: il CDN della playlist
+    // risponde 403 e l'estensione non deve scaricarla. Il master, con quegli
+    // header, lo apre il lettore Samsung. Sul telefono si leggono le varianti.
+    tvVideo(room) {
+        var play = room.play || {};
+        var reason = gateOf(play) || lockedReason(room.media) || lockedReason(room.known);
+        if (reason) throw new Error(lockedMessage(reason, room.nick));
+        if (isBlocked(play)) {
+            throw new Error("PandaTV ha bloccato questa rete e non dà la diretta. Da un'altra connessione si può riprovare.");
+        }
+        if (isOffline(play) || (play.media && play.media.isLive === false)) {
+            throw new Error(room.nick + " non è in diretta adesso.");
+        }
+        var src = playlistUrl(play);
+        if (!src) {
+            if (play.result === false) {
+                var msg = String(play.message || "").trim();
+                throw new Error(msg ? ("PandaTV non apre questa diretta (" + msg + ").") : (room.nick + " non è in diretta adesso."));
+            }
+            throw new Error(room.nick + " non è in diretta adesso.");
+        }
+        var height = (play.media && play.media.sizeHeight) || (room.media && room.media.sizeHeight) || 0;
+        return {
+            url: src,
+            originalUrl: src,
+            quality: height ? (height + "p") : "Massima",
+            headers: this.playHeaders(room.userId),
+        };
+    }
+
     async getVideoList(url) {
         var userId = userFrom(url) || String(url || "").replace(/^\/+|\/+$/g, "");
         var room = await this.loadRoom(userId);
-        var videos = await this.streamsFor(room);
-        // Sulla TV una sola voce, la più alta, audio compreso se è un flusso a parte.
+        // Sulla TV una sola voce: il master, così il lettore nativo manda Referer
+        // e Origin su playlist, varianti e segmenti e parte dalla qualità più alta.
         // Sul telefono la più alta è la prima e le altre restano selezionabili. Niente Auto.
-        if (this.onTv()) return [videos[0]];
-        return videos;
+        if (this.onTv()) return [this.tvVideo(room)];
+        return this.streamsFor(room);
     }
 
     getFilterList() {
