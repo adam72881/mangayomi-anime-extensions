@@ -1,5 +1,10 @@
 # Novità
 
+## Rule34TV 1.0.1
+
+- **La scheda di un video ha un solo episodio**, «Episodio 1». Niente simili e niente altri video dell'artista: quelli si aprono toccando il genere con il suo nome (senza «verified»). Cercare quel nome, o il nome di una serie o di un tag, anche senza @, apre la pagina giusta. I titoli non portano più numeri che Mangayomi legge come episodi mancanti.
+- La durata mostrata è quella del video. «Clorinde High Heels» dura davvero 8 secondi, come il file. Il sito non ha una sezione compilation o playlist.
+
 ## Rule34TV 1.0.0
 
 - **Nuova estensione per rule34tv.com** (animazioni 3D: MMD, Blender, SFM, Koikatsu). Popolari è Hot di sempre, Recenti sono gli ultimi caricati. In ricerca: In evidenza, Hot (3 giorni, 7 giorni, mese, sempre), elenco artisti, serie e tag. Con un nome e «Mostra» su Video si aprono i video di quell'artista, serie o tag, a pagine; si può anche scrivere `@artista`, `#tag` o `serie:nome`. Ordine: più recenti e più visti, quelli del sito. Scheda con miniatura, titolo, artista, durata e visualizzazioni; in coda i video simili. Il file è l'HLS del player, con Referer e User-Agent; se il sito manda più qualità parte la più alta. Il sito non ha più votati, durata minima né ordine casuale: non sono stati aggiunti. I video e le ricerche che indicano minori sono esclusi e il filtro non si disattiva.
