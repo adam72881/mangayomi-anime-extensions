@@ -1,5 +1,12 @@
 # Novità
 
+## Rule34Video 1.0.0
+
+- **Nuova estensione per rule34video.com.** Popolari è Più visti di sempre, Recenti gli ultimi caricati. In ricerca: Più visti e Più votati con oggi, settimana, mese e sempre; tipo Straight, Gay, Futa, Music e Iwara; ordine più recenti, più visti, più votati, più lunghi e casuale; durata (sotto 1 minuto, 1–5, 5–20, oltre 20), qualità (720p, 1080p, 4K) e data di caricamento, come sul sito. Artisti (modelli), utenti, tag, categorie e personaggi. Cercare un nome apre la pagina giusta: è quello che fa Mangayomi toccando un genere. Il primo genere è chi ha caricato il video, senza «verified».
+- La scheda di un video ha solo «Episodio 1», con miniatura, titolo, durata e visualizzazioni. Niente video simili. Il file è l'MP4 del sito: si parte dalla qualità più alta e le altre restano selezionabili. Provato al vero: 3840×2160, 1920×1080 e un altro 1920×1080.
+- For you è solo per chi ha l'account, quindi non è tra i filtri. Il banner dei cookie e il testo sull'età non nascondono i video: la pagina li ha già, senza WebView.
+- I video e le ricerche che indicano minori sono esclusi e il filtro non si disattiva. «hololive», «high school», «childe» e «Aizawa Shota» non vengono presi per sbaglio. I tag loli, shota e underage sul sito non hanno una pagina; schoolgirl, young boy e little boy sì, e sono bloccati.
+
 ## Rule34TV 1.0.1
 
 - **La scheda di un video ha un solo episodio**, «Episodio 1». Niente simili e niente altri video dell'artista: quelli si aprono toccando il genere con il suo nome (senza «verified»). Cercare quel nome, o il nome di una serie o di un tag, anche senza @, apre la pagina giusta. I titoli non portano più numeri che Mangayomi legge come episodi mancanti.
