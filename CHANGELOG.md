@@ -2,7 +2,7 @@
 
 ## HypnoTube 1.4.6
 
-- Se il sito risponde ancora «Checking access» dopo il controllo dell'età, l'elenco non resta vuoto: si dice che c'è un controllo del browser. Non si aggira.
+- Se il sito risponde ancora «Checking access» dopo il controllo dell'età, l'elenco non resta vuoto. Si apre la pagina con Web, nello stesso motore dell'app: il controllo gira lì e i cookie restano.
 
 ## PandaTV 1.0.1
 

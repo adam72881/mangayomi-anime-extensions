@@ -705,7 +705,7 @@ class DefaultExtension extends MProvider {
         var loc = this.headerOf(res, "location");
         if (!this.isGate(html) && !/age-gate/.test(loc)) return html;
         if (this._gateRetried) {
-            if (this.isGate(html)) throw new Error("HypnoTube chiede un controllo del browser. Non si aggira.");
+            if (this.isGate(html)) throw new Error("HypnoTube chiede un controllo del browser. Aprilo con Web, completalo nella pagina, poi Indietro e Riprova.");
             return html;
         }
         this._gateRetried = true;
@@ -715,7 +715,7 @@ class DefaultExtension extends MProvider {
         res = await this.client.get(url, h);
         this.rememberCookies(res);
         html = res && res.body ? String(res.body) : "";
-        if (this.isGate(html)) throw new Error("HypnoTube chiede un controllo del browser. Non si aggira.");
+        if (this.isGate(html)) throw new Error("HypnoTube chiede un controllo del browser. Aprilo con Web, completalo nella pagina, poi Indietro e Riprova.");
         return html;
     }
 
