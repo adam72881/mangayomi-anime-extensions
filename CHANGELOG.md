@@ -1,5 +1,9 @@
 # Novità
 
+## HypnoTube 1.4.6
+
+- Se il sito risponde ancora «Checking access» dopo il controllo dell'età, l'elenco non resta vuoto: si dice che c'è un controllo del browser. Non si aggira.
+
 ## PandaTV 1.0.1
 
 - **Sulla TV la diretta non si scarica più nel browser.** Il CDN della playlist risponde 403 se mancano Referer e Origin, e la TV non può metterli su quella richiesta. L'estensione consegna il master con quegli header; l'app 0.3.11 prova hls.js e, se il CDN rifiuta, il lettore Samsung, che può inviarli. Sul telefono non cambia: si parte dalla qualità più alta, senza Auto. 19+, fan, pagamento e password restano chiusi.

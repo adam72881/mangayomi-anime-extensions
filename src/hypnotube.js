@@ -8,7 +8,7 @@ const mangayomiSources = [
         "typeSource": "single",
         "isNsfw": true,
         "itemType": 1,
-        "version": "1.4.5",
+        "version": "1.4.6",
         "dateFormat": "",
         "dateFormatLocale": "",
         "pkgPath": "anime/src/it/hypnotube.js",
@@ -704,14 +704,19 @@ class DefaultExtension extends MProvider {
         var html = res && res.body ? String(res.body) : "";
         var loc = this.headerOf(res, "location");
         if (!this.isGate(html) && !/age-gate/.test(loc)) return html;
-        if (this._gateRetried) return html;
+        if (this._gateRetried) {
+            if (this.isGate(html)) throw new Error("HypnoTube chiede un controllo del browser. Non si aggira.");
+            return html;
+        }
         this._gateRetried = true;
         this._sessionReady = false;
         await this.passGate(this.pathOf(url) || "/");
         h = this.headers();
         res = await this.client.get(url, h);
         this.rememberCookies(res);
-        return res && res.body ? String(res.body) : "";
+        html = res && res.body ? String(res.body) : "";
+        if (this.isGate(html)) throw new Error("HypnoTube chiede un controllo del browser. Non si aggira.");
+        return html;
     }
 
     async openGated(path) {
