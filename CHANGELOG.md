@@ -1,5 +1,9 @@
 # Novità
 
+## AnimeSaturn 1.0.2
+
+- Ogni episodio ha `thumbnailUrl` uguale alla locandina della serie (lo stesso URL di `imageUrl`). La 0.3.20 già installata disegna l'anteprima da quel campo: il riquadro non resta vuoto. Il sito non ha un'immagine diversa per episodio.
+
 ## AnimeSaturn 1.0.1
 
 - Ultimi seguono AnimeWorld: gli episodi pubblicati dal più nuovo (`/api/home/episodes`), una serie una volta sola. Ci entra anche una serie nuova, quando esce il suo episodio. Prima era `/newest`, schede appena messe in catalogo anche se l'anime è vecchio. La paginazione continua finché il sito ha un'altra pagina.

@@ -8,7 +8,7 @@ const mangayomiSources = [
         "typeSource": "single",
         "isNsfw": false,
         "itemType": 1,
-        "version": "1.0.1",
+        "version": "1.0.2",
         "dateFormat": "",
         "dateFormatLocale": "",
         "pkgPath": "anime/src/it/animesaturn.js",
@@ -1062,7 +1062,11 @@ class DefaultExtension extends MProvider {
                 var num = (href.match(/ep-(\d+(?:\.\d+)?)/i) || [])[1] || (a.text ? a.text.trim() : "");
                 title = num ? "Episodio " + num : "Episodio";
             }
-            chapters.push({ name: title, url: epUrl });
+            var chapter = { name: title, url: epUrl };
+            // Come AnimeWorld: senza miniatura dell'episodio la TV mostra il
+            // riquadro vuoto. La locandina è la stessa del dettaglio.
+            if (/^https?:\/\//.test(imageUrl)) chapter.thumbnailUrl = imageUrl;
+            chapters.push(chapter);
         }
         chapters.reverse();
 
