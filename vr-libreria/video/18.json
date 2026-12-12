@@ -1,0 +1,37 @@
+{
+  "encodings": [
+    {
+      "name": "h264",
+      "videoSources": [
+        {
+          "resolution": 360,
+          "url": "https://sl107.tnaflix.com/71/93/7193797/vrstlvs4k-360p_60fps.mp4?rs=168k&rb=4687k&secure=qzTS1PHlxp_1RSZ8EzNgQg==,1797072530"
+        },
+        {
+          "resolution": 480,
+          "url": "https://sl107.tnaflix.com/71/93/7193797/vrstlvs4k-480p_60fps.mp4?rs=219k&rb=6098k&secure=hsNsWmDvf1t3h_DqMLHW6w==,1797072530"
+        },
+        {
+          "resolution": 720,
+          "url": "https://sl107.tnaflix.com/71/93/7193797/vrstlvs4k-720p_60fps.mp4?rs=522k&rb=14567k&secure=DHm9W6GBUg9zSCWUCoCqkg==,1797072530"
+        },
+        {
+          "resolution": 1080,
+          "url": "https://sl107.tnaflix.com/71/93/7193797/vrstlvs4k-1080p_60fps.mp4?rs=1027k&rb=28682k&secure=PxUWL-syXjuQhj5lOpT-ug==,1797072530"
+        },
+        {
+          "resolution": 2160,
+          "url": "https://sl107.tnaflix.com/71/93/7193797/vrstlvs4k-4k_60fps.mp4?rs=4057k&rb=113372k&secure=-PWxMtsdVgp8geZET-RJtQ==,1797072530"
+        }
+      ]
+    }
+  ],
+  "title": "Vrstlvs4k (Vanessa Sky)",
+  "screenType": "sphere",
+  "stereoMode": "sbs",
+  "skipIntro": 0,
+  "thumbnailUrl": "https://img.tnaflix.com/a16:8q80w356r/107/71/93/7193797/thumbs/10.jpg",
+  "is3d": true,
+  "videoLength": 2523,
+  "id": 18
+}

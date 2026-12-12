@@ -1,0 +1,21 @@
+{
+  "encodings": [
+    {
+      "name": "h264",
+      "videoSources": [
+        {
+          "resolution": 360,
+          "url": "https://mp4-gcore.xvideos-cdn.com/092fb7ce-e42d-4f9c-b848-42be1b5e8974/0/video_360p.mp4?secure=l5Ac8ChhaHPr8_HmykLiiw==,1797072521"
+        }
+      ]
+    }
+  ],
+  "title": "Today I am all yours",
+  "screenType": "fisheye",
+  "stereoMode": "sbs",
+  "skipIntro": 0,
+  "thumbnailUrl": "https://thumbs-gcore.xvideos-cdn.com/092fb7ce-e42d-4f9c-b848-42be1b5e8974/0/xv_27_t.jpg",
+  "is3d": true,
+  "videoLength": 780,
+  "id": 13
+}

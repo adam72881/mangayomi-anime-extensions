@@ -1,0 +1,29 @@
+{
+  "encodings": [
+    {
+      "name": "h264",
+      "videoSources": [
+        {
+          "resolution": 360,
+          "url": "https://fck-cl33.tnaflix.com/dev33/0/035/667/0035667324/Red_head_is_something_-360p.mp4?rs=118k&rb=3442k&secure=iONl68X5Pz-UuDk88aV_AA==,1797072531"
+        },
+        {
+          "resolution": 480,
+          "url": "https://fck-cl20.tnaflix.com/dev20/0/035/667/0035667323/Red_head_is_something_-480p.mp4?rs=118k&rb=3442k&secure=UTtRSYBoQwUHzVtADLKGXw==,1797072531"
+        },
+        {
+          "resolution": 720,
+          "url": "https://fck-cl42.tnaflix.com/dev42/0/035/667/0035667321/Red_head_is_something_-720p.mp4?rs=269k&rb=7893k&secure=7lG-XP2DmrZo8uMVediQqA==,1797072531"
+        }
+      ]
+    }
+  ],
+  "title": "Red head is something :)",
+  "screenType": "dome",
+  "stereoMode": "sbs",
+  "skipIntro": 0,
+  "thumbnailUrl": "https://img.tnaflix.com/a16:8q80w356r/thumbs/1d/10_6082315l.jpg",
+  "is3d": true,
+  "videoLength": 2667,
+  "id": 17
+}

@@ -1,0 +1,29 @@
+{
+  "encodings": [
+    {
+      "name": "h264",
+      "videoSources": [
+        {
+          "resolution": 360,
+          "url": "https://sl108.tnaflix.com/73/98/7398160/converted-from-fisheye-2-360p_60fps.mp4?rs=168k&rb=3486k&secure=DzNyyO11I7_mjI_6LRRVcQ==,1797072539"
+        },
+        {
+          "resolution": 480,
+          "url": "https://sl108.tnaflix.com/73/98/7398160/converted-from-fisheye-2-480p_60fps.mp4?rs=219k&rb=4536k&secure=-g7m3ELKxd1si_sO5XYHcw==,1797072539"
+        },
+        {
+          "resolution": 720,
+          "url": "https://sl108.tnaflix.com/73/98/7398160/converted-from-fisheye-2-720p_60fps.mp4?rs=522k&rb=10836k&secure=yAbOwG9rm8cH3ZHqmD2OpQ==,1797072539"
+        }
+      ]
+    }
+  ],
+  "title": "converted from fisheye 2",
+  "screenType": "fisheye",
+  "stereoMode": "sbs",
+  "skipIntro": 0,
+  "thumbnailUrl": "https://img.tnaflix.com/a16:8q80w356r/108/73/98/7398160/thumbs/10.jpg",
+  "is3d": true,
+  "videoLength": 1800,
+  "id": 23
+}
