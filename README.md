@@ -72,6 +72,7 @@ Poi in **Browse → Anime Extensions** installa le sorgenti che vuoi. Per gli ag
 - **Rule34TV 1.0.0** — nuova estensione per rule34tv.com. Popolari è Hot di sempre, Recenti gli ultimi caricati. In evidenza, Hot con i periodi del sito, artisti, serie e tag, con i video a pagine. Scheda con artista, durata e visualizzazioni. Il sito non ha più votati, durata minima né ordine casuale. I minori sono sempre esclusi.
 - **PMVHaven 1.7.0** — filtro Asiatiche: solo titoli con scrittura cinese, coreana o giapponese (Tutte, Cinese, Coreano, Giapponese). Non è la ricerca «asian», che sul sito è in inglese.
 - **JAV Guru 1.1.0** — Popolari è la classifica di tutti i più visti, con le pagine dopo (prima solo i 30 di oggi). Nel filtro ci sono tutte le categorie e i tag del sito: sceglierne una elenca i suoi video, pagina dopo pagina. Non ci sono minori, contenuti non consensuali, violenza, zoofilia e shock. Il video non cambia.
+- **AnimeSaturn 1.0.2** — ogni episodio porta la locandina della serie in `thumbnailUrl`, lo stesso URL del dettaglio. Sulla TV 0.3.20 l'anteprima non è più un riquadro vuoto.
 - **AnimeSaturn 1.0.1** — Ultimi sono gli episodi pubblicati dal più nuovo, come AnimeWorld: una serie una volta, anche se è nuova perché è appena uscito un episodio. Non più le schede vecchie appena messe in catalogo.
 - **AnimeSaturn 1.0.0** — nuova estensione per animesaturn.net (non 18+). Popolari sono gli anime in corso, con le pagine dopo. Ricerca e filtri del sito: generi, anno, stato, tipo, stagione, audio, Doppiato ITA / Sub ITA, ordinamento e studio. Scheda con trama intera, generi, stato e studio. Il file è un mp4 che parte senza Referer. Non c'è un altro indirizzo del sito che lo dia senza il Referer di play.saturncdn.net: su telefono e computer l'estensione lo invia; sulla TV Tizen fetch non può impostarlo e l'episodio non si apre. AnimeSaturn resta anche in Link universale.
 - **JAV Guru 1.0.0** — nuova estensione per jav.guru: Popolari, Recenti, ricerca, categorie e classifica. Scheda con titolo, copertina, descrizione e tag. Il video parte nell'app, fino a 1080p. JAV Guru resta anche in Link universale. Le categorie di minori e quelle non consensuali non ci sono.
@@ -121,7 +122,7 @@ Tutte le versioni: [CHANGELOG](CHANGELOG.md) · Stato tecnico e come continuare:
 | Sorgente | Versione | Sito | Lingua | Contenuto |
 |---|---|---|---|---|
 | **AnimeWorld** | 1.5.0 | animeworld.ac | IT | Anime sub/dub ITA: ordine, stato, lingua, 45 generi |
-| **AnimeSaturn** | 1.0.1 | animesaturn.net | IT | Anime sub/dub ITA: generi, anno, stato, tipo, stagione, audio, studio, trama intera; Ultimi = episodi appena usciti |
+| **AnimeSaturn** | 1.0.2 | animesaturn.net | IT | Anime sub/dub ITA: generi, anno, stato, tipo, stagione, audio, studio, trama intera; Ultimi = episodi appena usciti; anteprima episodio = locandina |
 | **HentaiSaturn** (18+) | 1.0.0 | hentaisaturn.tv | IT | Hentai sub/dub ITA: generi, anno, stato, tipo, audio, studio, ordine; serie Loli/Shota bloccate |
 | **Gofile** | 1.10.0 | gofile.io, bunkr | IT | I tuoi link Gofile e Bunkr: ogni cartella o album è una scheda, i video sono gli episodi; stesso nome = una raccolta (Gofile usa la WebView, serve Mangayomi 0.9.96) |
 | **HentaiWorld** | 2.8.0 | hentaiworld.me | IT | Hentai 18+: Sub ITA / Sub ENG / Dub ITA, generi, stato, trama |
