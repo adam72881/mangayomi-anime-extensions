@@ -8,7 +8,7 @@ const mangayomiSources = [
         "typeSource": "single",
         "isNsfw": false,
         "itemType": 1,
-        "version": "1.0.0",
+        "version": "1.0.1",
         "dateFormat": "",
         "dateFormatLocale": "",
         "pkgPath": "anime/src/it/animesaturn.js",
@@ -851,8 +851,44 @@ class DefaultExtension extends MProvider {
         return this.parseList(await this.doc("/ongoing/" + page));
     }
 
+    // Come AnimeWorld /updated: gli episodi pubblicati dal più nuovo.
+    // Una serie nuova entra quando esce il suo episodio. /newest sono le
+    // schede appena messe in catalogo, anche di anime vecchi, e non è questo
+    // ordine. Una serie compare una volta, anche nelle pagine dopo.
     async getLatestUpdates(page) {
-        return this.parseList(await this.doc("/newest/" + page));
+        var n = Math.max(1, parseInt(page, 10) || 1);
+        var res = await this.client.get(this.getBaseUrl() + "/api/home/episodes?page=" + n);
+        if (!res || res.statusCode >= 400) {
+            throw new Error("Il sito ha risposto con errore " + (res ? res.statusCode : ""));
+        }
+        var data = {};
+        try { data = JSON.parse(res.body) || {}; } catch (e) { data = {}; }
+        var shown = n > 1 ? this.readLatest().split(" ") : [];
+        var seen = {};
+        for (var k = 0; k < shown.length; k++) if (shown[k]) seen[shown[k]] = true;
+        var list = [];
+        var items = data.items || [];
+        for (var i = 0; i < items.length; i++) {
+            var it = items[i];
+            if (!it || !it.url) continue;
+            var series = this.seriesPath(it.url);
+            if (!series || seen[series]) continue;
+            var name = String(it.title || "").trim();
+            if (!name) continue;
+            seen[series] = true;
+            shown.push(series);
+            list.push({ name: name, imageUrl: this.absUrl(it.poster || ""), link: series });
+        }
+        this.writeLatest(shown.slice(-400).join(" "));
+        return { list: list, hasNextPage: data.hasNext === true };
+    }
+
+    readLatest() {
+        try { return String(new SharedPreferences().getString("animesaturn_latest_seen", "") || ""); } catch (e) { return ""; }
+    }
+
+    writeLatest(value) {
+        try { new SharedPreferences().setString("animesaturn_latest_seen", value); } catch (e) {}
     }
 
     normName(s) {

@@ -1,5 +1,9 @@
 # Novità
 
+## AnimeSaturn 1.0.1
+
+- Ultimi seguono AnimeWorld: gli episodi pubblicati dal più nuovo (`/api/home/episodes`), una serie una volta sola. Ci entra anche una serie nuova, quando esce il suo episodio. Prima era `/newest`, schede appena messe in catalogo anche se l'anime è vecchio. La paginazione continua finché il sito ha un'altra pagina.
+
 ## HypnoTube 1.4.6
 
 - Se il sito risponde ancora «Checking access» dopo il controllo dell'età, l'elenco non resta vuoto. Si apre la pagina con Web, nello stesso motore dell'app: il controllo gira lì e i cookie restano.
