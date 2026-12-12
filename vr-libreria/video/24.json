@@ -1,0 +1,37 @@
+{
+  "encodings": [
+    {
+      "name": "h264",
+      "videoSources": [
+        {
+          "resolution": 360,
+          "url": "https://sl185.tnaflix.com/12/15/12152840/vixen-vr-webcam-sbs-fisheye-360p.mp4?rs=118k&rb=1930k&secure=-EEZnYmc79bEDSWjlup8Ww==,1797072152"
+        },
+        {
+          "resolution": 480,
+          "url": "https://sl185.tnaflix.com/12/15/12152840/vixen-vr-webcam-sbs-fisheye-480p.mp4?rs=118k&rb=1930k&secure=gnKqsyacBGgbS-pcGC6P9w==,1797072152"
+        },
+        {
+          "resolution": 720,
+          "url": "https://sl185.tnaflix.com/12/15/12152840/vixen-vr-webcam-sbs-fisheye-720p.mp4?rs=269k&rb=4424k&secure=auGdnB21bGJ0hRKzQKEnWQ==,1797072152"
+        },
+        {
+          "resolution": 1080,
+          "url": "https://sl185.tnaflix.com/12/15/12152840/vixen-vr-webcam-sbs-fisheye-1080p.mp4?rs=522k&rb=8582k&secure=N390OZx5Acyk7SgSH5eE3A==,1797072152"
+        },
+        {
+          "resolution": 2160,
+          "url": "https://sl185.tnaflix.com/12/15/12152840/vixen-vr-webcam-sbs-fisheye-4k.mp4?rs=2037k&rb=33527k&secure=DeerJSvVjLXgTJ3Y0zrk-A==,1797072152"
+        }
+      ]
+    }
+  ],
+  "title": "Vixen VR Webcam Sbs Fisheye",
+  "screenType": "fisheye",
+  "stereoMode": "sbs",
+  "skipIntro": 0,
+  "thumbnailUrl": "https://img.tnaflix.com/a16:8q80w356r/185/12/15/12152840/thumbs/10.jpg",
+  "is3d": true,
+  "videoLength": 1363,
+  "id": 24
+}

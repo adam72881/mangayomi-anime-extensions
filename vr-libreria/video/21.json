@@ -1,0 +1,29 @@
+{
+  "encodings": [
+    {
+      "name": "h264",
+      "videoSources": [
+        {
+          "resolution": 360,
+          "url": "https://sl108.tnaflix.com/73/97/7397868/converted-from-fisheye-4-360p_60fps.mp4?rs=168k&rb=2962k&secure=KpNpZa4EuyT1Hw84ilwK1A==,1797072149"
+        },
+        {
+          "resolution": 480,
+          "url": "https://sl108.tnaflix.com/73/97/7397868/converted-from-fisheye-4-480p_60fps.mp4?rs=219k&rb=3854k&secure=eqbYmFM2SS38W9MlEZsRMw==,1797072149"
+        },
+        {
+          "resolution": 720,
+          "url": "https://sl108.tnaflix.com/73/97/7397868/converted-from-fisheye-4-720p_60fps.mp4?rs=522k&rb=9206k&secure=YopQf4Der-K99uJDHHp6KA==,1797072149"
+        }
+      ]
+    }
+  ],
+  "title": "converted from fisheye 4",
+  "screenType": "fisheye",
+  "stereoMode": "sbs",
+  "skipIntro": 0,
+  "thumbnailUrl": "https://img.tnaflix.com/a16:8q80w356r/108/73/97/7397868/thumbs/10.jpg",
+  "is3d": true,
+  "videoLength": 1484,
+  "id": 21
+}

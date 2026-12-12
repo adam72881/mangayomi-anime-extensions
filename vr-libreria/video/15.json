@@ -1,0 +1,33 @@
+{
+  "encodings": [
+    {
+      "name": "h264",
+      "videoSources": [
+        {
+          "resolution": 360,
+          "url": "https://sl194.tnaflix.com/11/01/11012461/vr-st3p-m0m-360p_60fps.mp4?rs=168k&rb=6363k&secure=eLpT_n3UCfwQhgRh-swtYg==,1797072141"
+        },
+        {
+          "resolution": 480,
+          "url": "https://sl194.tnaflix.com/11/01/11012461/vr-st3p-m0m-480p_60fps.mp4?rs=219k&rb=8280k&secure=9Iywcjf7OjO0RqiOTqEIXw==,1797072141"
+        },
+        {
+          "resolution": 720,
+          "url": "https://sl194.tnaflix.com/11/01/11012461/vr-st3p-m0m-720p_60fps.mp4?rs=522k&rb=19779k&secure=cwYFZ3v6DPpXIR_MfdGz3Q==,1797072141"
+        },
+        {
+          "resolution": 1080,
+          "url": "https://sl194.tnaflix.com/11/01/11012461/vr-st3p-m0m-1080p_60fps.mp4?rs=1027k&rb=38944k&secure=JpIgZegbRCC1QynqO3Jk_Q==,1797072141"
+        }
+      ]
+    }
+  ],
+  "title": "VR - St3p M0M",
+  "screenType": "dome",
+  "stereoMode": "sbs",
+  "skipIntro": 0,
+  "thumbnailUrl": "https://img.tnaflix.com/a16:8q80w356r/194/11/01/11012461/thumbs/10.jpg",
+  "is3d": true,
+  "videoLength": 3533,
+  "id": 15
+}

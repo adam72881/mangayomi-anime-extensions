@@ -1,0 +1,25 @@
+{
+  "encodings": [
+    {
+      "name": "h264",
+      "videoSources": [
+        {
+          "resolution": 360,
+          "url": "https://sl194.tnaflix.com/11/00/11007341/my-mom-in-law-is-better-than-my-wife-180-360p.mp4?rs=118k&rb=8723k&secure=QM8gDrkY64Xt4lsdyU6KIw==,1797072140"
+        },
+        {
+          "resolution": 480,
+          "url": "https://sl194.tnaflix.com/11/00/11007341/my-mom-in-law-is-better-than-my-wife-180-480p.mp4?rs=118k&rb=8723k&secure=uClK8sLUPggOkyxNuiEkZQ==,1797072140"
+        }
+      ]
+    }
+  ],
+  "title": "My Mom In Law Is Better Than My Wife 180",
+  "screenType": "dome",
+  "stereoMode": "sbs",
+  "skipIntro": 0,
+  "thumbnailUrl": "https://img.tnaflix.com/a16:8q80w356r/194/11/00/11007341/thumbs/10.jpg",
+  "is3d": true,
+  "videoLength": 7219,
+  "id": 14
+}

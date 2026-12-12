@@ -14,6 +14,7 @@ import re
 import sys
 import time
 import unicodedata
+from datetime import datetime, timezone
 from pathlib import Path
 from urllib.error import HTTPError, URLError
 from urllib.parse import quote_plus, unquote, urlparse
@@ -24,6 +25,8 @@ UA = (
     "(KHTML, like Gecko) Chrome/122.0.0.0 Safari/537.36"
 )
 OUT = Path(__file__).with_name("deovr.json")
+VIDEO_DIR = Path(__file__).with_name("video")
+REPO = "adam72881/mangayomi-anime-extensions"
 # Quanti video tenere per ogni ricerca, così le proiezioni non si mangiano a vicenda.
 MAX_PER_QUERY = 5
 # Quante schede video aprire per ricerca, anche se poi il filtro ne tiene meno.
@@ -476,6 +479,34 @@ def scene_name(video: dict) -> str:
     return f"{video['source']} · {video['label']}"
 
 
+def video_item(video: dict, number: int) -> dict:
+    """Stessi campi e lo stesso ordine dell'esempio in deovr.com/app/doc, sezione 6.
+
+    Niente anteprime, timestamp o correzioni: non li abbiamo.
+    skipIntro 0 è il valore dell'esempio. id è un intero, come "id": 123.
+    Le risoluzioni vanno dalla più bassa alla più alta, come nell'esempio.
+    """
+    sources = sorted(video["sources"], key=lambda item: item[0])
+    return {
+        "encodings": [
+            {
+                "name": "h264",
+                "videoSources": [
+                    {"resolution": res, "url": url} for res, url in sources
+                ],
+            }
+        ],
+        "title": video["title"],
+        "screenType": video["screen"],
+        "stereoMode": video["stereo"],
+        "skipIntro": 0,
+        "thumbnailUrl": video["thumb"],
+        "is3d": video["is3d"],
+        "videoLength": video["seconds"],
+        "id": number,
+    }
+
+
 def build(videos: list[dict]) -> dict:
     order = [
         "180 SBS",
@@ -492,32 +523,27 @@ def build(videos: list[dict]) -> dict:
     ]
     buckets: dict[str, list] = {}
     for video in videos:
-        item = {
-            "encodings": [
-                {
-                    "name": "h264",
-                    "videoSources": [
-                        {"resolution": res, "url": url} for res, url in video["sources"]
-                    ],
-                }
-            ],
-            "title": video["title"],
-            "screenType": video["screen"],
-            "stereoMode": video["stereo"],
-            "thumbnailUrl": video["thumb"],
-            "is3d": video["is3d"],
-            "videoLength": video["seconds"],
-            "id": video["id"],
-        }
-        buckets.setdefault(scene_name(video), []).append(item)
+        buckets.setdefault(scene_name(video), []).append(video)
     scenes = []
+    number = 1
+    keys = []
     for source in ("XVideos", "TNAFlix"):
         for label in order:
             key = f"{source} · {label}"
             if key in buckets:
-                scenes.append({"name": key, "list": buckets.pop(key)})
-    for key in sorted(buckets):
-        scenes.append({"name": key, "list": buckets[key]})
+                keys.append(key)
+    keys.extend(sorted(buckets))
+    seen_keys = []
+    for key in keys:
+        if key in seen_keys or key not in buckets:
+            continue
+        seen_keys.append(key)
+        items = []
+        for video in buckets[key]:
+            items.append(video_item(video, number))
+            number += 1
+        scenes.append({"name": key, "list": items})
+    # Come nell'esempio: "authorized":"0" (stringa).
     return {"scenes": scenes, "authorized": "0"}
 
 
@@ -525,8 +551,8 @@ def validate(doc: dict) -> list[str]:
     errors = []
     if set(doc) - {"scenes", "authorized"}:
         errors.append("chiavi di radice non previste dalla doc")
-    if doc.get("authorized") not in ("0", 0):
-        errors.append("authorized deve essere 0")
+    if doc.get("authorized") != "0":
+        errors.append('authorized deve essere la stringa "0", come nell\'esempio')
     scenes = doc.get("scenes")
     if not isinstance(scenes, list) or not scenes:
         errors.append("manca scenes")
@@ -540,9 +566,13 @@ def validate(doc: dict) -> list[str]:
             errors.append(f"lista vuota: {scene.get('name')}")
             continue
         for video in items:
-            if video.get("id") in ids:
+            if type(video.get("id")) is not int or video["id"] <= 0:
+                errors.append(f"id non numerico: {video.get('id')!r}")
+            elif video.get("id") in ids:
                 errors.append(f"id doppio {video.get('id')}")
             ids.add(video.get("id"))
+            if video.get("skipIntro") != 0:
+                errors.append("skipIntro")
             if not isinstance(video.get("title"), str) or not video["title"]:
                 errors.append("titolo mancante")
             if video.get("screenType") not in SCREEN_TYPES:
@@ -589,7 +619,7 @@ def verify(videos: list[dict]) -> dict:
         by_source.setdefault(video["source"], []).append(video)
     for source, group in by_source.items():
         sample = group[0]
-        best_res, best_url = sample["sources"][0]
+        best_res, best_url = max(sample["sources"], key=lambda item: item[0])
         status, ctype, body = probe(best_url)
         bare = best_url.split("?", 1)[0]
         bare_status, bare_ctype, _bare_body = probe(bare)
@@ -623,15 +653,97 @@ def verify(videos: list[dict]) -> dict:
         # Secondo video, se c'è, solo il range del mp4.
         if len(group) > 1:
             other = group[-1]
-            st, ct, raw = probe(other["sources"][0][1])
+            other_res, other_url = max(other["sources"], key=lambda item: item[0])
+            st, ct, raw = probe(other_url)
             report["fonti"][source]["secondo"] = {
                 "id": other["id"],
-                "risoluzione": other["sources"][0][0],
+                "risoluzione": other_res,
                 "range": st,
                 "content_type": ct,
                 "ftyp": b"ftyp" in raw,
             }
     return report
+
+
+def write_singles(doc: dict) -> None:
+    """Un JSON per video: deeplink singolo, sezione 5 della doc."""
+    VIDEO_DIR.mkdir(exist_ok=True)
+    for old in VIDEO_DIR.glob("*.json"):
+        old.unlink()
+    for scene in doc["scenes"]:
+        for video in scene["list"]:
+            path = VIDEO_DIR / f"{video['id']}.json"
+            path.write_text(json.dumps(video, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+
+
+def _durata(seconds: int) -> str:
+    minutes, _sec = divmod(int(seconds), 60)
+    hours, minutes = divmod(minutes, 60)
+    if hours:
+        return f"{hours} h {minutes} min"
+    return f"{minutes} min"
+
+
+def _scadenza_utc(doc: dict) -> str:
+    stamps = []
+    for scene in doc["scenes"]:
+        for video in scene["list"]:
+            for src in video["encodings"][0]["videoSources"]:
+                match = re.search(r",(\d{10})$", src["url"])
+                if match:
+                    stamps.append(int(match.group(1)))
+    if not stamps:
+        return ""
+    return datetime.fromtimestamp(min(stamps), timezone.utc).strftime("%Y-%m-%d %H:%M UTC")
+
+
+def scrivi_pagina(sha: str) -> None:
+    """Pagina con i deeplink deovr:// della sezione 4. Lo SHA è quello del commit dei JSON."""
+    if not re.fullmatch(r"[0-9a-f]{40}", sha):
+        raise SystemExit("SHA non valido")
+    doc = json.loads(OUT.read_text(encoding="utf-8"))
+    base = f"https://cdn.jsdelivr.net/gh/{REPO}@{sha}/vr-libreria"
+    library = f"deovr://{base}/deovr.json"
+    blocks = []
+    for scene in doc["scenes"]:
+        for video in scene["list"]:
+            href = f"deovr://{base}/video/{video['id']}.json"
+            title = html.escape(video["title"])
+            meta = html.escape(f"{scene['name']} · {_durata(video['videoLength'])}")
+            blocks.append(
+                f'<a class="btn video" href="{href}">{title}<small>{meta}</small></a>'
+            )
+    page = f"""<!DOCTYPE html>
+<html lang="it">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Libreria VR</title>
+<style>
+  body {{ margin: 0; background: #111; color: #fff; font: 28px/1.35 sans-serif; }}
+  main {{ padding: 28px 20px 48px; max-width: 880px; margin: 0 auto; }}
+  h1 {{ font-size: 44px; margin: 0 0 12px; }}
+  p {{ font-size: 26px; margin: 0 0 8px; }}
+  a.btn {{ display: block; margin: 18px 0; padding: 28px 22px; background: #e85d04; color: #fff;
+    text-decoration: none; border-radius: 18px; font-size: 34px; font-weight: 700; }}
+  a.video {{ background: #1f6feb; font-size: 26px; font-weight: 600; }}
+  small {{ display: block; margin-top: 8px; font-size: 22px; font-weight: 500; }}
+</style>
+</head>
+<body>
+<main>
+  <h1>Libreria VR</h1>
+  <p>Tocca il pulsante arancione: DeoVR apre la libreria.</p>
+  <p>I link scadono alle {_scadenza_utc(doc)}.</p>
+  <a class="btn" href="{library}">Apri la libreria</a>
+  <h2>Un solo video</h2>
+  {chr(10).join(blocks)}
+</main>
+</body>
+</html>
+"""
+    OUT.with_name("index.html").write_text(page, encoding="utf-8")
+    print(library, flush=True)
 
 
 def counts(videos: list[dict]) -> dict:
@@ -676,6 +788,7 @@ def main() -> int:
         print("JSON non valido:", *errors, sep="\n- ", flush=True)
         return 1
     OUT.write_text(json.dumps(doc, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+    write_singles(doc)
     checked = verify(videos)
     summary = {
         "file": str(OUT),
@@ -696,4 +809,7 @@ def main() -> int:
 
 
 if __name__ == "__main__":
-    sys.exit(main())
+    if len(sys.argv) == 3 and sys.argv[1] == "pagina":
+        scrivi_pagina(sys.argv[2])
+    else:
+        sys.exit(main())
