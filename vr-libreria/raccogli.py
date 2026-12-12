@@ -697,22 +697,86 @@ def _scadenza_utc(doc: dict) -> str:
     return datetime.fromtimestamp(min(stamps), timezone.utc).strftime("%Y-%m-%d %H:%M UTC")
 
 
-def scrivi_pagina(sha: str) -> None:
-    """Pagina con i deeplink deovr:// della sezione 4. Lo SHA è quello del commit dei JSON."""
-    if not re.fullmatch(r"[0-9a-f]{40}", sha):
+def _formato(video: dict) -> str:
+    """Testo da impostare nel player. I file remoti non si possono rinominare."""
+    screen = video["screenType"]
+    stereo = video["stereoMode"]
+    angle = {
+        "dome": "180°",
+        "sphere": "360°",
+        "fisheye": "fisheye",
+        "mkx200": "MKX200",
+        "rf52": "RF52",
+        "flat": "piatto",
+    }.get(screen, screen)
+    side = {"sbs": "SBS", "tb": "sopra/sotto", "off": "mono", "cuv": "CUV"}.get(stereo, stereo)
+    if screen == "fisheye" and stereo == "sbs":
+        return "fisheye"
+    if screen in ("mkx200", "rf52") and stereo == "sbs":
+        return angle
+    return f"{angle} {side}"
+
+
+def _migliore(video: dict) -> tuple[int, str]:
+    sources = video["encodings"][0]["videoSources"]
+    return max((src["resolution"], src["url"]) for src in sources)
+
+
+def scrivi_pagina(sha: str | None = None) -> None:
+    """Schede con il mp4 diretto. La nuova DeoVR sul Pico non apre il JSON né deovr://.
+
+    I deeplink Classic, se c'è lo SHA del commit dei JSON, restano in fondo.
+    """
+    if sha is not None and not re.fullmatch(r"[0-9a-f]{40}", sha):
         raise SystemExit("SHA non valido")
     doc = json.loads(OUT.read_text(encoding="utf-8"))
-    base = f"https://cdn.jsdelivr.net/gh/{REPO}@{sha}/vr-libreria"
-    library = f"deovr://{base}/deovr.json"
-    blocks = []
+    sections = []
     for scene in doc["scenes"]:
+        cards = []
         for video in scene["list"]:
-            href = f"deovr://{base}/video/{video['id']}.json"
+            quality, url = _migliore(video)
+            fmt = html.escape(_formato(video))
             title = html.escape(video["title"])
-            meta = html.escape(f"{scene['name']} · {_durata(video['videoLength'])}")
-            blocks.append(
-                f'<a class="btn video" href="{href}">{title}<small>{meta}</small></a>'
+            thumb = html.escape(video["thumbnailUrl"], quote=True)
+            href = html.escape(url, quote=True)
+            meta = html.escape(f"{_durata(video['videoLength'])} · {quality}p")
+            cards.append(
+                f'<a class="card" href="{href}">'
+                f'<img src="{thumb}" alt="">'
+                f'<span class="fmt">Nel player: {fmt}</span>'
+                f'<span class="title">{title}</span>'
+                f'<span class="meta">{meta}</span>'
+                f"</a>"
             )
+        heading = scene["name"]
+        for raw, shown in (
+            ("180 SBS", "180° SBS"),
+            ("360 SBS", "360° SBS"),
+            ("180 sopra/sotto", "180° sopra/sotto"),
+            ("360 sopra/sotto", "360° sopra/sotto"),
+            ("180 mono", "180° mono"),
+            ("360 mono", "360° mono"),
+        ):
+            heading = heading.replace(raw, shown)
+        heading = html.escape(heading)
+        sections.append(f"<h2>{heading}</h2>\n" + "\n".join(cards))
+    classic = (
+        "<h2>Solo DeoVR Classic</h2>"
+        "<p>La nuova app sul Pico ignora questi link. DeoVR Classic li apre ancora.</p>"
+    )
+    if sha:
+        base = f"https://cdn.jsdelivr.net/gh/{REPO}@{sha}/vr-libreria"
+        library = f"deovr://{base}/deovr.json"
+        classic += f'<a class="classic" href="{library}">Apri la libreria JSON</a>\n'
+        for scene in doc["scenes"]:
+            for video in scene["list"]:
+                href = f"deovr://{base}/video/{video['id']}.json"
+                classic += (
+                    f'<a class="classic" href="{href}">'
+                    f'{html.escape(video["title"])}</a>\n'
+                )
+    else:
+        classic += "<p>Il file è deovr.json, accanto a questa pagina.</p>"
     page = f"""<!DOCTYPE html>
 <html lang="it">
 <head>
@@ -720,30 +784,36 @@ def scrivi_pagina(sha: str) -> None:
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Libreria VR</title>
 <style>
-  body {{ margin: 0; background: #111; color: #fff; font: 28px/1.35 sans-serif; }}
-  main {{ padding: 28px 20px 48px; max-width: 880px; margin: 0 auto; }}
-  h1 {{ font-size: 44px; margin: 0 0 12px; }}
-  p {{ font-size: 26px; margin: 0 0 8px; }}
-  a.btn {{ display: block; margin: 18px 0; padding: 28px 22px; background: #e85d04; color: #fff;
-    text-decoration: none; border-radius: 18px; font-size: 34px; font-weight: 700; }}
-  a.video {{ background: #1f6feb; font-size: 26px; font-weight: 600; }}
-  small {{ display: block; margin-top: 8px; font-size: 22px; font-weight: 500; }}
+  body {{ margin: 0; background: #111; color: #fff; font: 26px/1.35 sans-serif; }}
+  main {{ padding: 24px 16px 64px; max-width: 920px; margin: 0 auto; }}
+  h1 {{ font-size: 42px; margin: 0 0 8px; }}
+  h2 {{ font-size: 32px; margin: 36px 0 12px; }}
+  p {{ margin: 0 0 10px; }}
+  a.card {{ display: block; margin: 0 0 22px; background: #1c1c1c; color: #fff;
+    text-decoration: none; border-radius: 18px; overflow: hidden; }}
+  a.card img {{ display: block; width: 100%; height: 280px; object-fit: cover; background: #000; }}
+  a.card .fmt {{ display: block; margin: 14px 16px 0; padding: 12px 14px; background: #e85d04;
+    border-radius: 12px; font-size: 30px; font-weight: 700; }}
+  a.card .title {{ display: block; margin: 12px 16px 0; font-size: 28px; font-weight: 700; }}
+  a.card .meta {{ display: block; margin: 8px 16px 16px; font-size: 22px; color: #ddd; }}
+  a.classic {{ display: block; margin: 12px 0; padding: 16px; background: #333; color: #ddd;
+    text-decoration: none; border-radius: 12px; font-size: 22px; }}
 </style>
 </head>
 <body>
 <main>
   <h1>Libreria VR</h1>
-  <p>Tocca il pulsante arancione: DeoVR apre la libreria.</p>
+  <p>Tocca la scheda: il video si apre nel player.</p>
+  <p>Imposta il formato arancione. I file non si possono rinominare.</p>
   <p>I link scadono alle {_scadenza_utc(doc)}.</p>
-  <a class="btn" href="{library}">Apri la libreria</a>
-  <h2>Un solo video</h2>
-  {chr(10).join(blocks)}
+  {chr(10).join(sections)}
+  {classic}
 </main>
 </body>
 </html>
 """
     OUT.with_name("index.html").write_text(page, encoding="utf-8")
-    print(library, flush=True)
+    print(f"pagina {sum(len(s['list']) for s in doc['scenes'])} schede", flush=True)
 
 
 def counts(videos: list[dict]) -> dict:
@@ -789,6 +859,7 @@ def main() -> int:
         return 1
     OUT.write_text(json.dumps(doc, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
     write_singles(doc)
+    scrivi_pagina()
     checked = verify(videos)
     summary = {
         "file": str(OUT),
@@ -811,5 +882,7 @@ def main() -> int:
 if __name__ == "__main__":
     if len(sys.argv) == 3 and sys.argv[1] == "pagina":
         scrivi_pagina(sys.argv[2])
+    elif len(sys.argv) == 2 and sys.argv[1] == "pagina":
+        scrivi_pagina()
     else:
         sys.exit(main())
