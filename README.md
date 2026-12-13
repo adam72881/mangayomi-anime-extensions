@@ -131,7 +131,7 @@ Tutte le versioni: [CHANGELOG](CHANGELOG.md) · Stato tecnico e come continuare:
 | **PMVHaven** | 1.7.0 | pmvhaven.com | EN | PMV 18+: qualità a scelta, ordini, categorie, Asiatiche (titoli CJK), ricerca, playlist, profili, «Mai visti» |
 | **Rule34TV** | 1.0.1 | rule34tv.com | EN | Animazioni 3D 18+: Hot, recenti, artisti, serie, tag; un solo episodio per video; minori esclusi |
 | **Rule34Video** | 1.0.0 | rule34video.com | EN | Archivio 3D 18+: più visti, recenti, voti, artisti, utenti, tag, personaggi; MP4 fino a 4K; un solo episodio; minori esclusi |
-| **NoodleMagazine** | 1.0.0 | noodlemagazine.com | EN | Video 18+: mese, recenti, oggi, settimana, tendenza, esplora, ricerca; un solo video fino a 720p; minori esclusi |
+| **NoodleMagazine** | 1.0.1 | noodlemagazine.com | EN | Video 18+: mese, recenti, oggi, settimana, tendenza, esplora, ricerca; un solo video fino a 720p; minori esclusi |
 | **SOOP** | 1.0.1 | sooplive.com | KO | Dirette 18+ senza giochi né sport: più spettatori, appena iniziate, talk, musica, radio, mangiate; «Diretta» alla qualità più alta |
 | **PandaTV** | 1.0.1 | pandalive.co.kr | KO | Dirette 18+: più spettatori, recenti, categorie del sito, ricerca BJ o titolo; un solo «Diretta» alla qualità più alta; 19+, fan, pagamento e password chiusi; minori esclusi |
 

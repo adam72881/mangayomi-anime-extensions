@@ -8,7 +8,7 @@ const mangayomiSources = [
         "typeSource": "single",
         "isNsfw": true,
         "itemType": 1,
-        "version": "1.0.0",
+        "version": "1.0.1",
         "dateFormat": "",
         "dateFormatLocale": "",
         "pkgPath": "anime/src/it/noodlemagazine.js",
@@ -27,15 +27,31 @@ class DefaultExtension extends MProvider {
     }
 
     async fetchText(url) {
-        var res;
-        try { res = await this.client.get(url, this.getHeaders()); } catch (e) {
-            throw new Error("NoodleMagazine non risponde: forse è bloccato dall'operatore");
+        var urls = [url];
+        if (url.indexOf("range=recent") >= 0) urls.push(BASE + "/now");
+        var last = "";
+        for (var u = 0; u < urls.length; u++) {
+            var heads = [this.getHeaders(), { "User-Agent": UA }];
+            for (var h = 0; h < heads.length; h++) {
+                var res = null;
+                try { res = await this.client.get(urls[u], heads[h]); } catch (e) {
+                    last = (e && e.message) ? String(e.message) : "errore";
+                    continue;
+                }
+                var body = "";
+                if (typeof res === "string") body = res;
+                else if (res && res.body != null) body = String(res.body);
+                var code = res && (res.statusCode || res.status);
+                var ok = body.indexOf("item_link") >= 0 || body.indexOf("list_videos") >= 0;
+                if (ok) return body;
+                if (code != null && code !== "" && Number(code) >= 400) last = "HTTP " + code;
+                else last = body ? "pagina senza video" : "risposta vuota";
+            }
         }
-        var code = res && (res.statusCode || res.status);
-        if (!res || (code && code !== 200)) throw new Error("NoodleMagazine non risponde: forse è bloccato dall'operatore");
-        var body = String(res.body || "");
-        if (!body) throw new Error("NoodleMagazine non risponde: forse è bloccato dall'operatore");
-        return body;
+        var hint = /host lookup|socket|handshake|network|failed host|connection|timed out|dns/i.test(last)
+            ? " Prova dal Wi-Fi: in rete mobile l'operatore spesso blocca questo sito."
+            : "";
+        throw new Error("NoodleMagazine non risponde (" + last.slice(0, 90) + ")." + hint);
     }
 
     // Solo titoli che indicano minorenni. Teen, studenti e uniformi restano.
@@ -134,7 +150,7 @@ class DefaultExtension extends MProvider {
     }
 
     async getLatestUpdates(page) {
-        return this.listAt(BASE + "/home?range=recent", page || 1);
+        return this.listAt(BASE + "/now", page || 1);
     }
 
     selectValue(filters, name) {
