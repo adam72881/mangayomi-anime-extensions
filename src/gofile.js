@@ -8,7 +8,7 @@ const mangayomiSources = [
         "typeSource": "single",
         "isNsfw": true,
         "itemType": 1,
-        "version": "1.56.0",
+        "version": "1.57.0",
         "dateFormat": "",
         "dateFormatLocale": "",
         "pkgPath": "anime/src/it/gofile.js",
@@ -57,8 +57,6 @@ const DEFAULT_REMOTE_URL = "https://raw.githubusercontent.com/adam72881/mangayom
 const BUNKR_HOSTS = ["bunkr.cr", "bunkr.si", "bunkr.fi", "bunkr.ph", "bunkr.ws", "bunkr.site", "bunkr.pk"];
 // Indice pubblico di Bunkr con API JSON in chiaro (niente anti-bot): cerca album e file.
 const BUNKR_SEARCH_HOST = "bunkrsearch.link";
-// 学霸盘: ricerca pubblica delle condivisioni Baidu Pan (pan.baidu.com).
-const BAIDU_SEARCH_HOST = "www.xuebapan.com";
 const FILES_TTL = 6 * 3600000;
 // Versione dello schema della cache (lista file di una scheda). Aumentandola, le schede
 // salvate con una versione precedente vengono rilette una volta, anche se non scadute:
@@ -66,9 +64,8 @@ const FILES_TTL = 6 * 3600000;
 // dover togliere e rimettere il link.
 const READ_V = 2;
 const VIDEO_EXT = /\.(mp4|mkv|webm|mov|m4v|avi|ts|m3u8)$/i;
-const IMAGE_EXT = /\.(jpe?g|png|webp|gif)$/i;
 const UA = "Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.0 Mobile/15E148 Safari/604.1";
-const VERSION = "1.56.0";
+const VERSION = "1.57.0";
 
 // La lista di una cartella la disegna il JavaScript di Gofile: la pagina si apre
 // nella WebView nascosta di Mangayomi, come nel browser, e lo script legge le righe.
@@ -445,21 +442,7 @@ class DefaultExtension extends MProvider {
     }
 
     linkCode(text) {
-        return this.bunkrCode(text) || this.baiduCode(text) || this.eromeCode(text) || this.turboCode(text) || this.filesterCode(text) || this.pixeldrainCode(text) || this.embedCode(text) || this.codeOf(text);
-    }
-
-    // Baidu Pan: condivisione pan.baidu.com/s/… oppure scheda di 学霸盘 (/info/<id>).
-    // Codice «bd~s~<surl>» (link Baidu) o «bd~<id>» (risultato della ricerca).
-    baiduCode(text) {
-        var s = String(text || "");
-        var m = s.match(/pan\.baidu\.com\/s\/(1[A-Za-z0-9_-]{6,})/i);
-        if (m) return "bd~s~" + m[1];
-        var x = s.match(/xuebapan\.com\/(?:info|goto)\/([a-f0-9]{16,})/i);
-        return x ? "bd~" + x[1] : "";
-    }
-
-    isBaidu(code) {
-        return String(code || "").indexOf("bd~") === 0;
+        return this.bunkrCode(text) || this.eromeCode(text) || this.turboCode(text) || this.filesterCode(text) || this.pixeldrainCode(text) || this.embedCode(text) || this.codeOf(text);
     }
 
     eromeCode(text) {
@@ -501,10 +484,6 @@ class DefaultExtension extends MProvider {
         if (this.isPixeldrain(code)) { var p = this.pdParts(code); return "https://pixeldrain.com/" + (p.kind === "l" ? "l" : "u") + "/" + p.id; }
         if (this.isErome(code)) return "https://www.erome.com/a/" + String(code).slice(3);
         if (this.isTurbo(code)) { var ti = String(code).slice(3); return ti.indexOf("v~") === 0 ? "https://turbo.cr/d/" + ti.slice(2) : "https://turbo.cr/a/" + ti; }
-        if (this.isBaidu(code)) {
-            var br = String(code).slice(3);
-            return br.indexOf("s~") === 0 ? "https://pan.baidu.com/s/" + br.slice(2) : "https://" + BAIDU_SEARCH_HOST + "/info/" + br + ".html";
-        }
         if (!this.isBunkr(code)) return "https://gofile.io/d/" + code;
         var b = this.bunkrParts(code);
         return "https://" + b.host + "/" + b.kind + "/" + b.id;
@@ -571,7 +550,7 @@ class DefaultExtension extends MProvider {
         var out = [];
         var line = String(text || "").trim();
         if (!line) return out;
-        var links = line.match(/(?:https?:\/\/)?(?:www\.)?(?:gofile\.io\/d\/[A-Za-z0-9]+|bunkr+\.[a-z]{2,}\/[afvi]\/[A-Za-z0-9]+|turbo\.cr\/(?:a|v|d|embed)\/[A-Za-z0-9]+|filester\.[a-z]{2,}\/d\/[A-Za-z0-9]+|pixeldrain\.com\/[ul]\/[A-Za-z0-9]+|erome\.com\/a\/[A-Za-z0-9]+|pan\.baidu\.com\/s\/1[A-Za-z0-9_-]+|xuebapan\.com\/info\/[a-f0-9]+|[A-Za-z0-9.-]+\.[a-z]{2,}\/[^\s|?]*\?[^\s|]*\bem=[A-Za-z0-9+\/=_%-]+[^\s|]*)/gi) || [];
+        var links = line.match(/(?:https?:\/\/)?(?:www\.)?(?:gofile\.io\/d\/[A-Za-z0-9]+|bunkr+\.[a-z]{2,}\/[afvi]\/[A-Za-z0-9]+|turbo\.cr\/(?:a|v|d|embed)\/[A-Za-z0-9]+|filester\.[a-z]{2,}\/d\/[A-Za-z0-9]+|pixeldrain\.com\/[ul]\/[A-Za-z0-9]+|erome\.com\/a\/[A-Za-z0-9]+|[A-Za-z0-9.-]+\.[a-z]{2,}\/[^\s|?]*\?[^\s|]*\bem=[A-Za-z0-9+\/=_%-]+[^\s|]*)/gi) || [];
         // Più link insieme: il testo che resta (es. «… | Asuna») è il nome di tutti.
         if (links.length > 1) {
             var common = line;
@@ -1291,7 +1270,6 @@ class DefaultExtension extends MProvider {
         if (this.isFilester(code)) return "/fl/" + code;
         if (this.isPixeldrain(code)) return "/pd/" + code;
         if (this.isErome(code)) return "/er/" + code;
-        if (this.isBaidu(code)) return "/bd/" + code;
         if (this.isTurbo(code)) return "/tb/" + code;
         return (this.isBunkr(code) ? "/bk/" : "/d/") + code;
     }
@@ -1337,7 +1315,6 @@ class DefaultExtension extends MProvider {
         if (this.isFilester(code)) return this.readFilester(code);
         if (this.isPixeldrain(code)) return this.readPixeldrain(code);
         if (this.isEmbed(code)) return this.readEmbed(code);
-        if (this.isBaidu(code)) return this.readBaidu(code);
         var data;
         try { data = await this.readFolder(code); } catch (e) {
             this.step("gf-catch:" + String((e && e.message) || e || "errore").replace(/\s+/g, " ").replace(/:/g, " ").slice(0, 40));
@@ -1786,7 +1763,7 @@ class DefaultExtension extends MProvider {
             // Una cartella «non trovata» si riprova dopo 6 ore.
             return /non trovata/.test(f.title || "") && Date.now() - (f.at || 0) > FILES_TTL;
         });
-        if (typeof evaluateJavascriptViaWebview !== "function") missing = missing.filter(function (c) { return self.isBunkr(c) || self.isBaidu(c) || self.isErome(c) || self.isTurbo(c) || self.isFilester(c) || self.isPixeldrain(c) || self.isEmbed(c); });
+        if (typeof evaluateJavascriptViaWebview !== "function") missing = missing.filter(function (c) { return self.isBunkr(c) || self.isErome(c) || self.isTurbo(c) || self.isFilester(c) || self.isPixeldrain(c) || self.isEmbed(c); });
         if (missing.length) await this.readMany(missing);
         return { list: groups.map(function (g) { return self.groupCard(g); }), hasNextPage: false };
     }
@@ -1874,26 +1851,22 @@ class DefaultExtension extends MProvider {
     async search(query, page, filters) {
         try { await this.settleRemote(); } catch (e) {}
         var q = String(query == null ? "" : query).trim();
-        if (q && /gofile\.io|bunkr+\.|filester\.[a-z]{2,}|pixeldrain\.com|erome\.com|pan\.baidu\.com|xuebapan\.com|[?&]em=/i.test(q)) {
+        if (q && /gofile\.io|bunkr+\.|filester\.[a-z]{2,}|pixeldrain\.com|erome\.com|[?&]em=/i.test(q)) {
             var code = this.linkCode(q);
             if (code) return { list: [this.card(code)], hasNextPage: false };
         }
         var mode = this.searchMode(filters);
         // «Consigliati»: se non hai scritto niente e scegli un termine suggerito, quel
-        // termine diventa la ricerca. Va sul motore di «Cosa cerco» e anche su Baidu
-        // Pan (le parole sono cinesi: lì si trovano le condivisioni). Con «Gofile-douga»
-        // e «Bunkr: ultimi» (che non cercano per parola) passo a «Tutti».
-        var fromRec = false;
+        // termine diventa la ricerca e va sul motore scelto in «Cosa cerco». Con
+        // «Gofile-douga» e «Bunkr: ultimi» (che non cercano per parola) passo a «Tutti».
         if (!q) {
             var rec = this.selectValue(filters, "Consigliati");
-            if (rec) { q = rec; fromRec = true; if (mode === "douga" || mode === "bunkr-new") mode = "all"; }
+            if (rec) { q = rec; if (mode === "douga" || mode === "bunkr-new") mode = "all"; }
         }
         // gofile-douga non cerca per parola: mostra sempre novità/più visti (l'ordine
         // è nel filtro «Ordine Gofile-douga»), con o senza testo.
         if (mode === "douga") return this.dougaHome(this.dougaOrder(filters), page || 1);
         if (mode === "bunkr-new") return this.freebunkrLatest(page || 1); // ultimi album Bunkr veri (anche foto)
-        if (mode === "baidu") return this.baiduSearch(q, page || 1);
-        if (fromRec && q) return this.consigliatiSearch(mode, q, page || 1);
         if (!q) return this.homeSearch(mode, page || 1);
         if (mode === "erome") return this.eromeSearch(q, page || 1);
         if (mode === "findr") return this.findrSearch(q, page || 1);
@@ -2010,13 +1983,12 @@ class DefaultExtension extends MProvider {
             codes = g.codes;
         } else {
             var bk = raw.match(/\/bk\/(bk~[^?#\/]+)/);
-            var bdm = raw.match(/\/bd\/(bd~[^?#\/]+)/);
             var erm = raw.match(/\/er\/(er~[A-Za-z0-9]+)/i);
             var tbm = raw.match(/\/tb\/(tb~[A-Za-z0-9~]+)/i);
             var emm = raw.match(/\/em\/(em(?:~|%7E)[^#]+)/i);
             var flm = raw.match(/\/fl\/(fl~[A-Za-z0-9]+)/i);
             var pdm = raw.match(/\/pd\/(pd~[^?#\/]+)/i);
-            var code = bdm ? decodeURIComponent(bdm[1]) : erm ? erm[1] : tbm ? tbm[1] : pdm ? pdm[1] : flm ? flm[1] : emm ? decodeURIComponent(emm[1]) : bk ? this.normCode(decodeURIComponent(bk[1])) : (this.linkCode(raw) || this.codeOf(raw.replace(/^\/d\//, "")));
+            var code = erm ? erm[1] : tbm ? tbm[1] : pdm ? pdm[1] : flm ? flm[1] : emm ? decodeURIComponent(emm[1]) : bk ? this.normCode(decodeURIComponent(bk[1])) : (this.linkCode(raw) || this.codeOf(raw.replace(/^\/d\//, "")));
             if (!code) throw new Error("Gofile: link non valido.");
             codes = [code];
         }
@@ -2079,7 +2051,7 @@ class DefaultExtension extends MProvider {
             var rc = need[ri];
             if (fresh[rc] || whyOf[rc + "#w"]) continue;
             var why0 = whyOf[rc] || "";
-            if (why0 === "not found" || /non trovata|baidu-locked|baidu-novideo|baidu-down/.test(why0)) continue;
+            if (why0 === "not found" || /non trovata/.test(why0)) continue;
             retry.push(rc);
         }
         if (retry.length) {
@@ -2099,9 +2071,6 @@ class DefaultExtension extends MProvider {
             if (/^bunkr-blocked/.test(why)) return "Bunkr non risponde dal tuo telefono: forse i suoi domini sono bloccati dal tuo operatore. Provati: " + why.replace(/^bunkr-blocked\s*/, "") + ". Se si sblocca, trascina in basso la scheda.";
             if (/pd-unreachable/.test(why)) return "pixeldrain non risponde dal tuo telefono (ha dato una pagina di blocco, non i dati del file). Spesso in Italia pixeldrain.com è bloccato dall'operatore: prova a cambiare rete (dati mobili al posto del Wi-Fi o viceversa), oppure apri il link nel browser per controllare. Se si sblocca, trascina in basso la scheda.";
             if (/turbo-unreachable/.test(why)) return "turbo.cr non risponde in questo momento: riprova tra qualche secondo (trascina in basso la scheda).";
-            if (/baidu-down/.test(why)) return "Il sito di ricerca Baidu (学霸盘) o Baidu Pan non risponde: forse è bloccato dall'operatore.";
-            if (/baidu-locked/.test(why)) return "Questa condivisione Baidu è protetta da password o non è più pubblica.";
-            if (/baidu-novideo/.test(why)) return "In questa condivisione Baidu non ci sono video.";
             if (/unreachable/i.test(why)) return "Gofile non risponde in questo momento: riprova tra qualche minuto (trascina in basso la scheda).";
             if (/^expired$/i.test(why)) return "Questa cartella è scaduta e non esiste più su Gofile.";
             if (/^closed$/i.test(why)) return "Questa cartella non è pubblica: non si può aprire da qui.";
@@ -2118,7 +2087,7 @@ class DefaultExtension extends MProvider {
             if (msg) problem = msg;
         }
 
-        var chapters = [], videos = 0, photos = 0, folders = 0, missingThumb = 0, gone = 0, cut = 0, other = "";
+        var chapters = [], videos = 0, folders = 0, missingThumb = 0, gone = 0, cut = 0, other = "";
         var seenUrl = {};
         for (var i = 0; i < codes.length; i++) {
             var f = fm[codes[i]];
@@ -2130,7 +2099,6 @@ class DefaultExtension extends MProvider {
             for (var j = 0; j < f.files.length; j++) {
                 var v = f.files[j];
                 videos++;
-                if (IMAGE_EXT.test(v.n || "")) photos++;
                 var epName = this.episodeLabel(chapters.length + 1, v.n);
                 var epUrl = "";
                 if (v.em) epUrl = "embed:" + v.em;
@@ -2139,8 +2107,6 @@ class DefaultExtension extends MProvider {
                 else if (v.pd) epUrl = "pixeldrain:" + v.pd;
                 else if (v.er) epUrl = "erome:" + codes[i] + ":" + j;
                 else if (v.tb) epUrl = "turbo:" + v.tb;
-                else if (v.bd && IMAGE_EXT.test(v.n || "") && /^http/.test(v.img || "")) epUrl = "baiduimg:" + v.img;
-                else if (v.bd) epUrl = "baidu:" + v.bd;
                 else if (v.dl) {
                     // Link di download diretto preso dall'API di Gofile (più affidabile
                     // del ricavarlo dalla miniatura: la miniatura sta su un altro host).
@@ -2171,14 +2137,10 @@ class DefaultExtension extends MProvider {
         var image = "";
         for (var ci = 0; ci < codes.length && !image; ci++) image = this.coverOf(codes[ci]);
         var lines = [];
-        var kindLine = photos && photos === videos ? photos + " foto" : (photos ? (videos - photos) + " video · " + photos + " foto" : videos + " video");
-        lines.push(codes.length > 1 ? codes.length + " link · " + kindLine : kindLine);
+        lines.push(codes.length > 1 ? codes.length + " link · " + videos + " video" : videos + " video");
         var bunkrPartial = false;
         for (var qp = 0; qp < codes.length; qp++) if (fm[codes[qp]] && fm[codes[qp]].partial) bunkrPartial = true;
         if (bunkrPartial) lines.push("Album grande: sono riuscito a leggere solo questi " + videos + " video. Le pagine successive dell'album non si scaricano dal tuo telefono (possibile blocco o limite di rete su Bunkr). Prova a cambiare rete, o trascina in basso per riprovare.");
-        var bdCut = false;
-        for (var bq = 0; bq < codes.length; bq++) if (fm[codes[bq]] && fm[codes[bq]].bdCut) bdCut = true;
-        if (bdCut) lines.push("Condivisione grande: qui ci sono i primi " + videos + " video.");
         if (missingThumb) lines.push(missingThumb + " video senza anteprima non si possono aprire da qui.");
         if (folders) lines.push(folders + " sottocartelle: aggiungile come link a parte.");
         if (gone) lines.push(codes.length > 1 ? gone + " link non esistono più su Gofile." : "Questa cartella non esiste più su Gofile.");
@@ -2309,7 +2271,7 @@ class DefaultExtension extends MProvider {
     // Schede di un solo link (ricerca Bunkr, Erome o findr). Non le raccolte con nome.
     searchSaveKind(code) {
         if (!code || this.isEmbed(code)) return false;
-        if (this.isErome(code) || this.isTurbo(code) || this.isFilester(code) || this.isPixeldrain(code) || this.isBaidu(code)) return true;
+        if (this.isErome(code) || this.isTurbo(code) || this.isFilester(code) || this.isPixeldrain(code)) return true;
         if (this.isBunkr(code)) {
             var k = this.bunkrParts(code).kind;
             return k === "a" || k === "f";
@@ -2424,12 +2386,6 @@ class DefaultExtension extends MProvider {
         if (file.indexOf("pixeldrain:") === 0) return this.pixeldrainVideo(file.slice(11));
         if (file.indexOf("erome:") === 0) return this.eromeVideo(file.slice(6));
         if (file.indexOf("turbo:") === 0) return this.turboVideo(file.slice(6));
-        if (file.indexOf("baiduimg:") === 0) {
-            var pic = file.slice(9);
-            if (!/^http/.test(pic)) throw new Error("Questa foto Baidu non ha un'anteprima.");
-            return [{ url: pic, originalUrl: pic, quality: "Baidu · foto", headers: { "Referer": "https://pan.baidu.com/", "User-Agent": UA } }];
-        }
-        if (file.indexOf("baidu:") === 0) return this.baiduVideo(file.slice(6));
         var token = this.readStore(STORE_TOKEN);
         if (!token) throw new Error("Gofile: riapri la scheda della cartella (serve il permesso della visita).");
         var name = decodeURIComponent(file.split("/").pop() || "");
@@ -2455,7 +2411,6 @@ class DefaultExtension extends MProvider {
                     { type_name: "SelectOption", name: "Tutti (Bunkr + Erome + findr)", value: "all" },
                     { type_name: "SelectOption", name: "Bunkr: ultimi (novità)", value: "bunkr-new" },
                     { type_name: "SelectOption", name: "Gofile-douga", value: "douga" },
-                    { type_name: "SelectOption", name: "Baidu Pan (学霸盘)", value: "baidu" },
                 ],
             },
             {
@@ -2590,7 +2545,7 @@ class DefaultExtension extends MProvider {
                     { type_name: "SelectOption", name: "113. 车震 · sesso in macchina", value: "车震" },
                 ],
             },
-            { type_name: "HeaderFilter", name: "Senza testo vedi gli ultimi album del filtro scelto. Con una parola cerchi. «Tutti» alterna Bunkr, Erome e findr. «Gofile-douga» sfoglia i video Gofile (non cerca per parola) e usa l'ordine qui sotto. «Baidu Pan» senza testo mostra condivisioni che contengono video. Con una parola cerca solo video e album di video: foto, zip e documenti non compaiono. Aprendo un risultato si vedono i video dentro, e partono da lì. La lista arriva subito. «Consigliati»: scegli un termine e parte subito la ricerca dei video su Baidu Pan, con la copertina. Se «Cosa cerco» è un altro motore, i suoi risultati si aggiungono ma non tengono in attesa la lista. Un link incollato si apre subito." },
+            { type_name: "HeaderFilter", name: "Senza testo vedi gli ultimi album del filtro scelto. Con una parola cerchi. «Tutti» alterna Bunkr, Erome e findr. «Gofile-douga» sfoglia i video Gofile (non cerca per parola) e usa l'ordine qui sotto. «Consigliati»: scegli un termine (senza scrivere niente) e cerca con il motore impostato in «Cosa cerco» (Album su Bunkr, Tutti, findr…). Un link incollato si apre subito." },
         ];
     }
 
@@ -2612,7 +2567,7 @@ class DefaultExtension extends MProvider {
     searchMode(filters) {
         var v = this.selectValue(filters, "Cosa cerco");
         if (v === "both") return "all";
-        if (v === "video" || v === "erome" || v === "album" || v === "all" || v === "findr" || v === "douga" || v === "bunkr-new" || v === "baidu") return v;
+        if (v === "video" || v === "erome" || v === "album" || v === "all" || v === "findr" || v === "douga" || v === "bunkr-new") return v;
         return "all"; // predefinito: «Tutti»
     }
 
@@ -2620,395 +2575,6 @@ class DefaultExtension extends MProvider {
     dougaOrder(filters) {
         var v = this.selectValue(filters, "Ordine Gofile-douga");
         return (v === "12h" || v === "24h" || v === "3d") ? v : "new";
-    }
-
-    // Titolo di una scheda 学霸盘 (h1, altrimenti il title senza il nome del sito).
-    baiduPageName(html) {
-        var h1 = (String(html || "").match(/<h1[^>]*>([\s\S]*?)<\/h1>/i) || [])[1] || "";
-        var name = this.decodeHtml(h1.replace(/<[^>]+>/g, "")).replace(/\s+/g, " ").trim();
-        if (name) return name;
-        name = this.decodeHtml((String(html || "").match(/<title>([^<]*)/i) || [])[1] || "");
-        return name.replace(/\s*网盘资源下载[\s\S]*$/, "").replace(/\s*-\s*学霸盘\s*$/, "").trim();
-    }
-
-    // Corsi, tutorial e materiale per bambini: non sono i video che deve aprire Mangayomi.
-    baiduSkip(s) {
-        return /教程|课程|课件|绘本|孩子|幼儿/.test(String(s || ""));
-    }
-
-    // Solo schede che nel titolo o nell'elenco file hanno un video. Foto, zip e documenti restano fuori.
-    baiduCards(html) {
-        var blocks = String(html || "").split('class="resource-item-wrap').slice(1);
-        var self = this, info = this.infoMap(), dirty = false, list = [];
-        blocks.forEach(function (b) {
-            var id = (b.match(/\/info\/([a-f0-9]{16,})\.html/) || [])[1];
-            if (!id) return;
-            var titleHtml = (b.match(/class="resource-title"[\s\S]*?<a[^>]*>([\s\S]*?)<\/a>/) || [])[1] || "";
-            var name = self.decodeHtml(titleHtml.replace(/<[^>]+>/g, "")).replace(/\s+/g, " ").trim();
-            var files = [], re = /detail-item-title">([^<]+)/g, m;
-            while ((m = re.exec(b))) files.push(self.decodeHtml(m[1]));
-            var names = [name].concat(files), video = false, i;
-            for (i = 0; i < names.length; i++) if (VIDEO_EXT.test(names[i] || "")) video = true;
-            if (!video || !name || self.blockedTitle(name) || self.baiduSkip(name)) return;
-            for (i = 0; i < files.length; i++) if (self.blockedTitle(files[i]) || self.baiduSkip(files[i])) return;
-            var code = "bd~" + id;
-            var prev = info[code] || {};
-            var image = /^http/.test(prev.image || "") ? prev.image : "";
-            if (!prev.name || prev.name !== name) {
-                info[code] = { name: name, image: image };
-                dirty = true;
-            }
-            list.push({ name: name, imageUrl: image, link: self.cardPath(code) });
-        });
-        if (dirty) this.writeStore(STORE_INFO, JSON.stringify(info));
-        return list;
-    }
-
-    async baiduPage(url) {
-        var down = "Il sito di ricerca Baidu (学霸盘) non risponde: forse è bloccato dall'operatore";
-        var res;
-        try { res = await this.client.get(url, { "User-Agent": UA }); } catch (e) { throw new Error(down); }
-        if (!res || res.statusCode !== 200) throw new Error(down);
-        var html = String(res.body || "");
-        if (!html || (html.indexOf("学霸盘") < 0 && html.indexOf("resource-item") < 0)) throw new Error(down);
-        return html;
-    }
-
-    // Home: una pagina del sito già fatta di file video. Niente sitemap di documenti,
-    // niente apertura di ogni condivisione (quella teneva la griglia sui riquadri grigi).
-    async baiduLatest(page) {
-        page = page || 1;
-        var html = await this.baiduPage("https://" + BAIDU_SEARCH_HOST + "/s/mp4-" + page + "-0.html");
-        var list = this.baiduCards(html);
-        var hasNext = new RegExp("-" + (page + 1) + "-0\\.html").test(html);
-        return { list: list, hasNextPage: hasNext && list.length > 0 };
-    }
-
-    // Ricerca: solo le schede che contengono un video. Una sola pagina del sito, senza aprire Baidu.
-    async baiduSearch(q, page) {
-        page = page || 1;
-        q = String(q || "").trim();
-        if (!q) return this.baiduLatest(page);
-        var site = page;
-        var html = await this.baiduPage("https://" + BAIDU_SEARCH_HOST + "/s/" + encodeURIComponent(q) + "-" + site + "-0.html");
-        var list = this.baiduCards(html);
-        var hasNext = new RegExp("-" + (site + 1) + "-0\\.html").test(html);
-        // Una pagina del sito ha spesso poche schede video: se ne legge un'altra, così «Consigliati» non esce vuoto.
-        if (list.length < 8 && hasNext) {
-            site++;
-            var html2 = await this.baiduPage("https://" + BAIDU_SEARCH_HOST + "/s/" + encodeURIComponent(q) + "-" + site + "-0.html");
-            var more = this.baiduCards(html2);
-            var seen = {};
-            for (var i = 0; i < list.length; i++) seen[list[i].link] = 1;
-            for (var j = 0; j < more.length; j++) if (!seen[more[j].link]) list.push(more[j]);
-            hasNext = new RegExp("-" + (site + 1) + "-0\\.html").test(html2);
-        }
-        return { list: list, hasNextPage: hasNext && list.length > 0 };
-    }
-
-    // Il link vero della condivisione sta cifrato nella pagina /goto/. Chiave fissa del sito.
-    baiduPlain(b64text) {
-        var S = [99,124,119,123,242,107,111,197,48,1,103,43,254,215,171,118,202,130,201,125,250,89,71,240,173,212,162,175,156,164,114,192,183,253,147,38,54,63,247,204,52,165,229,241,113,216,49,21,4,199,35,195,24,150,5,154,7,18,128,226,235,39,178,117,9,131,44,26,27,110,90,160,82,59,214,179,41,227,47,132,83,209,0,237,32,252,177,91,106,203,190,57,74,76,88,207,208,239,170,251,67,77,51,133,69,249,2,127,80,60,159,168,81,163,64,143,146,157,56,245,188,182,218,33,16,255,243,210,205,12,19,236,95,151,68,23,196,167,126,61,100,93,25,115,96,129,79,220,34,42,144,136,70,238,184,20,222,94,11,219,224,50,58,10,73,6,36,92,194,211,172,98,145,149,228,121,231,200,55,109,141,213,78,169,108,86,244,234,101,122,174,8,186,120,37,46,28,166,180,198,232,221,116,31,75,189,139,138,112,62,181,102,72,3,246,14,97,53,87,185,134,193,29,158,225,248,152,17,105,217,142,148,155,30,135,233,206,85,40,223,140,161,137,13,191,230,66,104,65,153,45,15,176,84,187,22];
-        var Si = [], Rc = [1,2,4,8,16,32,64,128,27,54], i;
-        for (i = 0; i < 256; i++) Si[S[i]] = i;
-        var mul = function (a, b) {
-            var p = 0, k;
-            for (k = 0; k < 8; k++) {
-                if (b & 1) p ^= a;
-                var hi = a & 128;
-                a = (a << 1) & 255;
-                if (hi) a ^= 27;
-                b >>= 1;
-            }
-            return p;
-        };
-        var key = "9EB20DDFD6AFBD68";
-        var w = [], t = [0, 0, 0, 0], rcon = 0;
-        for (i = 0; i < 16; i++) w[i] = key.charCodeAt(i) & 255;
-        for (i = 16; i < 176; i += 4) {
-            t[0] = w[i - 4]; t[1] = w[i - 3]; t[2] = w[i - 2]; t[3] = w[i - 1];
-            if (i % 16 === 0) {
-                var x = t[0];
-                t[0] = S[t[1]] ^ Rc[rcon++]; t[1] = S[t[2]]; t[2] = S[t[3]]; t[3] = S[x];
-            }
-            for (var j = 0; j < 4; j++) w[i + j] = w[i + j - 16] ^ t[j];
-        }
-        var data = this.b64(String(b64text || ""));
-        if (!data || data.length % 16) return "";
-        var iv = [], out = [], o, bi;
-        for (i = 0; i < 16; i++) iv[i] = key.charCodeAt(i) & 255;
-        var decBlock = function (b) {
-            var s = b.slice(), rr, c, n;
-            for (n = 0; n < 16; n++) s[n] ^= w[160 + n];
-            for (rr = 9; rr >= 1; rr--) {
-                var sh = s.slice();
-                s[0] = sh[0]; s[4] = sh[4]; s[8] = sh[8]; s[12] = sh[12];
-                s[1] = sh[13]; s[5] = sh[1]; s[9] = sh[5]; s[13] = sh[9];
-                s[2] = sh[10]; s[6] = sh[14]; s[10] = sh[2]; s[14] = sh[6];
-                s[3] = sh[7]; s[7] = sh[11]; s[11] = sh[15]; s[15] = sh[3];
-                for (n = 0; n < 16; n++) s[n] = Si[s[n]];
-                for (n = 0; n < 16; n++) s[n] ^= w[rr * 16 + n];
-                for (c = 0; c < 4; c++) {
-                    var i0 = c * 4, a = s[i0], b2 = s[i0 + 1], c2 = s[i0 + 2], d = s[i0 + 3];
-                    s[i0] = mul(a, 14) ^ mul(b2, 11) ^ mul(c2, 13) ^ mul(d, 9);
-                    s[i0 + 1] = mul(a, 9) ^ mul(b2, 14) ^ mul(c2, 11) ^ mul(d, 13);
-                    s[i0 + 2] = mul(a, 13) ^ mul(b2, 9) ^ mul(c2, 14) ^ mul(d, 11);
-                    s[i0 + 3] = mul(a, 11) ^ mul(b2, 13) ^ mul(c2, 9) ^ mul(d, 14);
-                }
-            }
-            var sh2 = s.slice();
-            s[0] = sh2[0]; s[4] = sh2[4]; s[8] = sh2[8]; s[12] = sh2[12];
-            s[1] = sh2[13]; s[5] = sh2[1]; s[9] = sh2[5]; s[13] = sh2[9];
-            s[2] = sh2[10]; s[6] = sh2[14]; s[10] = sh2[2]; s[14] = sh2[6];
-            s[3] = sh2[7]; s[7] = sh2[11]; s[11] = sh2[15]; s[15] = sh2[3];
-            for (n = 0; n < 16; n++) s[n] = Si[s[n]] ^ w[n];
-            return s;
-        };
-        for (o = 0; o < data.length; o += 16) {
-            var block = [];
-            for (bi = 0; bi < 16; bi++) block[bi] = data.charCodeAt(o + bi) & 255;
-            var p = decBlock(block);
-            for (bi = 0; bi < 16; bi++) out.push(p[bi] ^ iv[bi]);
-            iv = block;
-        }
-        var pad = out.length ? out[out.length - 1] : 0;
-        if (pad > 0 && pad <= 16) out = out.slice(0, out.length - pad);
-        var plain = "";
-        for (i = 0; i < out.length; i++) plain += String.fromCharCode(out[i]);
-        return plain;
-    }
-
-    baiduThumb(item) {
-        var t = item && item.thumbs;
-        if (!t) return "";
-        if (typeof t === "string") return /^http/.test(t) ? t : "";
-        var keys = ["url3", "url2", "url1", "icon"];
-        for (var i = 0; i < keys.length; i++) if (/^http/.test(t[keys[i]] || "")) return t[keys[i]];
-        return "";
-    }
-
-    async baiduGet(url, headers) {
-        try { return await this.withTimeout(this.client.get(url, headers || { "User-Agent": UA }), 8000); }
-        catch (e) { return null; }
-    }
-
-    // La pagina «inserisci la password» non va seguita: sul telefono quel giro non finisce.
-    baiduNeedsKey(res, html) {
-        var code = res && res.statusCode;
-        if (code === 301 || code === 302 || code === 303) return true;
-        var loc = res && res.headers ? String(res.headers.location || res.headers.Location || "") : "";
-        if (/share\/init/.test(loc)) return true;
-        return /提取码|请输入密码|share\/init/.test(String(html || ""));
-    }
-
-    async baiduList(uk, sid, dir, root, cookie) {
-        var url = "https://pan.baidu.com/share/list?app_id=250528&channel=chunlei&clienttype=0&desc=0&num=100&order=name&page=1&root=" + (root ? 1 : 0) + "&shareid=" + encodeURIComponent(sid) + "&showempty=0&uk=" + encodeURIComponent(uk) + "&web=1";
-        if (!root && dir) url += "&dir=" + encodeURIComponent(dir);
-        var headers = { "User-Agent": UA, "Referer": "https://pan.baidu.com/" };
-        if (cookie) headers.Cookie = cookie;
-        var res = await this.baiduGet(url, headers);
-        if (!res || res.statusCode !== 200) return null;
-        try { return JSON.parse(String(res.body || "")); } catch (e2) { return null; }
-    }
-
-    // Apre la condivisione e tiene i video (anche nelle sottocartelle, con un tetto).
-    async readBaidu(code) {
-        var rest = String(code).slice(3);
-        var surl = rest.indexOf("s~") === 0 ? rest.slice(2) : "";
-        var down = "baidu-down";
-        if (!surl) {
-            var id = rest;
-            var gres;
-            try { gres = await this.baiduGet("https://" + BAIDU_SEARCH_HOST + "/goto/" + id + ".html", { "User-Agent": UA }); }
-            catch (e) { return { rows: [], title: "", text: down }; }
-            var b64text = (String(gres && gres.body || "").match(/var base64 = "([^"]+)"/) || [])[1] || "";
-            var plain = b64text ? this.baiduPlain(b64text) : "";
-            surl = (plain.match(/pan\.baidu\.com\/s\/(1[A-Za-z0-9_-]+)/) || [])[1] || "";
-            if (!surl) return { rows: [], title: "", text: down };
-        }
-        var shareUrl = "https://pan.baidu.com/s/" + surl;
-        var sres;
-        try { sres = await this.baiduGet(shareUrl, { "User-Agent": UA, "Referer": "https://pan.baidu.com/" }); }
-        catch (e2) { return { rows: [], title: "", text: down }; }
-        if (!sres) return { rows: [], title: "", text: down };
-        var html = String(sres.body || "");
-        var infoEarly = this.infoMap()[code] || {};
-        if (this.baiduNeedsKey(sres, html)) {
-            var lockedTitle = infoEarly.name || surl;
-            var fmL = this.filesMap();
-            fmL[code] = { title: lockedTitle, files: [], folders: 0, at: Date.now(), v: READ_V, why: "baidu-locked" };
-            this.writeStore(STORE_FILES, JSON.stringify(fmL));
-            return { rows: [], title: lockedTitle, text: "baidu-locked" };
-        }
-        var cookie = this.cookieFrom(sres && sres.headers);
-        var uk = (html.match(/"share_uk"\s*:\s*"?(\d+)/) || [])[1] || "";
-        var sid = (html.match(/"shareid"\s*:\s*"?(\d+)/) || [])[1] || "";
-        var info = this.infoMap()[code] || {};
-        var pageTitle = this.decodeHtml((html.match(/<title>([^<]*)/) || [])[1] || "");
-        pageTitle = pageTitle.split(/[_|]/)[0].replace(/\s+/g, " ").trim();
-        var title = info.name || pageTitle || surl;
-        if (this.blockedTitle(title)) throw new Error("Contenuto non disponibile");
-        if (!uk || !sid) {
-            var fm0 = this.filesMap();
-            fm0[code] = { title: title, files: [], folders: 0, at: Date.now(), v: READ_V, why: "baidu-locked" };
-            this.writeStore(STORE_FILES, JSON.stringify(fm0));
-            return { rows: [], title: title, text: "baidu-locked" };
-        }
-        var files = [], seen = {}, job = { dir: "", root: 1 }, cut = false;
-        for (var step = 0; step < 2 && files.length < 60; step++) {
-            var data = await this.baiduList(uk, sid, job.dir, job.root, cookie);
-            if (!data) {
-                if (step === 0) return { rows: [], title: title, text: down };
-                break;
-            }
-            if (data.errno && data.errno !== 0) {
-                if (step === 0) {
-                    var fm1 = this.filesMap();
-                    fm1[code] = { title: title, files: [], folders: 0, at: Date.now(), v: READ_V, why: "baidu-locked" };
-                    this.writeStore(STORE_FILES, JSON.stringify(fm1));
-                    return { rows: [], title: title, text: "baidu-locked" };
-                }
-                break;
-            }
-            var arr = data.list || [], nextDir = "";
-            for (var i = 0; i < arr.length; i++) {
-                var it = arr[i] || {};
-                if (Number(it.isdir) === 1) {
-                    if (!nextDir && it.path) nextDir = it.path;
-                    continue;
-                }
-                var name = String(it.server_filename || "");
-                if (!VIDEO_EXT.test(name) || this.blockedTitle(name)) continue;
-                if (seen[it.fs_id]) continue;
-                seen[it.fs_id] = 1;
-                files.push({
-                    n: name,
-                    img: this.baiduThumb(it),
-                    bd: encodeURIComponent(JSON.stringify({ u: String(uk), s: String(sid), p: it.path || "", r: surl, f: it.fs_id }))
-                });
-                if (files.length >= 60) { cut = true; break; }
-            }
-            if (files.length || !nextDir || cut) break;
-            job = { dir: nextDir, root: 0 };
-        }
-        var why = files.length ? "" : "baidu-novideo";
-        var fm = this.filesMap();
-        fm[code] = { title: title, files: files, folders: 0, at: Date.now(), v: READ_V, bdCut: cut, why: why };
-        this.writeStore(STORE_FILES, JSON.stringify(fm));
-        var map = this.infoMap();
-        var thumb = "";
-        for (var ti = 0; ti < files.length; ti++) if (/^http/.test(files[ti].img || "")) { thumb = files[ti].img; break; }
-        map[code] = { name: title, image: thumb || ((map[code] && /^http/.test(map[code].image || "") ? map[code].image : "")) };
-        this.writeStore(STORE_INFO, JSON.stringify(map));
-        return { rows: files, title: title, text: why };
-    }
-
-    // Il video parte dalla playlist pubblica della condivisione (non dal download, che Baidu chiude).
-    async baiduVideo(spec) {
-        var meta;
-        try { meta = JSON.parse(decodeURIComponent(String(spec || ""))); } catch (e) { meta = null; }
-        if (!meta || !meta.u || !meta.s || !meta.p || !meta.r) throw new Error("Questo video Baidu non si apre: riapri la scheda.");
-        var headers = { "User-Agent": UA, "Referer": "https://pan.baidu.com/" };
-        try {
-            var visit = await this.client.get("https://pan.baidu.com/s/" + meta.r, headers);
-            var cookie = this.cookieFrom(visit && visit.headers);
-            if (cookie) headers.Cookie = cookie;
-        } catch (e0) {}
-        var signRes;
-        try {
-            signRes = await this.client.get("https://pan.baidu.com/share/tplconfig?surl=" + encodeURIComponent(meta.r) + "&fields=sign,timestamp&channel=chunlei&web=1&app_id=250528&clienttype=0", headers);
-        } catch (e2) { throw new Error("Baidu Pan non risponde: forse è bloccato dall'operatore"); }
-        var sign = null;
-        try { sign = JSON.parse(String(signRes && signRes.body || "")).data; } catch (e3) { sign = null; }
-        if (!sign || !sign.sign) throw new Error("Baidu Pan non ha dato il permesso di lettura. Riprova tra qualche secondo.");
-        var types = ["M3U8_AUTO_720", "M3U8_AUTO_480"];
-        for (var i = 0; i < types.length; i++) {
-            var q = "channel=chunlei&clienttype=0&web=1&app_id=250528&uk=" + encodeURIComponent(meta.u) + "&shareid=" + encodeURIComponent(meta.s) + "&type=" + types[i] + "&path=" + encodeURIComponent(meta.p) + "&sign=" + encodeURIComponent(sign.sign) + "&timestamp=" + encodeURIComponent(String(sign.timestamp));
-            var play = "https://pan.baidu.com/share/streaming?" + q;
-            var body = "";
-            try {
-                var chk = await this.client.get(play, headers);
-                body = String(chk && chk.body || "");
-            } catch (e4) { body = ""; }
-            if (body.indexOf("#EXTM3U") === 0) {
-                var label = types[i].indexOf("720") >= 0 ? "720p" : "480p";
-                var playHeaders = { "Referer": "https://pan.baidu.com/", "User-Agent": UA };
-                if (headers.Cookie) playHeaders.Cookie = headers.Cookie;
-                return [{ url: play, originalUrl: play, quality: "Baidu · " + label, headers: playHeaders }];
-            }
-        }
-        throw new Error("Questo video Baidu non si può riprodurre da qui.");
-    }
-
-    // Ricerca su bunkrsearch.link (API JSON, nessun anti-bot). kind: «album» o «video».
-    // Si usa sempre l'endpoint dei file (che dice il tipo), così si mostrano solo i VIDEO:
-    // in modalità «video» i singoli file, in modalità «album» gli album che hanno video
-    // (raggruppati). Gli album di sole foto non compaiono.
-    async bunkrSearch(q, page, kind) {
-        page = page || 1;
-        var url = "https://" + BUNKR_SEARCH_HOST + "/api/search?q=" + encodeURIComponent(q) + "&page=" + page;
-        var res;
-        var down = "Il sito di ricerca Bunkr (bunkrsearch.link) non risponde: forse è bloccato dall'operatore";
-        // Nessun timer: su iPhone un timeout nostro può scattare prima della risposta (1.25.2).
-        try { res = await this.client.get(url, { "User-Agent": UA }); } catch (e) { throw new Error(down); }
-        if (!res || res.statusCode !== 200) throw new Error(down);
-        var data = null;
-        try { data = JSON.parse(String(res.body || "")); } catch (e) { throw new Error(down); }
-        if (!data || !data.results) throw new Error(down);
-        if (!data.results.length) return { list: [], hasNextPage: false };
-        var self = this, info = this.infoMap(), dirty = false, list = [];
-        // Album: niente doppioni tra le pagine della stessa ricerca (azzerato a pagina 1).
-        if (kind !== "video" && page === 1) this._albSeen = {};
-        var seen = kind !== "video" ? (this._albSeen || (this._albSeen = {})) : {};
-        data.results.forEach(function (r) {
-            var isVideo = r.ext === "Video" || /^video\//.test(String(r.mime || ""));
-            if (!isVideo) return;
-            var code, name, thumb = self.absHttp(r.thumbnail);
-            if (kind === "video") {
-                if (!r.slug) return;
-                code = "bk~f~" + r.slug;
-                name = self.episodeName(r.original || r.name || r.slug);
-            } else {
-                var aslug = r.album_slug; if (!aslug || seen[aslug]) return;
-                seen[aslug] = 1;
-                code = "bk~a~" + aslug;
-                name = r.album_name || aslug;
-            }
-            if (self.blockedTitle(name)) return;
-            if (!info[code] || info[code].name !== name || (thumb && info[code].image !== thumb)) {
-                info[code] = { name: name, image: thumb };
-                dirty = true;
-            }
-            list.push({ name: name, imageUrl: thumb, link: self.cardPath(code) });
-        });
-        if (dirty) this.writeStore(STORE_INFO, JSON.stringify(info));
-        var size = data.results.length;
-        var pages = data.total ? Math.max(1, Math.ceil(data.total / Math.max(size, 1))) : page;
-        return { list: list, hasNextPage: page < pages && size > 0 };
-    }
-
-    // Ultimi album di bunkrsearch (60 a pagina). Stesse schede della ricerca album.
-
-    // Bunkr ed Erome usano la stessa lista: solo termini inequivocabili di minori.
-    // Teen, 18yo, 19yo, young, school, leak, hidden e caught non entrano.
-    // I confini di parola evitano «minority», «kidney» e «grandchild».
-    // In cinese le stesse categorie (萝莉, 正太, 儿童, 小学, 看图说话): il filtro latino non le vede.
-    blockedTitle(s) {
-        var raw = String(s || "");
-        var zh = ["萝莉", "正太", "儿童", "孩子", "未成年", "幼女", "幼童", "小学生", "初中生", "幼儿园", "幼儿", "学前", "小学", "看图说话", "儿歌", "绘本"];
-        for (var z = 0; z < zh.length; z++) if (raw.indexOf(zh[z]) !== -1) return true;
-        var t = raw.toLowerCase().replace(/&#0*39;|&apos;/g, "'").replace(/&amp;/g, " ").replace(/[^a-z0-9]+/g, " ").replace(/\s+/g, " ").trim();
-        if (!t) return false;
-        var re = [
-            /\bunderage\b/, /\bunder age\b/, /\bminors?\b/, /\bchildren\b/, /\bchild\b/,
-            /\bkids?\b/, /\blolicon\b/, /\bloli\b/, /\bshotacon\b/, /\bshota\b/,
-            /\bpreteen\b/, /\bpre teen\b/, /\bjailbait\b/,
-            /(^|\s)1[0-7]\s?(yo|y o|years? old)\b/,
-            /(^|\s)age 1[0-7]\b/,
-            /(^|\s)[1-9]\s?(yo|y o)\b/
-        ];
-        for (var i = 0; i < re.length; i++) if (re[i].test(t)) return true;
-        return false;
     }
 
     // Ricerca album su erome.com. Solo se il filtro è «Album su Erome».
@@ -3306,46 +2872,6 @@ class DefaultExtension extends MProvider {
         while (more) {
             more = false;
             for (var s = 0; s < lists.length; s++) {
-                var arr = lists[s] || [];
-                while (idx[s] < arr.length && (!arr[idx[s]] || seen[arr[idx[s]].link])) idx[s]++;
-                if (idx[s] < arr.length) {
-                    seen[arr[idx[s]].link] = 1;
-                    list.push(arr[idx[s]]);
-                    idx[s]++;
-                    more = true;
-                }
-            }
-        }
-        return list;
-    }
-
-    // «Consigliati» con un motore che non è già Baidu: quel motore e Baidu Pan insieme.
-    // Le schede si alternano. Se uno dei due non risponde, restano le altre.
-    async consigliatiSearch(mode, q, page) {
-        var wrap = function (p) { return p.then(function (r) { return { ok: true, r: r }; }, function () { return { ok: false }; }); };
-        var self = this;
-        var otherJob = mode === "erome" ? this.eromeSearch(q, page)
-            : mode === "findr" ? this.findrSearch(q, page)
-            : (mode === "all" || mode === "both") ? this.allSearch(q, page)
-            : mode === "video" ? this.bunkrSearch(q, page, "video")
-            : this.bunkrSearch(q, page, "album");
-        // Il termine cinese sta su Baidu. L'altro motore non tiene la lista in attesa.
-        var otherP = this.withTimeout(otherJob, 8000).then(function (r) { return { ok: true, r: r }; }, function () { return { ok: false }; });
-        var baiduP = wrap(self.baiduSearch(q, page));
-        var other = await otherP, baidu = await baiduP;
-        if (!other.ok && !baidu.ok) throw new Error("La ricerca non risponde: forse i siti sono bloccati dall'operatore");
-        var lists = [baidu.ok ? baidu.r.list : [], other.ok ? other.r.list : []];
-        var next = (baidu.ok && baidu.r.hasNextPage) || (other.ok && other.r.hasNextPage);
-        return { list: this.mixRows(lists), hasNextPage: !!next };
-    }
-
-    // Alterna più elenchi e toglie i doppioni (stesso link).
-    mixRows(lists) {
-        var list = [], seen = {}, idx = [], more = true, s;
-        for (s = 0; s < lists.length; s++) idx.push(0);
-        while (more) {
-            more = false;
-            for (s = 0; s < lists.length; s++) {
                 var arr = lists[s] || [];
                 while (idx[s] < arr.length && (!arr[idx[s]] || seen[arr[idx[s]].link])) idx[s]++;
                 if (idx[s] < arr.length) {
