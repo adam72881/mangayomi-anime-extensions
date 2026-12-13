@@ -1,5 +1,9 @@
 # Novità
 
+## NoodleMagazine 1.0.1
+
+- **Più recente riprova se la prima richiesta fallisce.** Gli ultimi si aprono da `/now`. Se il telefono non riceve la pagina, il messaggio dice il motivo. In rete mobile l'operatore a volte blocca il sito: in quel caso serve il Wi-Fi.
+
 ## NoodleMagazine 1.0.0
 
 - **Nuova estensione per noodlemagazine.com.** Popolari è il mese, Recenti gli ultimi. In ricerca: oggi, settimana, mese, tendenza, esplora, oppure una parola. La scheda ha un solo video e parte dalla qualità più alta (fino a 720p). I titoli che indicano minori non compaiono.
