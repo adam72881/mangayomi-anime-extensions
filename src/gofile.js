@@ -8,7 +8,7 @@ const mangayomiSources = [
         "typeSource": "single",
         "isNsfw": true,
         "itemType": 1,
-        "version": "1.60.0",
+        "version": "1.61.0",
         "dateFormat": "",
         "dateFormatLocale": "",
         "pkgPath": "anime/src/it/gofile.js",
@@ -65,7 +65,7 @@ const FILES_TTL = 6 * 3600000;
 const READ_V = 2;
 const VIDEO_EXT = /\.(mp4|mkv|webm|mov|m4v|avi|ts|m3u8)$/i;
 const UA = "Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.0 Mobile/15E148 Safari/604.1";
-const VERSION = "1.60.0";
+const VERSION = "1.61.0";
 
 // La lista di una cartella la disegna il JavaScript di Gofile: la pagina si apre
 // nella WebView nascosta di Mangayomi, come nel browser, e lo script legge le righe.
@@ -1862,7 +1862,7 @@ class DefaultExtension extends MProvider {
         // «Album cinesi / coreani / taiwanesi / giapponesi» vale anche con una parola:
         // cerca su Tutti e tiene solo i titoli in quella lingua.
         var rec = this.selectValue(filters, "Consigliati");
-        if (rec === "zh" || rec === "ko" || rec === "tw" || rec === "ja") return this.chineseAlbums(q, page || 1, rec);
+        if (rec === "zh" || rec === "ko" || rec === "tw" || rec === "ja" || rec === "ss") return this.chineseAlbums(q, page || 1, rec);
         if (!q && rec) { q = rec; if (mode === "douga" || mode === "bunkr-new") mode = "all"; }
         // gofile-douga non cerca per parola: mostra sempre novità/più visti (l'ordine
         // è nel filtro «Ordine Gofile-douga»), con o senza testo.
@@ -2435,6 +2435,7 @@ class DefaultExtension extends MProvider {
                     { type_name: "SelectOption", name: "Album coreani", value: "ko" },
                     { type_name: "SelectOption", name: "Album taiwanesi", value: "tw" },
                     { type_name: "SelectOption", name: "Album giapponesi", value: "ja" },
+                    { type_name: "SelectOption", name: "Sissy asiatici", value: "ss" },
                     { type_name: "SelectOption", name: "1. 黑丝 · calze nere", value: "黑丝" },
                     { type_name: "SelectOption", name: "2. 白丝 · calze bianche", value: "白丝" },
                     { type_name: "SelectOption", name: "3. 肉丝 · collant color carne", value: "肉丝" },
@@ -2550,7 +2551,7 @@ class DefaultExtension extends MProvider {
                     { type_name: "SelectOption", name: "113. 车震 · sesso in macchina", value: "车震" },
                 ],
             },
-            { type_name: "HeaderFilter", name: "Senza testo vedi gli ultimi album del filtro scelto. Con una parola cerchi. «Tutti» alterna Bunkr, Erome e findr. «Gofile-douga» sfoglia i video Gofile (non cerca per parola) e usa l'ordine qui sotto. «Consigliati»: in cima ci sono Album cinesi, coreani, taiwanesi e giapponesi (Bunkr, Erome e findr insieme, solo i titoli in quella lingua). Gli altri termini cercano con il motore impostato in «Cosa cerco» (Album su Bunkr, Tutti, findr…). Un link incollato si apre subito." },
+            { type_name: "HeaderFilter", name: "Senza testo vedi gli ultimi album del filtro scelto. Con una parola cerchi. «Tutti» alterna Bunkr, Erome e findr. «Gofile-douga» sfoglia i video Gofile (non cerca per parola) e usa l'ordine qui sotto. «Consigliati»: in cima ci sono Album cinesi, coreani, taiwanesi e giapponesi, poi Sissy asiatici (Bunkr, Erome e findr insieme). Gli altri termini cercano con il motore impostato in «Cosa cerco» (Album su Bunkr, Tutti, findr…). Un link incollato si apre subito." },
         ];
     }
 
@@ -2595,6 +2596,17 @@ class DefaultExtension extends MProvider {
         return "zh";
     }
 
+    // Sissy, femboy, 伪娘, 女装, 男の娘, 여장. Il termine inglese da solo non basta:
+    // senza scrittura asiatica resta fuori (quelli occidentali).
+    asianSissyTitle(name) {
+        var s = String(name || "");
+        var low = s.toLowerCase();
+        if (/伪娘|女装|偽娘|女裝|男娘|男の娘|女装子|ニューハーフ|여장|여장자|오토코노코/.test(s)) return true;
+        if (!/sissy|femboy|otokonoko|crossdress|newhalf/.test(low)) return false;
+        var lang = this.albumLang(s);
+        return lang === "zh" || lang === "ko" || lang === "tw" || lang === "ja";
+    }
+
     // Stesso video caricato a pezzi (1of5, 2of5, part 2, 第3集): una scheda sola.
     chineseAlbumKey(name) {
         var s = String(name || "").toLowerCase();
@@ -2636,7 +2648,8 @@ class DefaultExtension extends MProvider {
             zh: ["黑丝", "自拍", "国产"],
             ko: ["한국", "야동", "여친"],
             tw: ["台灣", "絲襪", "無碼"],
-            ja: ["かわいい", "エロ", "おっぱい"]
+            ja: ["かわいい", "エロ", "おっぱい"],
+            ss: ["伪娘", "女装", "男の娘", "여장"]
         };
         var seeds = q ? [q] : (empty[bag.lang] || empty.zh);
         var self = this;
@@ -2652,7 +2665,9 @@ class DefaultExtension extends MProvider {
             var arr = r.list || [];
             for (var i = 0; i < arr.length; i++) {
                 var card = arr[i];
-                if (!card || this.albumLang(card.name) !== bag.lang || this.blockedTitle(card.name)) continue;
+                if (!card || this.blockedTitle(card.name)) continue;
+                if (bag.lang === "ss") { if (!this.asianSissyTitle(card.name)) continue; }
+                else if (this.albumLang(card.name) !== bag.lang) continue;
                 kept.push(card);
             }
             lists.push(kept);
@@ -3058,7 +3073,8 @@ class DefaultExtension extends MProvider {
 
     // Tre elenchi insieme: si alternano, i doppioni (stesso link) si tolgono.
     mixThree(lists) {
-        var list = [], seen = {}, idx = [0, 0, 0], more = true;
+        var list = [], seen = {}, idx = [], more = true;
+        for (var z = 0; z < lists.length; z++) idx.push(0);
         while (more) {
             more = false;
             for (var s = 0; s < lists.length; s++) {
