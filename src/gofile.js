@@ -8,7 +8,7 @@ const mangayomiSources = [
         "typeSource": "single",
         "isNsfw": true,
         "itemType": 1,
-        "version": "1.55.0",
+        "version": "1.56.0",
         "dateFormat": "",
         "dateFormatLocale": "",
         "pkgPath": "anime/src/it/gofile.js",
@@ -68,7 +68,7 @@ const READ_V = 2;
 const VIDEO_EXT = /\.(mp4|mkv|webm|mov|m4v|avi|ts|m3u8)$/i;
 const IMAGE_EXT = /\.(jpe?g|png|webp|gif)$/i;
 const UA = "Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.0 Mobile/15E148 Safari/604.1";
-const VERSION = "1.55.0";
+const VERSION = "1.56.0";
 
 // La lista di una cartella la disegna il JavaScript di Gofile: la pagina si apre
 // nella WebView nascosta di Mangayomi, come nel browser, e lo script legge le righe.
@@ -2079,7 +2079,7 @@ class DefaultExtension extends MProvider {
             var rc = need[ri];
             if (fresh[rc] || whyOf[rc + "#w"]) continue;
             var why0 = whyOf[rc] || "";
-            if (why0 === "not found" || /non trovata/.test(why0)) continue;
+            if (why0 === "not found" || /non trovata|baidu-locked|baidu-novideo|baidu-down/.test(why0)) continue;
             retry.push(rc);
         }
         if (retry.length) {
@@ -2631,6 +2631,11 @@ class DefaultExtension extends MProvider {
         return name.replace(/\s*网盘资源下载[\s\S]*$/, "").replace(/\s*-\s*学霸盘\s*$/, "").trim();
     }
 
+    // Corsi, tutorial e materiale per bambini: non sono i video che deve aprire Mangayomi.
+    baiduSkip(s) {
+        return /教程|课程|课件|绘本|孩子|幼儿/.test(String(s || ""));
+    }
+
     // Solo schede che nel titolo o nell'elenco file hanno un video. Foto, zip e documenti restano fuori.
     baiduCards(html) {
         var blocks = String(html || "").split('class="resource-item-wrap').slice(1);
@@ -2644,8 +2649,8 @@ class DefaultExtension extends MProvider {
             while ((m = re.exec(b))) files.push(self.decodeHtml(m[1]));
             var names = [name].concat(files), video = false, i;
             for (i = 0; i < names.length; i++) if (VIDEO_EXT.test(names[i] || "")) video = true;
-            if (!video || !name || self.blockedTitle(name)) return;
-            for (i = 0; i < files.length; i++) if (self.blockedTitle(files[i])) return;
+            if (!video || !name || self.blockedTitle(name) || self.baiduSkip(name)) return;
+            for (i = 0; i < files.length; i++) if (self.blockedTitle(files[i]) || self.baiduSkip(files[i])) return;
             var code = "bd~" + id;
             var prev = info[code] || {};
             var image = /^http/.test(prev.image || "") ? prev.image : "";
@@ -2990,7 +2995,7 @@ class DefaultExtension extends MProvider {
     // In cinese le stesse categorie (萝莉, 正太, 儿童, 小学, 看图说话): il filtro latino non le vede.
     blockedTitle(s) {
         var raw = String(s || "");
-        var zh = ["萝莉", "正太", "儿童", "未成年", "幼女", "幼童", "小学生", "初中生", "幼儿园", "学前", "小学", "看图说话", "儿歌"];
+        var zh = ["萝莉", "正太", "儿童", "孩子", "未成年", "幼女", "幼童", "小学生", "初中生", "幼儿园", "幼儿", "学前", "小学", "看图说话", "儿歌", "绘本"];
         for (var z = 0; z < zh.length; z++) if (raw.indexOf(zh[z]) !== -1) return true;
         var t = raw.toLowerCase().replace(/&#0*39;|&apos;/g, "'").replace(/&amp;/g, " ").replace(/[^a-z0-9]+/g, " ").replace(/\s+/g, " ").trim();
         if (!t) return false;
