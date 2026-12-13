@@ -8,7 +8,7 @@ const mangayomiSources = [
         "typeSource": "single",
         "isNsfw": true,
         "itemType": 1,
-        "version": "1.50.0",
+        "version": "1.51.0",
         "dateFormat": "",
         "dateFormatLocale": "",
         "pkgPath": "anime/src/it/gofile.js",
@@ -67,7 +67,7 @@ const FILES_TTL = 6 * 3600000;
 const READ_V = 2;
 const VIDEO_EXT = /\.(mp4|mkv|webm|mov|m4v|avi|ts|m3u8)$/i;
 const UA = "Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.0 Mobile/15E148 Safari/604.1";
-const VERSION = "1.50.0";
+const VERSION = "1.51.0";
 
 // La lista di una cartella la disegna il JavaScript di Gofile: la pagina si apre
 // nella WebView nascosta di Mangayomi, come nel browser, e lo script legge le righe.
@@ -1879,18 +1879,20 @@ class DefaultExtension extends MProvider {
         }
         var mode = this.searchMode(filters);
         // «Consigliati»: se non hai scritto niente e scegli un termine suggerito, quel
-        // termine diventa la ricerca e va sul motore scelto in «Cosa cerco» (Album su
-        // Bunkr, Tutti, findr, Erome…). Con «Gofile-douga» e «Bunkr: ultimi» (che non
-        // cercano per parola) passo a «Tutti», così il termine non viene ignorato.
+        // termine diventa la ricerca. Va sul motore di «Cosa cerco» e anche su Baidu
+        // Pan (le parole sono cinesi: lì si trovano le condivisioni). Con «Gofile-douga»
+        // e «Bunkr: ultimi» (che non cercano per parola) passo a «Tutti».
+        var fromRec = false;
         if (!q) {
             var rec = this.selectValue(filters, "Consigliati");
-            if (rec) { q = rec; if (mode === "douga" || mode === "bunkr-new") mode = "all"; }
+            if (rec) { q = rec; fromRec = true; if (mode === "douga" || mode === "bunkr-new") mode = "all"; }
         }
         // gofile-douga non cerca per parola: mostra sempre novità/più visti (l'ordine
         // è nel filtro «Ordine Gofile-douga»), con o senza testo.
         if (mode === "douga") return this.dougaHome(this.dougaOrder(filters), page || 1);
         if (mode === "bunkr-new") return this.freebunkrLatest(page || 1); // ultimi album Bunkr veri (anche foto)
         if (mode === "baidu") return this.baiduSearch(q, page || 1);
+        if (fromRec && q) return this.consigliatiSearch(mode, q, page || 1);
         if (!q) return this.homeSearch(mode, page || 1);
         if (mode === "erome") return this.eromeSearch(q, page || 1);
         if (mode === "findr") return this.findrSearch(q, page || 1);
@@ -2579,7 +2581,7 @@ class DefaultExtension extends MProvider {
                     { type_name: "SelectOption", name: "113. 车震 · sesso in macchina", value: "车震" },
                 ],
             },
-            { type_name: "HeaderFilter", name: "Senza testo vedi gli ultimi album del filtro scelto. Con una parola cerchi. «Tutti» alterna Bunkr, Erome e findr. «Gofile-douga» sfoglia i video Gofile (non cerca per parola) e usa l'ordine qui sotto. «Baidu Pan» senza testo mostra le condivisioni più recenti di 学霸盘; con una parola cerca. Aprendo un risultato si vedono i video dentro, e partono da lì. «Consigliati»: scegli un termine (senza scrivere niente) e cerca con il motore impostato in «Cosa cerco» (Album su Bunkr, Tutti, findr…). Un link incollato si apre subito." },
+            { type_name: "HeaderFilter", name: "Senza testo vedi gli ultimi album del filtro scelto. Con una parola cerchi. «Tutti» alterna Bunkr, Erome e findr. «Gofile-douga» sfoglia i video Gofile (non cerca per parola) e usa l'ordine qui sotto. «Baidu Pan» senza testo mostra le condivisioni più recenti di 学霸盘; con una parola cerca. Aprendo un risultato si vedono i video dentro, e partono da lì. «Consigliati»: scegli un termine (senza scrivere niente) e cerca su Baidu Pan e anche sul motore impostato in «Cosa cerco» (Album su Bunkr, Tutti, findr…). Se «Cosa cerco» è già Baidu Pan, la ricerca è solo lì. Un link incollato si apre subito." },
         ];
     }
 
@@ -3284,6 +3286,44 @@ class DefaultExtension extends MProvider {
         while (more) {
             more = false;
             for (var s = 0; s < lists.length; s++) {
+                var arr = lists[s] || [];
+                while (idx[s] < arr.length && (!arr[idx[s]] || seen[arr[idx[s]].link])) idx[s]++;
+                if (idx[s] < arr.length) {
+                    seen[arr[idx[s]].link] = 1;
+                    list.push(arr[idx[s]]);
+                    idx[s]++;
+                    more = true;
+                }
+            }
+        }
+        return list;
+    }
+
+    // «Consigliati» con un motore che non è già Baidu: quel motore e Baidu Pan insieme.
+    // Le schede si alternano. Se uno dei due non risponde, restano le altre.
+    async consigliatiSearch(mode, q, page) {
+        var wrap = function (p) { return p.then(function (r) { return { ok: true, r: r }; }, function () { return { ok: false }; }); };
+        var otherP;
+        if (mode === "erome") otherP = wrap(this.eromeSearch(q, page));
+        else if (mode === "findr") otherP = wrap(this.findrSearch(q, page));
+        else if (mode === "all" || mode === "both") otherP = wrap(this.allSearch(q, page));
+        else if (mode === "video") otherP = wrap(this.bunkrSearch(q, page, "video"));
+        else otherP = wrap(this.bunkrSearch(q, page, "album"));
+        var baiduP = wrap(this.baiduSearch(q, page));
+        var other = await otherP, baidu = await baiduP;
+        if (!other.ok && !baidu.ok) throw new Error("La ricerca non risponde: forse i siti sono bloccati dall'operatore");
+        var lists = [baidu.ok ? baidu.r.list : [], other.ok ? other.r.list : []];
+        var next = (baidu.ok && baidu.r.hasNextPage) || (other.ok && other.r.hasNextPage);
+        return { list: this.mixRows(lists), hasNextPage: !!next };
+    }
+
+    // Alterna più elenchi e toglie i doppioni (stesso link).
+    mixRows(lists) {
+        var list = [], seen = {}, idx = [], more = true, s;
+        for (s = 0; s < lists.length; s++) idx.push(0);
+        while (more) {
+            more = false;
+            for (s = 0; s < lists.length; s++) {
                 var arr = lists[s] || [];
                 while (idx[s] < arr.length && (!arr[idx[s]] || seen[arr[idx[s]].link])) idx[s]++;
                 if (idx[s] < arr.length) {
