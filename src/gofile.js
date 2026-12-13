@@ -8,7 +8,7 @@ const mangayomiSources = [
         "typeSource": "single",
         "isNsfw": true,
         "itemType": 1,
-        "version": "1.57.0",
+        "version": "1.58.0",
         "dateFormat": "",
         "dateFormatLocale": "",
         "pkgPath": "anime/src/it/gofile.js",
@@ -65,7 +65,7 @@ const FILES_TTL = 6 * 3600000;
 const READ_V = 2;
 const VIDEO_EXT = /\.(mp4|mkv|webm|mov|m4v|avi|ts|m3u8)$/i;
 const UA = "Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.0 Mobile/15E148 Safari/604.1";
-const VERSION = "1.57.0";
+const VERSION = "1.58.0";
 
 // La lista di una cartella la disegna il JavaScript di Gofile: la pagina si apre
 // nella WebView nascosta di Mangayomi, come nel browser, e lo script legge le righe.
@@ -1859,10 +1859,11 @@ class DefaultExtension extends MProvider {
         // «Consigliati»: se non hai scritto niente e scegli un termine suggerito, quel
         // termine diventa la ricerca e va sul motore scelto in «Cosa cerco». Con
         // «Gofile-douga» e «Bunkr: ultimi» (che non cercano per parola) passo a «Tutti».
-        if (!q) {
-            var rec = this.selectValue(filters, "Consigliati");
-            if (rec) { q = rec; if (mode === "douga" || mode === "bunkr-new") mode = "all"; }
-        }
+        // «Album cinesi» vale anche se hai scritto una parola: cerca su Tutti e tiene
+        // solo i titoli in cinese.
+        var rec = this.selectValue(filters, "Consigliati");
+        if (rec === "zh") return this.chineseAlbums(q, page || 1);
+        if (!q && rec) { q = rec; if (mode === "douga" || mode === "bunkr-new") mode = "all"; }
         // gofile-douga non cerca per parola: mostra sempre novità/più visti (l'ordine
         // è nel filtro «Ordine Gofile-douga»), con o senza testo.
         if (mode === "douga") return this.dougaHome(this.dougaOrder(filters), page || 1);
@@ -2430,6 +2431,7 @@ class DefaultExtension extends MProvider {
                 state: 0,
                 values: [
                     { type_name: "SelectOption", name: "— nessuno —", value: "" },
+                    { type_name: "SelectOption", name: "Album cinesi", value: "zh" },
                     { type_name: "SelectOption", name: "1. 黑丝 · calze nere", value: "黑丝" },
                     { type_name: "SelectOption", name: "2. 白丝 · calze bianche", value: "白丝" },
                     { type_name: "SelectOption", name: "3. 肉丝 · collant color carne", value: "肉丝" },
@@ -2545,7 +2547,7 @@ class DefaultExtension extends MProvider {
                     { type_name: "SelectOption", name: "113. 车震 · sesso in macchina", value: "车震" },
                 ],
             },
-            { type_name: "HeaderFilter", name: "Senza testo vedi gli ultimi album del filtro scelto. Con una parola cerchi. «Tutti» alterna Bunkr, Erome e findr. «Gofile-douga» sfoglia i video Gofile (non cerca per parola) e usa l'ordine qui sotto. «Consigliati»: scegli un termine (senza scrivere niente) e cerca con il motore impostato in «Cosa cerco» (Album su Bunkr, Tutti, findr…). Un link incollato si apre subito." },
+            { type_name: "HeaderFilter", name: "Senza testo vedi gli ultimi album del filtro scelto. Con una parola cerchi. «Tutti» alterna Bunkr, Erome e findr. «Gofile-douga» sfoglia i video Gofile (non cerca per parola) e usa l'ordine qui sotto. «Consigliati»: in cima c’è «Album cinesi», gli album col titolo in cinese da Bunkr, Erome e findr insieme. Gli altri termini cercano con il motore impostato in «Cosa cerco» (Album su Bunkr, Tutti, findr…). Un link incollato si apre subito." },
         ];
     }
 
@@ -2563,6 +2565,50 @@ class DefaultExtension extends MProvider {
         return "";
     }
 
+    // Titolo in cinese: almeno due ideogrammi diversi, senza kana giapponese.
+    // Un solo segno decorativo (彡) non basta.
+    chineseAlbumTitle(name) {
+        var s = String(name || "");
+        if (/[\u3040-\u30ff\u31f0-\u31ff]/.test(s)) return false;
+        var seen = {}, n = 0;
+        for (var i = 0; i < s.length; i++) {
+            var c = s.charCodeAt(i);
+            if (c >= 0x4e00 && c <= 0x9fff && !seen[c]) { seen[c] = 1; n++; if (n >= 2) return true; }
+        }
+        return false;
+    }
+
+    // «Album cinesi»: Bunkr, Erome e findr insieme, solo titoli in cinese.
+    // Senza una parola gli ultimi album sono quasi tutti in inglese, quindi si
+    // cercano insieme tre termini già presenti in Consigliati e si alternano.
+    async chineseAlbums(q, page) {
+        page = page || 1;
+        q = String(q || "").trim();
+        var seeds = q ? [q] : ["黑丝", "自拍", "国产"];
+        var self = this;
+        var runs = await Promise.all(seeds.map(function (seed) {
+            return self.allSearch(seed, page).then(function (r) { return r; }, function () { return null; });
+        }));
+        var lists = [], hasNext = false, ok = 0;
+        for (var s = 0; s < runs.length; s++) {
+            var r = runs[s];
+            if (!r) continue;
+            ok++;
+            var kept = [];
+            var arr = r.list || [];
+            for (var i = 0; i < arr.length; i++) {
+                var card = arr[i];
+                if (!card || !this.chineseAlbumTitle(card.name) || this.blockedTitle(card.name)) continue;
+                kept.push(card);
+            }
+            lists.push(kept);
+            if (r.hasNextPage) hasNext = true;
+        }
+        if (!ok) throw new Error("Bunkr, Erome e findr non rispondono: forse sono bloccati dall'operatore");
+        var list = this.mixThree(lists);
+        return { list: list, hasNextPage: hasNext && list.length > 0 };
+    }
+
     // «Cosa cerco»: album (predefinito), video, erome, findr, all, douga.
     searchMode(filters) {
         var v = this.selectValue(filters, "Cosa cerco");
@@ -2575,6 +2621,75 @@ class DefaultExtension extends MProvider {
     dougaOrder(filters) {
         var v = this.selectValue(filters, "Ordine Gofile-douga");
         return (v === "12h" || v === "24h" || v === "3d") ? v : "new";
+    }
+
+    // Ricerca su bunkrsearch.link (API JSON, nessun anti-bot). kind: «album» o «video».
+    // Si usa sempre l'endpoint dei file (che dice il tipo), così si mostrano solo i VIDEO:
+    // in modalità «video» i singoli file, in modalità «album» gli album che hanno video
+    // (raggruppati). Gli album di sole foto non compaiono.
+    async bunkrSearch(q, page, kind) {
+        page = page || 1;
+        var url = "https://" + BUNKR_SEARCH_HOST + "/api/search?q=" + encodeURIComponent(q) + "&page=" + page;
+        var res;
+        var down = "Il sito di ricerca Bunkr (bunkrsearch.link) non risponde: forse è bloccato dall'operatore";
+        // Nessun timer: su iPhone un timeout nostro può scattare prima della risposta (1.25.2).
+        try { res = await this.client.get(url, { "User-Agent": UA }); } catch (e) { throw new Error(down); }
+        if (!res || res.statusCode !== 200) throw new Error(down);
+        var data = null;
+        try { data = JSON.parse(String(res.body || "")); } catch (e) { throw new Error(down); }
+        if (!data || !data.results) throw new Error(down);
+        if (!data.results.length) return { list: [], hasNextPage: false };
+        var self = this, info = this.infoMap(), dirty = false, list = [];
+        // Album: niente doppioni tra le pagine della stessa ricerca (azzerato a pagina 1).
+        if (kind !== "video" && page === 1) this._albSeen = {};
+        var seen = kind !== "video" ? (this._albSeen || (this._albSeen = {})) : {};
+        data.results.forEach(function (r) {
+            var isVideo = r.ext === "Video" || /^video\//.test(String(r.mime || ""));
+            if (!isVideo) return;
+            var code, name, thumb = self.absHttp(r.thumbnail);
+            if (kind === "video") {
+                if (!r.slug) return;
+                code = "bk~f~" + r.slug;
+                name = self.episodeName(r.original || r.name || r.slug);
+            } else {
+                var aslug = r.album_slug; if (!aslug || seen[aslug]) return;
+                seen[aslug] = 1;
+                code = "bk~a~" + aslug;
+                name = r.album_name || aslug;
+            }
+            if (self.blockedTitle(name)) return;
+            if (!info[code] || info[code].name !== name || (thumb && info[code].image !== thumb)) {
+                info[code] = { name: name, image: thumb };
+                dirty = true;
+            }
+            list.push({ name: name, imageUrl: thumb, link: self.cardPath(code) });
+        });
+        if (dirty) this.writeStore(STORE_INFO, JSON.stringify(info));
+        var size = data.results.length;
+        var pages = data.total ? Math.max(1, Math.ceil(data.total / Math.max(size, 1))) : page;
+        return { list: list, hasNextPage: page < pages && size > 0 };
+    }
+
+    // Bunkr ed Erome usano la stessa lista: solo termini inequivocabili di minori.
+    // Teen, 18yo, 19yo, young, school, leak, hidden e caught non entrano.
+    // I confini di parola evitano «minority», «kidney» e «grandchild».
+    // In cinese le stesse categorie (萝莉, 正太, 儿童, 小学, 看图说话): il filtro latino non le vede.
+    blockedTitle(s) {
+        var raw = String(s || "");
+        var zh = ["萝莉", "正太", "儿童", "孩子", "未成年", "幼女", "幼童", "小学生", "初中生", "幼儿园", "幼儿", "学前", "小学", "看图说话", "儿歌", "绘本"];
+        for (var z = 0; z < zh.length; z++) if (raw.indexOf(zh[z]) !== -1) return true;
+        var t = raw.toLowerCase().replace(/&#0*39;|&apos;/g, "'").replace(/&amp;/g, " ").replace(/[^a-z0-9]+/g, " ").replace(/\s+/g, " ").trim();
+        if (!t) return false;
+        var re = [
+            /\bunderage\b/, /\bunder age\b/, /\bminors?\b/, /\bchildren\b/, /\bchild\b/,
+            /\bkids?\b/, /\blolicon\b/, /\bloli\b/, /\bshotacon\b/, /\bshota\b/,
+            /\bpreteen\b/, /\bpre teen\b/, /\bjailbait\b/,
+            /(^|\s)1[0-7]\s?(yo|y o|years? old)\b/,
+            /(^|\s)age 1[0-7]\b/,
+            /(^|\s)[1-9]\s?(yo|y o)\b/
+        ];
+        for (var i = 0; i < re.length; i++) if (re[i].test(t)) return true;
+        return false;
     }
 
     // Ricerca album su erome.com. Solo se il filtro è «Album su Erome».
