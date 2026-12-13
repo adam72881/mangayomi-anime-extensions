@@ -8,7 +8,7 @@ const mangayomiSources = [
         "typeSource": "single",
         "isNsfw": true,
         "itemType": 1,
-        "version": "1.58.0",
+        "version": "1.59.0",
         "dateFormat": "",
         "dateFormatLocale": "",
         "pkgPath": "anime/src/it/gofile.js",
@@ -65,7 +65,7 @@ const FILES_TTL = 6 * 3600000;
 const READ_V = 2;
 const VIDEO_EXT = /\.(mp4|mkv|webm|mov|m4v|avi|ts|m3u8)$/i;
 const UA = "Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.0 Mobile/15E148 Safari/604.1";
-const VERSION = "1.58.0";
+const VERSION = "1.59.0";
 
 // La lista di una cartella la disegna il JavaScript di Gofile: la pagina si apre
 // nella WebView nascosta di Mangayomi, come nel browser, e lo script legge le righe.
@@ -2578,18 +2578,49 @@ class DefaultExtension extends MProvider {
         return false;
     }
 
+    // Stesso video caricato a pezzi (1of5, 2of5, part 2, 第3集): una scheda sola.
+    chineseAlbumKey(name) {
+        var s = String(name || "").toLowerCase();
+        s = s.replace(/\s*[-_|]*\s*\d+\s*of\s*\d+\s*$/i, "");
+        s = s.replace(/\s*[-_|]*\s*part\s*\d+\s*$/i, "");
+        s = s.replace(/\s*第\s*\d+\s*[集部期话]\s*$/g, "");
+        s = s.replace(/[（(]\s*[上下中]\s*[)）]\s*$/g, "");
+        s = s.replace(/\s+/g, " ").trim();
+        return s;
+    }
+
     // «Album cinesi»: Bunkr, Erome e findr insieme, solo titoli in cinese.
     // Senza una parola gli ultimi album sono quasi tutti in inglese, quindi si
     // cercano insieme tre termini già presenti in Consigliati e si alternano.
+    // La pagina ne mostra 24: il resto arriva scorrendo, senza rifare la ricerca.
     async chineseAlbums(q, page) {
         page = page || 1;
         q = String(q || "").trim();
+        var key = q || "*";
+        if (!this._zh || this._zh.key !== key) this._zh = { key: key, raw: [], names: {}, site: 0, done: false };
+        var bag = this._zh;
+        var size = 24;
+        var need = page * size;
+        var guard = 0;
+        while (bag.raw.length < need && !bag.done && guard < 3) {
+            guard++;
+            var added = await this.chineseAlbumMore(q, bag);
+            if (!added) bag.done = true;
+        }
+        var start = (page - 1) * size;
+        var list = bag.raw.slice(start, start + size);
+        var more = bag.raw.length > start + size || !bag.done;
+        return { list: list, hasNextPage: more && list.length > 0 };
+    }
+
+    async chineseAlbumMore(q, bag) {
+        bag.site++;
         var seeds = q ? [q] : ["黑丝", "自拍", "国产"];
         var self = this;
         var runs = await Promise.all(seeds.map(function (seed) {
-            return self.allSearch(seed, page).then(function (r) { return r; }, function () { return null; });
+            return self.allSearch(seed, bag.site).then(function (r) { return r; }, function () { return null; });
         }));
-        var lists = [], hasNext = false, ok = 0;
+        var lists = [], ok = 0, anyNext = false;
         for (var s = 0; s < runs.length; s++) {
             var r = runs[s];
             if (!r) continue;
@@ -2602,11 +2633,32 @@ class DefaultExtension extends MProvider {
                 kept.push(card);
             }
             lists.push(kept);
-            if (r.hasNextPage) hasNext = true;
+            if (r.hasNextPage) anyNext = true;
         }
-        if (!ok) throw new Error("Bunkr, Erome e findr non rispondono: forse sono bloccati dall'operatore");
-        var list = this.mixThree(lists);
-        return { list: list, hasNextPage: hasNext && list.length > 0 };
+        if (!ok) {
+            if (!bag.raw.length) throw new Error("Bunkr, Erome e findr non rispondono: forse sono bloccati dall'operatore");
+            return 0;
+        }
+        if (!anyNext) bag.done = true;
+        var mixed = this.mixThree(lists);
+        var added = 0;
+        for (var j = 0; j < mixed.length; j++) {
+            var card2 = mixed[j];
+            var nk = this.chineseAlbumKey(card2.name);
+            var prev = nk && bag.names[nk];
+            if (prev) {
+                if (!prev.imageUrl && card2.imageUrl) {
+                    prev.imageUrl = card2.imageUrl;
+                    prev.link = card2.link;
+                    prev.name = card2.name;
+                }
+                continue;
+            }
+            if (nk) bag.names[nk] = card2;
+            bag.raw.push(card2);
+            added++;
+        }
+        return added;
     }
 
     // «Cosa cerco»: album (predefinito), video, erome, findr, all, douga.
