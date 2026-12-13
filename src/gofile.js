@@ -8,7 +8,7 @@ const mangayomiSources = [
         "typeSource": "single",
         "isNsfw": true,
         "itemType": 1,
-        "version": "1.52.0",
+        "version": "1.53.0",
         "dateFormat": "",
         "dateFormatLocale": "",
         "pkgPath": "anime/src/it/gofile.js",
@@ -68,7 +68,7 @@ const READ_V = 2;
 const VIDEO_EXT = /\.(mp4|mkv|webm|mov|m4v|avi|ts|m3u8)$/i;
 const IMAGE_EXT = /\.(jpe?g|png|webp|gif)$/i;
 const UA = "Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.0 Mobile/15E148 Safari/604.1";
-const VERSION = "1.52.0";
+const VERSION = "1.53.0";
 
 // La lista di una cartella la disegna il JavaScript di Gofile: la pagina si apre
 // nella WebView nascosta di Mangayomi, come nel browser, e lo script legge le righe.
@@ -2101,7 +2101,7 @@ class DefaultExtension extends MProvider {
             if (/turbo-unreachable/.test(why)) return "turbo.cr non risponde in questo momento: riprova tra qualche secondo (trascina in basso la scheda).";
             if (/baidu-down/.test(why)) return "Il sito di ricerca Baidu (学霸盘) o Baidu Pan non risponde: forse è bloccato dall'operatore.";
             if (/baidu-locked/.test(why)) return "Questa condivisione Baidu è protetta da password o non è più pubblica.";
-            if (/baidu-novideo/.test(why)) return "In questa condivisione Baidu non ci sono video né foto.";
+            if (/baidu-novideo/.test(why)) return "In questa condivisione Baidu non ci sono video.";
             if (/unreachable/i.test(why)) return "Gofile non risponde in questo momento: riprova tra qualche minuto (trascina in basso la scheda).";
             if (/^expired$/i.test(why)) return "Questa cartella è scaduta e non esiste più su Gofile.";
             if (/^closed$/i.test(why)) return "Questa cartella non è pubblica: non si può aprire da qui.";
@@ -2590,7 +2590,7 @@ class DefaultExtension extends MProvider {
                     { type_name: "SelectOption", name: "113. 车震 · sesso in macchina", value: "车震" },
                 ],
             },
-            { type_name: "HeaderFilter", name: "Senza testo vedi gli ultimi album del filtro scelto. Con una parola cerchi. «Tutti» alterna Bunkr, Erome e findr. «Gofile-douga» sfoglia i video Gofile (non cerca per parola) e usa l'ordine qui sotto. «Baidu Pan» senza testo mostra le condivisioni più recenti di 学霸盘; con una parola cerca. Aprendo un risultato si vedono i video dentro, e partono da lì. «Consigliati»: scegli un termine (senza scrivere niente) e cerca su Baidu Pan e anche sul motore impostato in «Cosa cerco» (Album su Bunkr, Tutti, findr…). Se «Cosa cerco» è già Baidu Pan, la ricerca è solo lì. Un link incollato si apre subito." },
+            { type_name: "HeaderFilter", name: "Senza testo vedi gli ultimi album del filtro scelto. Con una parola cerchi. «Tutti» alterna Bunkr, Erome e findr. «Gofile-douga» sfoglia i video Gofile (non cerca per parola) e usa l'ordine qui sotto. «Baidu Pan» senza testo mostra condivisioni che contengono video. Con una parola cerca solo video e album di video: foto, zip e documenti non compaiono. Aprendo un risultato si vedono i video dentro, e partono da lì. La lista arriva subito. «Consigliati»: scegli un termine (senza scrivere niente) e cerca su Baidu Pan e anche sul motore impostato in «Cosa cerco» (Album su Bunkr, Tutti, findr…). Se «Cosa cerco» è già Baidu Pan, la ricerca è solo lì. Un link incollato si apre subito." },
         ];
     }
 
@@ -2631,154 +2631,63 @@ class DefaultExtension extends MProvider {
         return name.replace(/\s*网盘资源下载[\s\S]*$/, "").replace(/\s*-\s*学霸盘\s*$/, "").trim();
     }
 
-    // Novità: la sitemap di 学霸盘 elenca le condivisioni dalla più recente. Si legge solo
-    // il pezzo che serve a questa pagina, poi il titolo di ciascuna scheda.
-    async baiduLatest(page) {
-        page = page || 1;
-        var per = 20, need = page * per + 1;
-        var down = "Il sito di ricerca Baidu (学霸盘) non risponde: forse è bloccato dall'operatore";
-        var span = Math.min(140000, 2500 + need * 180);
-        var url = "https://" + BAIDU_SEARCH_HOST + "/sitemap.xml";
-        var self = this;
-        var pull = async function (n) {
-            var res;
-            try { res = await self.client.get(url, { "User-Agent": UA, "Range": "bytes=0-" + n }); }
-            catch (e) { throw new Error(down); }
-            if (!res || (res.statusCode !== 200 && res.statusCode !== 206)) throw new Error(down);
-            var body = String(res.body || "");
-            var ids = [], seen = {}, re = /\/info\/([a-f0-9]{16,})\.html/g, m;
-            while ((m = re.exec(body))) {
-                if (seen[m[1]]) continue;
-                seen[m[1]] = 1;
-                ids.push(m[1]);
-            }
-            var cr = res.headers && (res.headers["content-range"] || res.headers["Content-Range"]) || "";
-            var total = parseInt((String(cr).match(/\/(\d+)/) || [])[1], 10) || 0;
-            var end = parseInt((String(cr).match(/-(\d+)\//) || [])[1], 10);
-            var complete = res.statusCode === 200 || !total || (end >= 0 && end + 1 >= total);
-            return { ids: ids, complete: complete };
-        };
-        var got = await pull(span);
-        if (got.ids.length < need && !got.complete && span < 140000) got = await pull(Math.min(140000, span * 4));
-        var start = (page - 1) * per;
-        var slice = got.ids.slice(start, start + per);
-        if (!slice.length && page === 1) throw new Error(down);
-        var info = this.infoMap(), dirty = false, list = [];
-        for (var i = 0; i < slice.length; i += 5) {
-            var part = slice.slice(i, i + 5);
-            var pages = await Promise.all(part.map(function (id) {
-                return self.client.get("https://" + BAIDU_SEARCH_HOST + "/info/" + id + ".html", { "User-Agent": UA }).then(function (r) {
-                    return r && r.statusCode === 200 ? String(r.body || "") : "";
-                }, function () { return ""; });
-            }));
-            for (var j = 0; j < part.length; j++) {
-                var name = this.baiduPageName(pages[j]);
-                if (!name || this.blockedTitle(name)) continue;
-                var code = "bd~" + part[j];
-                if (!info[code] || info[code].name !== name) {
-                    info[code] = { name: name, image: "" };
-                    dirty = true;
-                }
-                list.push({ name: name, imageUrl: "", link: this.cardPath(code) });
-            }
-        }
-        if (dirty) this.writeStore(STORE_INFO, JSON.stringify(info));
-        await this.baiduFillCovers(list);
-        var hasNext = got.ids.length > start + per || (!got.complete && slice.length === per);
-        return { list: list, hasNextPage: hasNext && list.length > 0 };
-    }
-
-    // Ricerca Baidu Pan su 学霸盘. Senza parola: le condivisioni più recenti.
-    async baiduSearch(q, page) {
-        page = page || 1;
-        q = String(q || "").trim();
-        if (!q) return this.baiduLatest(page);
-        var url = "https://" + BAIDU_SEARCH_HOST + "/s/" + encodeURIComponent(q) + "-" + page + "-0.html";
-        var down = "Il sito di ricerca Baidu (学霸盘) non risponde: forse è bloccato dall'operatore";
-        var res;
-        try { res = await this.client.get(url, { "User-Agent": UA }); } catch (e) { throw new Error(down); }
-        if (!res || res.statusCode !== 200) throw new Error(down);
-        var html = String(res.body || "");
-        // Una pagina del sito senza schede è una ricerca vuota, non un blocco.
-        if (!html || (html.indexOf("学霸盘") < 0 && html.indexOf("resource-item") < 0)) throw new Error(down);
-        var blocks = html.split('class="resource-item-wrap').slice(1);
+    // Solo schede che nel titolo o nell'elenco file hanno un video. Foto, zip e documenti restano fuori.
+    baiduCards(html) {
+        var blocks = String(html || "").split('class="resource-item-wrap').slice(1);
         var self = this, info = this.infoMap(), dirty = false, list = [];
         blocks.forEach(function (b) {
             var id = (b.match(/\/info\/([a-f0-9]{16,})\.html/) || [])[1];
             if (!id) return;
             var titleHtml = (b.match(/class="resource-title"[\s\S]*?<a[^>]*>([\s\S]*?)<\/a>/) || [])[1] || "";
             var name = self.decodeHtml(titleHtml.replace(/<[^>]+>/g, "")).replace(/\s+/g, " ").trim();
-            if (!name || self.blockedTitle(name)) return;
+            var files = [], re = /detail-item-title">([^<]+)/g, m;
+            while ((m = re.exec(b))) files.push(self.decodeHtml(m[1]));
+            var names = [name].concat(files), video = false, i;
+            for (i = 0; i < names.length; i++) if (VIDEO_EXT.test(names[i] || "")) video = true;
+            if (!video || !name || self.blockedTitle(name)) return;
+            for (i = 0; i < files.length; i++) if (self.blockedTitle(files[i])) return;
             var code = "bd~" + id;
-            if (!info[code] || info[code].name !== name) {
-                info[code] = { name: name, image: "" };
+            var prev = info[code] || {};
+            var image = /^http/.test(prev.image || "") ? prev.image : "";
+            if (!prev.name || prev.name !== name) {
+                info[code] = { name: name, image: image };
                 dirty = true;
             }
-            list.push({ name: name, imageUrl: "", link: self.cardPath(code) });
+            list.push({ name: name, imageUrl: image, link: self.cardPath(code) });
         });
         if (dirty) this.writeStore(STORE_INFO, JSON.stringify(info));
-        await this.baiduFillCovers(list);
+        return list;
+    }
+
+    async baiduPage(url) {
+        var down = "Il sito di ricerca Baidu (学霸盘) non risponde: forse è bloccato dall'operatore";
+        var res;
+        try { res = await this.client.get(url, { "User-Agent": UA }); } catch (e) { throw new Error(down); }
+        if (!res || res.statusCode !== 200) throw new Error(down);
+        var html = String(res.body || "");
+        if (!html || (html.indexOf("学霸盘") < 0 && html.indexOf("resource-item") < 0)) throw new Error(down);
+        return html;
+    }
+
+    // Home: una pagina del sito già fatta di file video. Niente sitemap di documenti,
+    // niente apertura di ogni condivisione (quella teneva la griglia sui riquadri grigi).
+    async baiduLatest(page) {
+        page = page || 1;
+        var html = await this.baiduPage("https://" + BAIDU_SEARCH_HOST + "/s/mp4-" + page + "-0.html");
+        var list = this.baiduCards(html);
         var hasNext = new RegExp("-" + (page + 1) + "-0\\.html").test(html);
         return { list: list, hasNextPage: hasNext && list.length > 0 };
     }
 
-    // Prima miniatura http della condivisione (foto o video), per la copertina della scheda.
-    // Si entra al massimo in tre cartelle: basta la prima immagine.
-    async baiduPreview(id) {
-        try {
-            var gres = await this.client.get("https://" + BAIDU_SEARCH_HOST + "/goto/" + id + ".html", { "User-Agent": UA });
-            var b64text = (String(gres && gres.body || "").match(/var base64 = "([^"]+)"/) || [])[1] || "";
-            var plain = b64text ? this.baiduPlain(b64text) : "";
-            var surl = (plain.match(/pan\.baidu\.com\/s\/(1[A-Za-z0-9_-]+)/) || [])[1] || "";
-            if (!surl) return "";
-            var sres = await this.client.get("https://pan.baidu.com/s/" + surl, { "User-Agent": UA, "Referer": "https://pan.baidu.com/" });
-            var html = String(sres && sres.body || "");
-            var uk = (html.match(/"share_uk"\s*:\s*"?(\d+)/) || [])[1] || "";
-            var sid = (html.match(/"shareid"\s*:\s*"?(\d+)/) || [])[1] || "";
-            if (!uk || !sid) return "";
-            var cookie = this.cookieFrom(sres && sres.headers);
-            var queue = [{ dir: "", root: 1 }];
-            for (var n = 0; n < 3 && queue.length; n++) {
-                var job = queue.shift();
-                var data = await this.baiduList(uk, sid, job.dir, job.root, cookie);
-                var arr = (data && data.list) || [];
-                for (var i = 0; i < arr.length; i++) {
-                    var it = arr[i] || {};
-                    if (Number(it.isdir) === 1) {
-                        if (it.path && queue.length < 6) queue.push({ dir: it.path, root: 0 });
-                        continue;
-                    }
-                    var img = this.baiduThumb(it);
-                    if (img) return img;
-                }
-            }
-        } catch (e) {}
-        return "";
-    }
-
-    // Ogni ricerca rilegge le miniature: un indirizzo vecchio di Baidu smette di aprirsi
-    // e, tirando giù la lista, ne arriva uno nuovo.
-    async baiduFillCovers(list) {
-        var self = this, info = this.infoMap(), dirty = false;
-        for (var i = 0; i < list.length; i += 4) {
-            var part = list.slice(i, i + 4);
-            var imgs = await Promise.all(part.map(function (item) {
-                var id = (String(item.link || "").match(/bd~([a-f0-9]{16,})/) || [])[1];
-                return id ? self.baiduPreview(id) : Promise.resolve("");
-            }));
-            for (var j = 0; j < part.length; j++) {
-                if (!/^http/.test(imgs[j] || "")) continue;
-                part[j].imageUrl = imgs[j];
-                var id = (String(part[j].link).match(/bd~([a-f0-9]{16,})/) || [])[1];
-                var code = "bd~" + id;
-                var prev = info[code] || {};
-                if (prev.image !== imgs[j]) {
-                    info[code] = { name: prev.name || part[j].name, image: imgs[j] };
-                    dirty = true;
-                }
-            }
-        }
-        if (dirty) this.writeStore(STORE_INFO, JSON.stringify(info));
+    // Ricerca: solo le schede che contengono un video. Una sola pagina del sito, senza aprire Baidu.
+    async baiduSearch(q, page) {
+        page = page || 1;
+        q = String(q || "").trim();
+        if (!q) return this.baiduLatest(page);
+        var html = await this.baiduPage("https://" + BAIDU_SEARCH_HOST + "/s/" + encodeURIComponent(q) + "-" + page + "-0.html");
+        var list = this.baiduCards(html);
+        var hasNext = new RegExp("-" + (page + 1) + "-0\\.html").test(html);
+        return { list: list, hasNextPage: hasNext && list.length > 0 };
     }
 
     // Il link vero della condivisione sta cifrato nella pagina /goto/. Chiave fissa del sito.
@@ -2933,7 +2842,7 @@ class DefaultExtension extends MProvider {
                     continue;
                 }
                 var name = String(it.server_filename || "");
-                if ((!VIDEO_EXT.test(name) && !IMAGE_EXT.test(name)) || this.blockedTitle(name)) continue;
+                if (!VIDEO_EXT.test(name) || this.blockedTitle(name)) continue;
                 if (seen[it.fs_id]) continue;
                 seen[it.fs_id] = 1;
                 files.push({
@@ -3046,8 +2955,12 @@ class DefaultExtension extends MProvider {
     // Bunkr ed Erome usano la stessa lista: solo termini inequivocabili di minori.
     // Teen, 18yo, 19yo, young, school, leak, hidden e caught non entrano.
     // I confini di parola evitano «minority», «kidney» e «grandchild».
+    // In cinese le stesse categorie (萝莉, 正太, 儿童, 小学, 看图说话): il filtro latino non le vede.
     blockedTitle(s) {
-        var t = String(s || "").toLowerCase().replace(/&#0*39;|&apos;/g, "'").replace(/&amp;/g, " ").replace(/[^a-z0-9]+/g, " ").replace(/\s+/g, " ").trim();
+        var raw = String(s || "");
+        var zh = ["萝莉", "正太", "儿童", "未成年", "幼女", "幼童", "小学生", "初中生", "幼儿园", "学前", "小学", "看图说话"];
+        for (var z = 0; z < zh.length; z++) if (raw.indexOf(zh[z]) !== -1) return true;
+        var t = raw.toLowerCase().replace(/&#0*39;|&apos;/g, "'").replace(/&amp;/g, " ").replace(/[^a-z0-9]+/g, " ").replace(/\s+/g, " ").trim();
         if (!t) return false;
         var re = [
             /\bunderage\b/, /\bunder age\b/, /\bminors?\b/, /\bchildren\b/, /\bchild\b/,
