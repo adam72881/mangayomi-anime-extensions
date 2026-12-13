@@ -52,6 +52,10 @@
 
 - **Nuova estensione per rule34tv.com** (animazioni 3D: MMD, Blender, SFM, Koikatsu). Popolari è Hot di sempre, Recenti sono gli ultimi caricati. In ricerca: In evidenza, Hot (3 giorni, 7 giorni, mese, sempre), elenco artisti, serie e tag. Con un nome e «Mostra» su Video si aprono i video di quell'artista, serie o tag, a pagine; si può anche scrivere `@artista`, `#tag` o `serie:nome`. Ordine: più recenti e più visti, quelli del sito. Scheda con miniatura, titolo, artista, durata e visualizzazioni; in coda i video simili. Il file è l'HLS del player, con Referer e User-Agent; se il sito manda più qualità parte la più alta. Il sito non ha più votati, durata minima né ordine casuale: non sono stati aggiunti. I video e le ricerche che indicano minori sono esclusi e il filtro non si disattiva.
 
+## Gofile 1.63.0
+
+- **Album thai al posto dei taiwanesi.** Thailandia, Vietnam, Filippine, Indonesia, Malesia, Cambogia, Laos e Myanmar. Il cinese tradizionale resta in Album cinesi, con 台灣, 絲襪, 無碼, 台妹 e 正妹. Il filtro dei titoli esclude anche studente e leak in thai, vietnamita, indonesiano, malese e filippino, e la parola scandal.
+
 ## Gofile 1.62.0
 
 - **Lingue dei cinque Consigliati.** Un titolo giapponese solo in kanji (無修正, 素人, 個人撮影) non finisce più tra i taiwanesi. I caratteri ripetuti nelle liste semplificato/tradizionale sono uno solo. Ogni lingua ha più termini, tre alla volta. Il filtro dei titoli copre anche scuola, leak, telecamere nascoste e non consenso (teen, school, JK, 学生, 少女, 制服, 外流, 流出, 偷拍, 盗撮, 痴漢, ロリ).

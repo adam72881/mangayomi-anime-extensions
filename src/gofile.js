@@ -8,7 +8,7 @@ const mangayomiSources = [
         "typeSource": "single",
         "isNsfw": true,
         "itemType": 1,
-        "version": "1.62.0",
+        "version": "1.63.0",
         "dateFormat": "",
         "dateFormatLocale": "",
         "pkgPath": "anime/src/it/gofile.js",
@@ -65,7 +65,7 @@ const FILES_TTL = 6 * 3600000;
 const READ_V = 2;
 const VIDEO_EXT = /\.(mp4|mkv|webm|mov|m4v|avi|ts|m3u8)$/i;
 const UA = "Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.0 Mobile/15E148 Safari/604.1";
-const VERSION = "1.62.0";
+const VERSION = "1.63.0";
 
 // La lista di una cartella la disegna il JavaScript di Gofile: la pagina si apre
 // nella WebView nascosta di Mangayomi, come nel browser, e lo script legge le righe.
@@ -1859,10 +1859,10 @@ class DefaultExtension extends MProvider {
         // «Consigliati»: se non hai scritto niente e scegli un termine suggerito, quel
         // termine diventa la ricerca e va sul motore scelto in «Cosa cerco». Con
         // «Gofile-douga» e «Bunkr: ultimi» (che non cercano per parola) passo a «Tutti».
-        // «Album cinesi / coreani / taiwanesi / giapponesi» vale anche con una parola:
+        // «Album cinesi / coreani / thai / giapponesi» vale anche con una parola:
         // cerca su Tutti e tiene solo i titoli in quella lingua.
         var rec = this.selectValue(filters, "Consigliati");
-        if (rec === "zh" || rec === "ko" || rec === "tw" || rec === "ja" || rec === "ss") return this.chineseAlbums(q, page || 1, rec);
+        if (rec === "zh" || rec === "ko" || rec === "sea" || rec === "ja" || rec === "ss") return this.chineseAlbums(q, page || 1, rec);
         if (!q && rec) { q = rec; if (mode === "douga" || mode === "bunkr-new") mode = "all"; }
         // gofile-douga non cerca per parola: mostra sempre novità/più visti (l'ordine
         // è nel filtro «Ordine Gofile-douga»), con o senza testo.
@@ -2433,7 +2433,7 @@ class DefaultExtension extends MProvider {
                     { type_name: "SelectOption", name: "— nessuno —", value: "" },
                     { type_name: "SelectOption", name: "Album cinesi", value: "zh" },
                     { type_name: "SelectOption", name: "Album coreani", value: "ko" },
-                    { type_name: "SelectOption", name: "Album taiwanesi", value: "tw" },
+                    { type_name: "SelectOption", name: "Album thai", value: "sea" },
                     { type_name: "SelectOption", name: "Album giapponesi", value: "ja" },
                     { type_name: "SelectOption", name: "Sissy asiatici", value: "ss" },
                     { type_name: "SelectOption", name: "1. 黑丝 · calze nere", value: "黑丝" },
@@ -2551,7 +2551,7 @@ class DefaultExtension extends MProvider {
                     { type_name: "SelectOption", name: "113. 车震 · sesso in macchina", value: "车震" },
                 ],
             },
-            { type_name: "HeaderFilter", name: "Senza testo vedi gli ultimi album del filtro scelto. Con una parola cerchi. «Tutti» alterna Bunkr, Erome e findr. «Gofile-douga» sfoglia i video Gofile (non cerca per parola) e usa l'ordine qui sotto. «Consigliati»: in cima ci sono Album cinesi, coreani, taiwanesi e giapponesi, poi Sissy asiatici (Bunkr, Erome e findr insieme). Gli altri termini cercano con il motore impostato in «Cosa cerco» (Album su Bunkr, Tutti, findr…). Un link incollato si apre subito." },
+            { type_name: "HeaderFilter", name: "Senza testo vedi gli ultimi album del filtro scelto. Con una parola cerchi. «Tutti» alterna Bunkr, Erome e findr. «Gofile-douga» sfoglia i video Gofile (non cerca per parola) e usa l'ordine qui sotto. «Consigliati»: in cima ci sono Album cinesi (semplificato e tradizionale), coreani, thai (Thailandia, Vietnam, Filippine, Indonesia, Malesia, Cambogia, Laos, Myanmar) e giapponesi, poi Sissy asiatici (Bunkr, Erome e findr insieme). Gli altri termini cercano con il motore impostato in «Cosa cerco» (Album su Bunkr, Tutti, findr…). Un link incollato si apre subito." },
         ];
     }
 
@@ -2570,8 +2570,8 @@ class DefaultExtension extends MProvider {
     }
 
     // Lingua del titolo: ko (hangul), ja (kana, shinjitai solo giapponesi, o parole
-    // giapponesi), tw (tradizionale o parole taiwanesi), zh (semplificato o caratteri
-    // in comune). 無/長/內 da soli non bastano a dire taiwanese: 無修正 è giapponese.
+    // giapponesi), zh (semplificato, tradizionale, o caratteri in comune).
+    // 無修正 resta giapponese; 無碼 e 台灣 sono cinese.
     // Due ideogrammi diversi, un kana o due hangul: un 彡 da solo no.
     albumLang(name) {
         var s = String(name || "");
@@ -2602,12 +2602,25 @@ class DefaultExtension extends MProvider {
         };
         if (hang >= 2) return "ko";
         if (kana >= 1 || jaOnly) return "ja";
-        if (has(twWords)) return "tw";
         if (nSimp === 0 && has(jaStrong)) return "ja";
         if (nHan < 2) return "";
-        if (nSimp === 0 && nTrad === 0 && !has(zhWords) && has(jaSoft)) return "ja";
-        if (nTrad > 0 && nTrad >= nSimp) return "tw";
+        if (nSimp === 0 && nTrad === 0 && !has(zhWords) && !has(twWords) && has(jaSoft)) return "ja";
         return "zh";
+    }
+
+    // Sud-est asiatico: scrittura thai, lao, khmer, birmana; vietnamita con i diacritici;
+    // filippino e indonesiano/malese solo se il titolo ha una di queste parole.
+    // Senza un segnale il titolo non entra.
+    seaTitle(name) {
+        var s = String(name || "");
+        var i, c;
+        for (i = 0; i < s.length; i++) {
+            c = s.charCodeAt(i);
+            if ((c >= 0x0E00 && c <= 0x0E7F) || (c >= 0x0E80 && c <= 0x0EFF) || (c >= 0x1780 && c <= 0x17FF) || (c >= 0x1000 && c <= 0x109F)) return true;
+        }
+        var low = s.toLowerCase();
+        if (/[ăắằẳẵặâấầẩẫậđêếềểễệôốồổỗộơớờởỡợưứừửữựèéẻẽẹìíỉĩịàáảãạ]/i.test(low)) return true;
+        return /\b(pinay|pinays|pinoy|pinoys|filipina|filipinas|filipino|bokep|melayu|malay|malaysia|indonesian|indonesia|indo|thailand|thai|vietnamese|vietnam|viet)\b/.test(low);
     }
 
     // Sissy, femboy, 伪娘, 女装, 男の娘, 여장. Il termine inglese da solo non basta:
@@ -2618,7 +2631,7 @@ class DefaultExtension extends MProvider {
         if (/伪娘|女装|偽娘|女裝|男娘|男の娘|女装子|ニューハーフ|여장|여장자|오토코노코/.test(s)) return true;
         if (!/sissy|femboy|otokonoko|crossdress|newhalf/.test(low)) return false;
         var lang = this.albumLang(s);
-        return lang === "zh" || lang === "ko" || lang === "tw" || lang === "ja";
+        return lang === "zh" || lang === "ko" || lang === "ja";
     }
 
     // Stesso video caricato a pezzi (1of5, 2of5, part 2, 第3集): una scheda sola.
@@ -2635,9 +2648,9 @@ class DefaultExtension extends MProvider {
     // Termini di ogni lingua. A gruppi di tre, così una pagina non apre tutte le ricerche.
     albumSeeds(lang) {
         var empty = {
-            zh: ["网红", "探花", "丝袜", "约炮", "黑丝", "自拍"],
+            zh: ["网红", "台灣", "丝袜", "絲襪", "探花", "無碼", "约炮", "台妹", "黑丝", "正妹", "自拍"],
             ko: ["한국야동", "몸매", "BJ", "한국", "야동"],
-            tw: ["台妹", "正妹", "台灣", "絲襪", "無碼"],
+            sea: ["ไทย", "thai", "pinay", "bokep", "việt", "viet", "indo", "melayu"],
             ja: ["素人", "無修正", "個人撮影", "巨乳", "人妻", "美脚"],
             ss: ["伪娘", "女装", "男の娘", "여장", "偽娘", "女裝", "ニューハーフ"]
         };
@@ -2696,6 +2709,7 @@ class DefaultExtension extends MProvider {
                 var card = arr[i];
                 if (!card || this.blockedTitle(card.name)) continue;
                 if (bag.lang === "ss") { if (!this.asianSissyTitle(card.name)) continue; }
+                else if (bag.lang === "sea") { if (!this.seaTitle(card.name)) continue; }
                 else if (this.albumLang(card.name) !== bag.lang) continue;
                 kept.push(card);
             }
@@ -2794,7 +2808,7 @@ class DefaultExtension extends MProvider {
     // Il filtro latino non vede il cinese, il giapponese e il coreano: quelle parole sono nell'elenco.
     blockedTitle(s) {
         var raw = String(s || "");
-        var zh = ["萝莉", "正太", "儿童", "孩子", "未成年", "幼女", "幼童", "小学生", "初中生", "幼儿园", "幼儿", "学前", "小学", "看图说话", "儿歌", "绘本", "学生", "學生", "学姐", "學姐", "学妹", "學妹", "ロリ", "ろり", "少女", "制服", "外流", "流出", "偷拍", "盗撮", "痴漢", "痴汉"];
+        var zh = ["萝莉", "正太", "儿童", "孩子", "未成年", "幼女", "幼童", "小学生", "初中生", "幼儿园", "幼儿", "学前", "小学", "看图说话", "儿歌", "绘本", "学生", "學生", "学姐", "學姐", "学妹", "學妹", "ロリ", "ろり", "少女", "制服", "外流", "流出", "偷拍", "盗撮", "痴漢", "痴汉", "นักเรียน", "เด็ก", "หลุด", "học sinh", "nữ sinh", "lộ clip"];
         for (var z = 0; z < zh.length; z++) if (raw.indexOf(zh[z]) !== -1) return true;
         var t = raw.toLowerCase().replace(/&#0*39;|&apos;/g, "'").replace(/&amp;/g, " ").replace(/[^a-z0-9]+/g, " ").replace(/\s+/g, " ").trim();
         if (!t) return false;
@@ -2803,6 +2817,7 @@ class DefaultExtension extends MProvider {
             /\bkids?\b/, /\blolicon\b/, /\bloli\b/, /\bshotacon\b/, /\bshota\b/,
             /\bpreteen\b/, /\bpre teen\b/, /\bjailbait\b/,
             /\bteen/, /\bschool/, /\bjk\b/,
+            /\bpelajar\b/, /\bsma\b/, /\bsmp\b/, /\babg\b/, /\bbocil\b/, /\bsiswi\b/, /\bestudyante\b/, /\bscandal\b/,
             /(^|\s)1[0-7]\s?(yo|y o|years? old)\b/,
             /(^|\s)age 1[0-7]\b/,
             /(^|\s)[1-9]\s?(yo|y o)\b/
