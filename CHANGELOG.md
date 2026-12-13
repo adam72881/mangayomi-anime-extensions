@@ -52,6 +52,10 @@
 
 - **Nuova estensione per rule34tv.com** (animazioni 3D: MMD, Blender, SFM, Koikatsu). Popolari è Hot di sempre, Recenti sono gli ultimi caricati. In ricerca: In evidenza, Hot (3 giorni, 7 giorni, mese, sempre), elenco artisti, serie e tag. Con un nome e «Mostra» su Video si aprono i video di quell'artista, serie o tag, a pagine; si può anche scrivere `@artista`, `#tag` o `serie:nome`. Ordine: più recenti e più visti, quelli del sito. Scheda con miniatura, titolo, artista, durata e visualizzazioni; in coda i video simili. Il file è l'HLS del player, con Referer e User-Agent; se il sito manda più qualità parte la più alta. Il sito non ha più votati, durata minima né ordine casuale: non sono stati aggiunti. I video e le ricerche che indicano minori sono esclusi e il filtro non si disattiva.
 
+## Gofile 1.65.0
+
+- **Teen di nuovo visibile.** La parola teen non nasconde più l’album. Restano nascosti i titoli che indicano minorenni in modo esplicito (loli, underage, 萝莉, 小学生, เด็ก, bocil, abg, età da 1 a 17).
+
 ## Gofile 1.64.0
 
 - **Studenti di nuovo visibili.** Il filtro non toglie più studenti, uniformi, scuola, leak o scandal. Restano nascosti solo i titoli che indicano minorenni.

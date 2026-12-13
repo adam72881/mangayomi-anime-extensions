@@ -8,7 +8,7 @@ const mangayomiSources = [
         "typeSource": "single",
         "isNsfw": true,
         "itemType": 1,
-        "version": "1.64.0",
+        "version": "1.65.0",
         "dateFormat": "",
         "dateFormatLocale": "",
         "pkgPath": "anime/src/it/gofile.js",
@@ -65,7 +65,7 @@ const FILES_TTL = 6 * 3600000;
 const READ_V = 2;
 const VIDEO_EXT = /\.(mp4|mkv|webm|mov|m4v|avi|ts|m3u8)$/i;
 const UA = "Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.0 Mobile/15E148 Safari/604.1";
-const VERSION = "1.64.0";
+const VERSION = "1.65.0";
 
 // La lista di una cartella la disegna il JavaScript di Gofile: la pagina si apre
 // nella WebView nascosta di Mangayomi, come nel browser, e lo script legge le righe.
@@ -2803,7 +2803,7 @@ class DefaultExtension extends MProvider {
         return { list: list, hasNextPage: page < pages && size > 0 };
     }
 
-    // Solo minori. Studenti, uniformi, scuola e leak restano visibili.
+    // Solo minori espliciti. Teen, studenti, uniformi, scuola e leak restano visibili.
     // 18yo e 19yo restano fuori. I confini di parola evitano «minority», «kidney» e «grandchild».
     // Il filtro latino non vede il cinese, il giapponese e il coreano: quelle parole sono nell'elenco.
     blockedTitle(s) {
@@ -2816,7 +2816,7 @@ class DefaultExtension extends MProvider {
             /\bunderage\b/, /\bunder age\b/, /\bminors?\b/, /\bchildren\b/, /\bchild\b/,
             /\bkids?\b/, /\blolicon\b/, /\bloli\b/, /\bshotacon\b/, /\bshota\b/,
             /\bpreteen\b/, /\bpre teen\b/, /\bjailbait\b/,
-            /\bteen/, /\babg\b/, /\bbocil\b/,
+            /\babg\b/, /\bbocil\b/,
             /(^|\s)1[0-7]\s?(yo|y o|years? old)\b/,
             /(^|\s)age 1[0-7]\b/,
             /(^|\s)[1-9]\s?(yo|y o)\b/
