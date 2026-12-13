@@ -1,5 +1,9 @@
 # Novità
 
+## NoodleMagazine 1.0.2
+
+- **L'elenco si apre.** Sul telefono mancava il client delle richieste: Popolare e Più recente si fermavano con «get of undefined». Ora è quello delle altre estensioni.
+
 ## NoodleMagazine 1.0.1
 
 - **Più recente riprova se la prima richiesta fallisce.** Gli ultimi si aprono da `/now`. Se il telefono non riceve la pagina, il messaggio dice il motivo. In rete mobile l'operatore a volte blocca il sito: in quel caso serve il Wi-Fi.
