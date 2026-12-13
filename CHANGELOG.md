@@ -1,5 +1,11 @@
 # Novità
 
+## NoodleMagazine 1.0.0
+
+- **Nuova estensione per noodlemagazine.com.** Popolari è il mese, Recenti gli ultimi. In ricerca: oggi, settimana, mese, tendenza, esplora, oppure una parola. La scheda ha un solo video e parte dalla qualità più alta (fino a 720p). I titoli che indicano minori non compaiono.
+
+
+
 ## AnimeSaturn 1.0.2
 
 - Ogni episodio ha `thumbnailUrl` uguale alla locandina della serie (lo stesso URL di `imageUrl`). La 0.3.20 già installata disegna l'anteprima da quel campo: il riquadro non resta vuoto. Il sito non ha un'immagine diversa per episodio.
