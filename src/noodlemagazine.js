@@ -1,0 +1,245 @@
+const mangayomiSources = [
+    {
+        "name": "NoodleMagazine",
+        "lang": "en",
+        "baseUrl": "https://noodlemagazine.com",
+        "apiUrl": "",
+        "iconUrl": "https://www.google.com/s2/favicons?sz=64&domain=noodlemagazine.com",
+        "typeSource": "single",
+        "isNsfw": true,
+        "itemType": 1,
+        "version": "1.0.0",
+        "dateFormat": "",
+        "dateFormatLocale": "",
+        "pkgPath": "anime/src/it/noodlemagazine.js",
+    },
+];
+
+const BASE = "https://noodlemagazine.com";
+const UA = "Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.0 Mobile/15E148 Safari/604.1";
+
+class DefaultExtension extends MProvider {
+    getHeaders(referer) {
+        return {
+            "User-Agent": UA,
+            "Referer": referer || (BASE + "/"),
+        };
+    }
+
+    async fetchText(url) {
+        var res;
+        try { res = await this.client.get(url, this.getHeaders()); } catch (e) {
+            throw new Error("NoodleMagazine non risponde: forse è bloccato dall'operatore");
+        }
+        var code = res && (res.statusCode || res.status);
+        if (!res || (code && code !== 200)) throw new Error("NoodleMagazine non risponde: forse è bloccato dall'operatore");
+        var body = String(res.body || "");
+        if (!body) throw new Error("NoodleMagazine non risponde: forse è bloccato dall'operatore");
+        return body;
+    }
+
+    // Solo titoli che indicano minorenni. Teen, studenti e uniformi restano.
+    blockedTitle(s) {
+        var raw = String(s || "");
+        var words = ["萝莉", "正太", "儿童", "孩子", "未成年", "幼女", "幼童", "小学生", "初中生", "幼儿园", "幼儿", "学前", "小学", "看图说话", "儿歌", "绘本", "ロリ", "ろり", "เด็ก", "девочк", "малолет"];
+        var low = raw.toLowerCase();
+        for (var z = 0; z < words.length; z++) if (low.indexOf(words[z]) !== -1) return true;
+        if (/little girl|young daughter|underage girl/.test(low)) return true;
+        var t = low.replace(/&#0*39;|&apos;/g, "'").replace(/&amp;/g, " ").replace(/[^a-z0-9]+/g, " ").replace(/\s+/g, " ").trim();
+        if (!t) return false;
+        var re = [
+            /\bunderage\b/, /\bunder age\b/, /\bminors?\b/, /\bchildren\b/, /\bchild\b/,
+            /\bkids?\b/, /\blolicon\b/, /\bloli\b/, /\bshotacon\b/, /\bshota\b/,
+            /\bpreteen\b/, /\bpre teen\b/, /\bjailbait\b/,
+            /\babg\b/, /\bbocil\b/,
+            /(^|\s)1[0-7]\s?(yo|y o|years? old)\b/,
+            /(^|\s)age 1[0-7]\b/,
+            /(^|\s)[1-9]\s?(yo|y o)\b/
+        ];
+        for (var i = 0; i < re.length; i++) if (re[i].test(t)) return true;
+        return false;
+    }
+
+    jsonObject(s) {
+        if (!s || s.charAt(0) !== "{") return "";
+        var depth = 0, str = false, esc = false;
+        for (var i = 0; i < s.length; i++) {
+            var c = s.charAt(i);
+            if (str) {
+                if (esc) esc = false;
+                else if (c === "\\") esc = true;
+                else if (c === '"') str = false;
+                continue;
+            }
+            if (c === '"') str = true;
+            else if (c === "{") depth++;
+            else if (c === "}") {
+                depth--;
+                if (depth === 0) return s.slice(0, i + 1);
+            }
+        }
+        return "";
+    }
+
+    decode(s) {
+        return String(s || "")
+            .replace(/&#x([0-9a-f]+);/gi, function (_, n) { return String.fromCharCode(parseInt(n, 16)); })
+            .replace(/&#(\d+);/g, function (_, n) { return String.fromCharCode(parseInt(n, 10)); })
+            .replace(/&quot;/g, '"')
+            .replace(/&#39;|&apos;/g, "'")
+            .replace(/&amp;/g, "&")
+            .replace(/&lt;/g, "<")
+            .replace(/&gt;/g, ">");
+    }
+
+    abs(url) {
+        var s = String(url || "");
+        if (s.indexOf("//") === 0) return "https:" + s;
+        if (s.indexOf("http") === 0) return s;
+        if (s.charAt(0) === "/") return BASE + s;
+        return BASE + "/" + s;
+    }
+
+    cards(html) {
+        var parts = String(html || "").split('class="item"');
+        var list = [];
+        var raw = 0;
+        for (var i = 1; i < parts.length; i++) {
+            var b = parts[i];
+            var href = (b.match(/href="(\/watch\/[^"]+)"/) || [])[1];
+            if (!href) continue;
+            raw++;
+            var title = this.decode((b.match(/data-video-title-text>([^<]*)</) || [])[1] || (b.match(/\balt="([^"]*)"/) || [])[1] || "");
+            var base = this.decode((b.match(/data-video-title-base="([^"]*)"/) || [])[1] || "");
+            if (this.blockedTitle(title) || this.blockedTitle(base)) continue;
+            var img = (b.match(/data-src="(https?:\/\/[^"]+)"/) || b.match(/data-src="(\/\/[^"]+)"/) || [])[1] || "";
+            list.push({ name: title || "Video", imageUrl: this.abs(img), link: href });
+        }
+        return { list: list, hasNextPage: raw >= 16 };
+    }
+
+    pageUrl(url, page) {
+        var p = (page || 1) - 1;
+        if (p <= 0) return url;
+        return url + (url.indexOf("?") >= 0 ? "&" : "?") + "p=" + p;
+    }
+
+    async listAt(url, page) {
+        var html = await this.fetchText(this.pageUrl(url, page));
+        return this.cards(html);
+    }
+
+    async getPopular(page) {
+        return this.listAt(BASE + "/home?range=month", page || 1);
+    }
+
+    async getLatestUpdates(page) {
+        return this.listAt(BASE + "/home?range=recent", page || 1);
+    }
+
+    selectValue(filters, name) {
+        try {
+            for (var i = 0; i < (filters || []).length; i++) {
+                var f = filters[i];
+                if (f && f.type_name === "SelectFilter" && f.name === name && f.values && typeof f.state === "number") {
+                    var v = f.values[f.state];
+                    return v && v.value ? v.value : "";
+                }
+            }
+        } catch (e) {}
+        return "";
+    }
+
+    async search(query, page, filters) {
+        var q = String(query == null ? "" : query).trim();
+        var watch = q.match(/noodlemagazine\.com\/(watch\/-?\d+_\d+)/i) || q.match(/^\/?(watch\/-?\d+_\d+)/i);
+        if (watch) return { list: [{ name: "Video", imageUrl: "", link: "/" + watch[1] }], hasNextPage: false };
+        if (q && this.blockedTitle(q)) throw new Error("Questa ricerca è esclusa: indica minori");
+        var range = this.selectValue(filters, "Ordine") || "month";
+        var url;
+        if (q) url = BASE + "/video/" + encodeURIComponent(q).replace(/%20/g, "+");
+        else if (range === "trending") url = BASE + "/popular/trending";
+        else url = BASE + "/home?range=" + range;
+        return this.listAt(url, page || 1);
+    }
+
+    async getDetail(url) {
+        var path = String(url || "");
+        var id = (path.match(/watch\/(-?\d+_\d+)/) || [])[1];
+        if (!id) throw new Error("Questo non è un video di NoodleMagazine");
+        var html = await this.fetchText(BASE + "/watch/" + id);
+        var title = this.decode((html.match(/property="og:title"\s+content="([^"]*)"/) || html.match(/<title>([^<]*)/) || [])[1] || "");
+        title = title.replace(/\s*[-|]\s*Noodlemagazine.*$/i, "").trim();
+        var base = this.decode((html.match(/data-video-title-base="([^"]*)"/) || [])[1] || "");
+        if (this.blockedTitle(title) || this.blockedTitle(base)) throw new Error("Contenuto non disponibile");
+        var img = (html.match(/property="og:image"\s+content="([^"]*)"/) || [])[1] || "";
+        return {
+            name: title || id,
+            imageUrl: this.abs(img),
+            description: "",
+            status: 1,
+            chapters: [{
+                name: "Video",
+                url: "/watch/" + id,
+                dateUpload: String(Date.now()),
+                scanlator: "",
+                thumbnailUrl: this.abs(img),
+            }],
+        };
+    }
+
+    async getVideoList(url) {
+        var id = (String(url || "").match(/watch\/(-?\d+_\d+)/) || [])[1];
+        if (!id) throw new Error("Questo non è un video di NoodleMagazine");
+        var page = BASE + "/watch/" + id;
+        var html = await this.fetchText(page);
+        var title = this.decode((html.match(/property="og:title"\s+content="([^"]*)"/) || [])[1] || "");
+        if (this.blockedTitle(title)) throw new Error("Contenuto non disponibile");
+        var start = html.indexOf("window.playlist = ");
+        var data = null;
+        if (start >= 0) {
+            var rest = html.slice(start + "window.playlist = ".length);
+            var json = this.jsonObject(rest);
+            if (json) { try { data = JSON.parse(json); } catch (e) { data = null; } }
+        }
+        var sources = (data && data.sources) || [];
+        var headers = this.getHeaders(page);
+        var out = [];
+        for (var i = 0; i < sources.length; i++) {
+            var src = sources[i];
+            if (!src || !src.file) continue;
+            var q = parseInt(src.label, 10);
+            out.push({ url: src.file, originalUrl: src.file, quality: (q ? q + "p" : (src.label || "video")), headers: headers, _q: q || 0 });
+        }
+        out.sort(function (a, b) { return b._q - a._q; });
+        for (var j = 0; j < out.length; j++) delete out[j]._q;
+        if (!out.length) {
+            var mp4 = (html.match(/content="(https:\/\/noodlemagazine\.com\/videofile\/[^"]+\.mp4)"/) || [])[1];
+            if (mp4) out.push({ url: mp4, originalUrl: mp4, quality: "720p", headers: headers });
+        }
+        if (!out.length) throw new Error("NoodleMagazine non ha dato l'indirizzo del video");
+        return out;
+    }
+
+    getFilterList() {
+        return [
+            {
+                type_name: "HeaderFilter",
+                name: "Popolari è il mese, Recenti sono gli ultimi. In ricerca, senza testo, l'ordine qui sotto sceglie la pagina (oggi, settimana, mese, tendenza, esplora). Con una parola cerchi. Un link /watch/ si apre subito. I titoli che indicano minori non compaiono.",
+            },
+            {
+                type_name: "SelectFilter",
+                name: "Ordine",
+                state: 0,
+                values: [
+                    { type_name: "SelectOption", name: "Del mese", value: "month" },
+                    { type_name: "SelectOption", name: "Recenti", value: "recent" },
+                    { type_name: "SelectOption", name: "Oggi", value: "day" },
+                    { type_name: "SelectOption", name: "Settimana", value: "week" },
+                    { type_name: "SelectOption", name: "Di tendenza", value: "trending" },
+                    { type_name: "SelectOption", name: "Esplora", value: "explore" },
+                ],
+            },
+        ];
+    }
+}
