@@ -8,7 +8,7 @@ const mangayomiSources = [
         "typeSource": "single",
         "isNsfw": true,
         "itemType": 1,
-        "version": "1.63.0",
+        "version": "1.64.0",
         "dateFormat": "",
         "dateFormatLocale": "",
         "pkgPath": "anime/src/it/gofile.js",
@@ -65,7 +65,7 @@ const FILES_TTL = 6 * 3600000;
 const READ_V = 2;
 const VIDEO_EXT = /\.(mp4|mkv|webm|mov|m4v|avi|ts|m3u8)$/i;
 const UA = "Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.0 Mobile/15E148 Safari/604.1";
-const VERSION = "1.63.0";
+const VERSION = "1.64.0";
 
 // La lista di una cartella la disegna il JavaScript di Gofile: la pagina si apre
 // nella WebView nascosta di Mangayomi, come nel browser, e lo script legge le righe.
@@ -2803,12 +2803,12 @@ class DefaultExtension extends MProvider {
         return { list: list, hasNextPage: page < pages && size > 0 };
     }
 
-    // Bunkr ed Erome usano la stessa lista: minori, scuola, leak, telecamere nascoste, non consenso.
+    // Solo minori. Studenti, uniformi, scuola e leak restano visibili.
     // 18yo e 19yo restano fuori. I confini di parola evitano «minority», «kidney» e «grandchild».
     // Il filtro latino non vede il cinese, il giapponese e il coreano: quelle parole sono nell'elenco.
     blockedTitle(s) {
         var raw = String(s || "");
-        var zh = ["萝莉", "正太", "儿童", "孩子", "未成年", "幼女", "幼童", "小学生", "初中生", "幼儿园", "幼儿", "学前", "小学", "看图说话", "儿歌", "绘本", "学生", "學生", "学姐", "學姐", "学妹", "學妹", "ロリ", "ろり", "少女", "制服", "外流", "流出", "偷拍", "盗撮", "痴漢", "痴汉", "นักเรียน", "เด็ก", "หลุด", "học sinh", "nữ sinh", "lộ clip"];
+        var zh = ["萝莉", "正太", "儿童", "孩子", "未成年", "幼女", "幼童", "小学生", "初中生", "幼儿园", "幼儿", "学前", "小学", "看图说话", "儿歌", "绘本", "ロリ", "ろり", "เด็ก"];
         for (var z = 0; z < zh.length; z++) if (raw.indexOf(zh[z]) !== -1) return true;
         var t = raw.toLowerCase().replace(/&#0*39;|&apos;/g, "'").replace(/&amp;/g, " ").replace(/[^a-z0-9]+/g, " ").replace(/\s+/g, " ").trim();
         if (!t) return false;
@@ -2816,8 +2816,7 @@ class DefaultExtension extends MProvider {
             /\bunderage\b/, /\bunder age\b/, /\bminors?\b/, /\bchildren\b/, /\bchild\b/,
             /\bkids?\b/, /\blolicon\b/, /\bloli\b/, /\bshotacon\b/, /\bshota\b/,
             /\bpreteen\b/, /\bpre teen\b/, /\bjailbait\b/,
-            /\bteen/, /\bschool/, /\bjk\b/,
-            /\bpelajar\b/, /\bsma\b/, /\bsmp\b/, /\babg\b/, /\bbocil\b/, /\bsiswi\b/, /\bestudyante\b/, /\bscandal\b/,
+            /\bteen/, /\babg\b/, /\bbocil\b/,
             /(^|\s)1[0-7]\s?(yo|y o|years? old)\b/,
             /(^|\s)age 1[0-7]\b/,
             /(^|\s)[1-9]\s?(yo|y o)\b/
