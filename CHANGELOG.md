@@ -52,6 +52,11 @@
 
 - **Nuova estensione per rule34tv.com** (animazioni 3D: MMD, Blender, SFM, Koikatsu). Popolari è Hot di sempre, Recenti sono gli ultimi caricati. In ricerca: In evidenza, Hot (3 giorni, 7 giorni, mese, sempre), elenco artisti, serie e tag. Con un nome e «Mostra» su Video si aprono i video di quell'artista, serie o tag, a pagine; si può anche scrivere `@artista`, `#tag` o `serie:nome`. Ordine: più recenti e più visti, quelli del sito. Scheda con miniatura, titolo, artista, durata e visualizzazioni; in coda i video simili. Il file è l'HLS del player, con Referer e User-Agent; se il sito manda più qualità parte la più alta. Il sito non ha più votati, durata minima né ordine casuale: non sono stati aggiunti. I video e le ricerche che indicano minori sono esclusi e il filtro non si disattiva.
 
+## Gofile 1.58.0
+
+- **«Album cinesi» in cima a Consigliati.** Senza scrivere niente, Bunkr, Erome e findr insieme: restano solo gli album col titolo in cinese. Gli altri termini di Consigliati non cambiano.
+- **Ricerca Bunkr e filtro dei titoli.** Erano spariti togliendo Baidu Pan: senza, Album su Bunkr e Tutti si fermavano. Sono di nuovo quelli di prima.
+
 ## Gofile 1.57.0
 
 - **Tolto Baidu Pan.** Il filtro non c’è più: quel sito non ha i video per adulti, e le schede che uscivano erano corsi, tutorial o condivisioni chiuse.
