@@ -1,0 +1,247 @@
+const mangayomiSources = [
+    {
+        "name": "Pervertium",
+        "lang": "en",
+        "baseUrl": "https://www.pervertium.com",
+        "apiUrl": "",
+        "iconUrl": "https://www.google.com/s2/favicons?sz=64&domain=pervertium.com",
+        "typeSource": "single",
+        "isNsfw": true,
+        "itemType": 1,
+        "version": "1.0.0",
+        "dateFormat": "",
+        "dateFormatLocale": "",
+        "pkgPath": "anime/src/it/pervertium.js",
+    },
+];
+
+const BASE = "https://www.pervertium.com";
+const UA = "Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.0 Mobile/15E148 Safari/604.1";
+
+class DefaultExtension extends MProvider {
+    constructor() {
+        super();
+        this.client = new Client();
+    }
+
+    getHeaders(referer) {
+        return {
+            "User-Agent": UA,
+            "Referer": referer || (BASE + "/"),
+        };
+    }
+
+    async fetchText(url) {
+        var res;
+        try { res = await this.client.get(url, this.getHeaders()); } catch (e) {
+            throw new Error("Pervertium non risponde: forse è bloccato dall'operatore");
+        }
+        var body = "";
+        if (typeof res === "string") body = res;
+        else if (res && res.body != null) body = String(res.body);
+        var code = res && (res.statusCode || res.status);
+        if (code != null && code !== "" && Number(code) >= 400 && body.indexOf("item") < 0) {
+            throw new Error("Pervertium non risponde: forse è bloccato dall'operatore");
+        }
+        if (!body) throw new Error("Pervertium non risponde: forse è bloccato dall'operatore");
+        return body;
+    }
+
+    blockedTitle(s) {
+        var raw = String(s || "");
+        var words = ["萝莉", "正太", "儿童", "孩子", "未成年", "幼女", "幼童", "小学生", "初中生", "幼儿园", "幼儿", "学前", "小学", "看图说话", "儿歌", "绘本", "ロリ", "ろり", "เด็ก", "девочк", "малолет"];
+        var low = raw.toLowerCase();
+        for (var z = 0; z < words.length; z++) if (low.indexOf(words[z]) !== -1) return true;
+        if (/little girl|young daughter|underage girl/.test(low)) return true;
+        var t = low.replace(/&#0*39;|&apos;/g, "'").replace(/&amp;/g, " ").replace(/[^a-z0-9]+/g, " ").replace(/\s+/g, " ").trim();
+        if (!t) return false;
+        var re = [
+            /\bunderage\b/, /\bunder age\b/, /\bminors?\b/, /\bchildren\b/, /\bchild\b/,
+            /\bkids?\b/, /\blolicon\b/, /\bloli\b/, /\bshotacon\b/, /\bshota\b/,
+            /\bpreteen\b/, /\bpre teen\b/, /\bjailbait\b/,
+            /\babg\b/, /\bbocil\b/,
+            /(^|\s)1[0-7]\s?(yo|y o|years? old)\b/,
+            /(^|\s)age 1[0-7]\b/,
+            /(^|\s)[1-9]\s?(yo|y o)\b/
+        ];
+        for (var i = 0; i < re.length; i++) if (re[i].test(t)) return true;
+        return false;
+    }
+
+    decode(s) {
+        return String(s || "")
+            .replace(/&#x([0-9a-f]+);/gi, function (_, n) { return String.fromCharCode(parseInt(n, 16)); })
+            .replace(/&#(\d+);/g, function (_, n) { return String.fromCharCode(parseInt(n, 10)); })
+            .replace(/&quot;/g, '"')
+            .replace(/&#39;|&apos;/g, "'")
+            .replace(/&amp;/g, "&")
+            .replace(/&lt;/g, "<")
+            .replace(/&gt;/g, ">");
+    }
+
+    mainList(html) {
+        var s = String(html || "");
+        var keys = [
+            "list_videos_common_videos_list_items",
+            "list_videos_latest_videos_list_items",
+            "list_videos_videos_list_search_result",
+            "list_videos_inner_videos_list"
+        ];
+        for (var i = 0; i < keys.length; i++) {
+            var at = s.indexOf(keys[i]);
+            if (at < 0) continue;
+            var end = s.indexOf("_pagination", at + keys[i].length);
+            return end > at ? s.slice(at, end) : s.slice(at, at + 80000);
+        }
+        return s;
+    }
+
+    cards(html) {
+        var whole = String(html || "");
+        var parts = this.mainList(whole).split('class="item');
+        var list = [];
+        var raw = 0;
+        for (var i = 1; i < parts.length; i++) {
+            var b = parts[i];
+            var href = (b.match(/href="(https?:\/\/[^"]+\/videos\/\d+\/[^"]+)"/) || b.match(/href="(\/videos\/\d+\/[^"]+)"/) || [])[1];
+            if (!href || href.indexOf("/albums/") >= 0) continue;
+            raw++;
+            var title = this.decode((b.match(/\btitle="([^"]*)"/) || b.match(/\balt="([^"]*)"/) || [])[1] || "");
+            if (this.blockedTitle(title)) continue;
+            var img = (b.match(/data-original="(https?:\/\/[^"]+)"/) || b.match(/data-webp="(https?:\/\/[^"]+)"/) || [])[1] || "";
+            list.push({ name: title || "Video", imageUrl: img, link: href });
+        }
+        var more = /class="next"><a/i.test(html) || /from(?:_videos|_inner)?:\d+/i.test(html);
+        return { list: list, hasNextPage: more || raw >= 20 };
+    }
+
+    async getPopular(page) {
+        page = page || 1;
+        var url = BASE + "/most-popular/" + (page > 1 ? page + "/" : "");
+        return this.cards(await this.fetchText(url));
+    }
+
+    async getLatestUpdates(page) {
+        page = page || 1;
+        var url = BASE + "/last-updates/" + (page > 1 ? page + "/" : "");
+        return this.cards(await this.fetchText(url));
+    }
+
+    selectValue(filters, name) {
+        try {
+            for (var i = 0; i < (filters || []).length; i++) {
+                var f = filters[i];
+                if (f && f.type_name === "SelectFilter" && f.name === name && f.values && typeof f.state === "number") {
+                    var v = f.values[f.state];
+                    return v && v.value ? v.value : "";
+                }
+            }
+        } catch (e) {}
+        return "";
+    }
+
+    async search(query, page, filters) {
+        page = page || 1;
+        var q = String(query == null ? "" : query).trim();
+        var watch = q.match(/pervertium\.com\/videos\/(\d+)\//i);
+        if (watch) return { list: [{ name: "Video", imageUrl: "", link: BASE + "/videos/" + watch[1] + "/" }], hasNextPage: false };
+        if (q && this.blockedTitle(q)) throw new Error("Questa ricerca è esclusa: indica minori");
+        var cat = this.selectValue(filters, "Categoria");
+        var order = this.selectValue(filters, "Ordine") || "popular";
+        if (q) {
+            var enc = encodeURIComponent(q).replace(/%20/g, "-");
+            var url = page <= 1
+                ? BASE + "/search/" + enc + "/"
+                : BASE + "/search/" + enc + "/?mode=async&function=get_block&block_id=list_videos_videos_list_search_result&q=" + enc + "&from_videos=" + page + "&from_albums=" + page;
+            return this.cards(await this.fetchText(url));
+        }
+        if (cat) {
+            var curl = page <= 1
+                ? BASE + "/categories/" + cat + "/"
+                : BASE + "/categories/" + cat + "/?mode=async&function=get_block&block_id=list_videos_inner_videos_list&sort_by=post_date&from_inner=" + page;
+            return this.cards(await this.fetchText(curl));
+        }
+        if (order === "latest") return this.getLatestUpdates(page);
+        return this.getPopular(page);
+    }
+
+    async getDetail(url) {
+        var full = String(url || "");
+        if (full.indexOf("http") !== 0) full = BASE + (full.charAt(0) === "/" ? full : "/" + full);
+        var html = await this.fetchText(full);
+        var title = this.decode((html.match(/<h1[^>]*>([\s\S]*?)<\/h1>/i) || [])[1] || "");
+        title = title.replace(/<[^>]+>/g, "").trim();
+        if (!title) title = this.decode((html.match(/video_title:\s*'([^']*)'/) || [])[1] || "");
+        if (this.blockedTitle(title)) throw new Error("Contenuto non disponibile");
+        var img = (html.match(/preview_url:\s*'(https?:\/\/[^']+)'/) || [])[1] || "";
+        return {
+            name: title || "Video",
+            imageUrl: img,
+            description: "",
+            status: 1,
+            chapters: [{
+                name: "Video",
+                url: full,
+                dateUpload: String(Date.now()),
+                scanlator: "",
+                thumbnailUrl: img,
+            }],
+        };
+    }
+
+    async getVideoList(url) {
+        var full = String(url || "");
+        if (full.indexOf("http") !== 0) full = BASE + (full.charAt(0) === "/" ? full : "/" + full);
+        var html = await this.fetchText(full);
+        var title = this.decode((html.match(/video_title:\s*'([^']*)'/) || [])[1] || "");
+        if (this.blockedTitle(title)) throw new Error("Contenuto non disponibile");
+        var headers = this.getHeaders(full);
+        var found = [];
+        var re = /video_(?:alt_url\d*|url):\s*'(https?:\/\/[^']+)'/g;
+        var m;
+        while ((m = re.exec(html))) found.push(m[1]);
+        if (!found.length) throw new Error("Pervertium non ha dato l'indirizzo del video");
+        var hd = /is-hd|video_url_hd|720/.test(html);
+        return found.map(function (file, i) {
+            return {
+                url: file,
+                originalUrl: file,
+                quality: found.length === 1 ? (hd ? "HD" : "Video") : ("File " + (i + 1)),
+                headers: headers,
+            };
+        });
+    }
+
+    getFilterList() {
+        return [
+            {
+                type_name: "HeaderFilter",
+                name: "Popolari sono i più visti, Recenti gli ultimi. In ricerca, senza testo, categoria e ordine scelgono la pagina. Con una parola cerchi. Un link del video si apre subito. I titoli che indicano minori non compaiono.",
+            },
+            {
+                type_name: "SelectFilter",
+                name: "Ordine",
+                state: 0,
+                values: [
+                    { type_name: "SelectOption", name: "Più visti", value: "popular" },
+                    { type_name: "SelectOption", name: "Ultimi", value: "latest" },
+                ],
+            },
+            {
+                type_name: "SelectFilter",
+                name: "Categoria",
+                state: 0,
+                values: [
+                    { type_name: "SelectOption", name: "— tutte —", value: "" },
+                    { type_name: "SelectOption", name: "BDSM", value: "bdsm" },
+                    { type_name: "SelectOption", name: "Fisting", value: "fisting" },
+                    { type_name: "SelectOption", name: "All'aperto", value: "outdoor" },
+                    { type_name: "SelectOption", name: "Giapponese", value: "japanese1" },
+                    { type_name: "SelectOption", name: "Lesbiche", value: "lesbian" },
+                    { type_name: "SelectOption", name: "Insertions", value: "insertions" },
+                    { type_name: "SelectOption", name: "Prolapse", value: "prolapse" },
+                ],
+            },
+        ];
+    }
+}

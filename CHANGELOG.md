@@ -1,5 +1,11 @@
 # Novità
 
+## Pervertium 1.0.0
+
+- **Nuova estensione per pervertium.com.** Popolari sono i più visti, Recenti gli ultimi. In ricerca: BDSM, fisting, all'aperto, giapponese, lesbiche, insertions, prolapse, oppure una parola. La scheda ha un solo video. I titoli che indicano minori non compaiono.
+
+
+
 ## NoodleMagazine 1.0.2
 
 - **L'elenco si apre.** Sul telefono mancava il client delle richieste: Popolare e Più recente si fermavano con «get of undefined». Ora è quello delle altre estensioni.
