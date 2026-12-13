@@ -8,7 +8,7 @@ const mangayomiSources = [
         "typeSource": "single",
         "isNsfw": true,
         "itemType": 1,
-        "version": "1.54.0",
+        "version": "1.55.0",
         "dateFormat": "",
         "dateFormatLocale": "",
         "pkgPath": "anime/src/it/gofile.js",
@@ -68,7 +68,7 @@ const READ_V = 2;
 const VIDEO_EXT = /\.(mp4|mkv|webm|mov|m4v|avi|ts|m3u8)$/i;
 const IMAGE_EXT = /\.(jpe?g|png|webp|gif)$/i;
 const UA = "Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.0 Mobile/15E148 Safari/604.1";
-const VERSION = "1.54.0";
+const VERSION = "1.55.0";
 
 // La lista di una cartella la disegna il JavaScript di Gofile: la pagina si apre
 // nella WebView nascosta di Mangayomi, come nel browser, e lo script legge le righe.
@@ -2675,7 +2675,6 @@ class DefaultExtension extends MProvider {
         page = page || 1;
         var html = await this.baiduPage("https://" + BAIDU_SEARCH_HOST + "/s/mp4-" + page + "-0.html");
         var list = this.baiduCards(html);
-        await this.baiduFillCovers(list);
         var hasNext = new RegExp("-" + (page + 1) + "-0\\.html").test(html);
         return { list: list, hasNextPage: hasNext && list.length > 0 };
     }
@@ -2699,7 +2698,6 @@ class DefaultExtension extends MProvider {
             for (var j = 0; j < more.length; j++) if (!seen[more[j].link]) list.push(more[j]);
             hasNext = new RegExp("-" + (site + 1) + "-0\\.html").test(html2);
         }
-        await this.baiduFillCovers(list);
         return { list: list, hasNextPage: hasNext && list.length > 0 };
     }
 
@@ -2782,63 +2780,6 @@ class DefaultExtension extends MProvider {
         var keys = ["url3", "url2", "url1", "icon"];
         for (var i = 0; i < keys.length; i++) if (/^http/.test(t[keys[i]] || "")) return t[keys[i]];
         return "";
-    }
-
-    // Prima miniatura di un video. Al massimo due elenchi: la griglia non resta sui riquadri grigi.
-    async baiduPreview(id) {
-        try {
-            var gres = await this.baiduGet("https://" + BAIDU_SEARCH_HOST + "/goto/" + id + ".html", { "User-Agent": UA });
-            var b64text = (String(gres && gres.body || "").match(/var base64 = "([^"]+)"/) || [])[1] || "";
-            var plain = b64text ? this.baiduPlain(b64text) : "";
-            var surl = (plain.match(/pan\.baidu\.com\/s\/(1[A-Za-z0-9_-]+)/) || [])[1] || "";
-            if (!surl) return "";
-            var sres = await this.baiduGet("https://pan.baidu.com/s/" + surl, { "User-Agent": UA, "Referer": "https://pan.baidu.com/" });
-            if (!sres || this.baiduNeedsKey(sres, sres.body)) return "";
-            var html = String(sres.body || "");
-            var uk = (html.match(/"share_uk"\s*:\s*"?(\d+)/) || [])[1] || "";
-            var sid = (html.match(/"shareid"\s*:\s*"?(\d+)/) || [])[1] || "";
-            if (!uk || !sid) return "";
-            var cookie = this.cookieFrom(sres.headers);
-            var job = { dir: "", root: 1 };
-            for (var step = 0; step < 2; step++) {
-                var data = await this.baiduList(uk, sid, job.dir, job.root, cookie);
-                var arr = (data && data.list) || [], nextDir = "", img = "";
-                for (var i = 0; i < arr.length; i++) {
-                    var it = arr[i] || {};
-                    if (Number(it.isdir) === 1) { if (!nextDir && it.path) nextDir = it.path; continue; }
-                    if (!VIDEO_EXT.test(it.server_filename || "")) continue;
-                    img = this.baiduThumb(it);
-                    if (img) return img;
-                }
-                if (!nextDir) break;
-                job = { dir: nextDir, root: 0 };
-            }
-        } catch (e) {}
-        return "";
-    }
-
-    async baiduFillCovers(list) {
-        var self = this, info = this.infoMap(), dirty = false;
-        for (var i = 0; i < list.length; i += 4) {
-            var part = list.slice(i, i + 4);
-            var imgs = await Promise.all(part.map(function (item) {
-                if (/^http/.test(item.imageUrl || "")) return Promise.resolve(item.imageUrl);
-                var id = (String(item.link || "").match(/bd~([a-f0-9]{16,})/) || [])[1];
-                return id ? self.baiduPreview(id) : Promise.resolve("");
-            }));
-            for (var j = 0; j < part.length; j++) {
-                if (!/^http/.test(imgs[j] || "")) continue;
-                part[j].imageUrl = imgs[j];
-                var id = (String(part[j].link).match(/bd~([a-f0-9]{16,})/) || [])[1];
-                if (!id) continue;
-                var code = "bd~" + id, prev = info[code] || {};
-                if (prev.image !== imgs[j]) {
-                    info[code] = { name: prev.name || part[j].name, image: imgs[j] };
-                    dirty = true;
-                }
-            }
-        }
-        if (dirty) this.writeStore(STORE_INFO, JSON.stringify(info));
     }
 
     async baiduGet(url, headers) {
