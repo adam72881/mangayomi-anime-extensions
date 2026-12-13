@@ -8,7 +8,7 @@ const mangayomiSources = [
         "typeSource": "single",
         "isNsfw": true,
         "itemType": 1,
-        "version": "1.61.0",
+        "version": "1.62.0",
         "dateFormat": "",
         "dateFormatLocale": "",
         "pkgPath": "anime/src/it/gofile.js",
@@ -65,7 +65,7 @@ const FILES_TTL = 6 * 3600000;
 const READ_V = 2;
 const VIDEO_EXT = /\.(mp4|mkv|webm|mov|m4v|avi|ts|m3u8)$/i;
 const UA = "Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.0 Mobile/15E148 Safari/604.1";
-const VERSION = "1.61.0";
+const VERSION = "1.62.0";
 
 // La lista di una cartella la disegna il JavaScript di Gofile: la pagina si apre
 // nella WebView nascosta di Mangayomi, come nel browser, e lo script legge le righe.
@@ -2569,14 +2569,20 @@ class DefaultExtension extends MProvider {
         return "";
     }
 
-    // Lingua del titolo: ko (hangul), ja (kana), tw (cinese tradizionale), zh (semplificato
-    // o caratteri in comune). Due ideogrammi diversi, un kana o due hangul: un 彡 da solo no.
-    // I caratteri delle due liste esistono solo in quella scrittura.
+    // Lingua del titolo: ko (hangul), ja (kana, shinjitai solo giapponesi, o parole
+    // giapponesi), tw (tradizionale o parole taiwanesi), zh (semplificato o caratteri
+    // in comune). 無/長/內 da soli non bastano a dire taiwanese: 無修正 è giapponese.
+    // Due ideogrammi diversi, un kana o due hangul: un 彡 da solo no.
     albumLang(name) {
         var s = String(name || "");
-        var trad = "國灣臺東車門開關問間選過還這進遠馬鳥魚頁風飛體髮龍龜齒黃邊達裡從對時機關發現經書畫話語說請謝認識買賣貝見視覺觀絲襪碼網紅熱寫禦調醬極麗廣愛樂點線條電腦訊雞幹砲騷癢臉雙內長無";
-        var simp = "国湾东车门开关问间选过还这进远马鸟鱼页风飞体发龙龟齿黄边达从对时机关发现经书画话语说请谢认识买卖贝见视觉观丝袜码网红热写御调酱极丽广爱乐点线条电脑讯鸡干炮骚痒脸双内长无";
-        var hang = 0, kana = 0, han = {}, nHan = 0, nTrad = 0, nSimp = 0;
+        var trad = "國灣臺東車門開關問間選過還這進遠馬鳥魚頁風飛體髮龍龜齒黃邊達裡從對時機發現經書畫話語說請謝認識買賣貝見視覺觀絲襪碼網紅熱寫禦調醬極麗廣愛樂點線條電腦訊雞幹砲騷癢臉雙內長無";
+        var simp = "国湾东车门开关问间选过还这进远马鸟鱼页风飞体龙龟齿黄边达从对时机发现经书画话语说请谢认识买卖贝见视觉观丝袜码网红热写御调酱极丽广爱乐点线条电脑讯鸡干炮骚痒脸双内长无";
+        var jaKanji = "気込円売読駅";
+        var twWords = ["台灣", "臺灣", "台妹", "正妹", "無碼", "絲襪"];
+        var jaStrong = ["無修正", "個人撮影", "中出し", "撮影"];
+        var jaSoft = ["素人", "人妻", "美脚", "巨乳"];
+        var zhWords = ["自拍", "国产", "网红", "约炮", "黑丝", "丝袜", "探花", "白丝"];
+        var hang = 0, kana = 0, han = {}, nHan = 0, nTrad = 0, nSimp = 0, jaOnly = false;
         for (var i = 0; i < s.length; i++) {
             var c = s.charCodeAt(i);
             var ch = s.charAt(i);
@@ -2585,13 +2591,21 @@ class DefaultExtension extends MProvider {
             else if (c >= 0x4E00 && c <= 0x9FFF && !han[c]) {
                 han[c] = 1;
                 nHan++;
-                if (trad.indexOf(ch) !== -1) nTrad++;
+                if (jaKanji.indexOf(ch) !== -1) jaOnly = true;
+                else if (trad.indexOf(ch) !== -1) nTrad++;
                 else if (simp.indexOf(ch) !== -1) nSimp++;
             }
         }
+        var has = function (list) {
+            for (var w = 0; w < list.length; w++) if (s.indexOf(list[w]) !== -1) return true;
+            return false;
+        };
         if (hang >= 2) return "ko";
-        if (kana >= 1) return "ja";
+        if (kana >= 1 || jaOnly) return "ja";
+        if (has(twWords)) return "tw";
+        if (nSimp === 0 && has(jaStrong)) return "ja";
         if (nHan < 2) return "";
+        if (nSimp === 0 && nTrad === 0 && !has(zhWords) && has(jaSoft)) return "ja";
         if (nTrad > 0 && nTrad >= nSimp) return "tw";
         return "zh";
     }
@@ -2618,8 +2632,20 @@ class DefaultExtension extends MProvider {
         return s;
     }
 
+    // Termini di ogni lingua. A gruppi di tre, così una pagina non apre tutte le ricerche.
+    albumSeeds(lang) {
+        var empty = {
+            zh: ["网红", "探花", "丝袜", "约炮", "黑丝", "自拍"],
+            ko: ["한국야동", "몸매", "BJ", "한국", "야동"],
+            tw: ["台妹", "正妹", "台灣", "絲襪", "無碼"],
+            ja: ["素人", "無修正", "個人撮影", "巨乳", "人妻", "美脚"],
+            ss: ["伪娘", "女装", "男の娘", "여장", "偽娘", "女裝", "ニューハーフ"]
+        };
+        return empty[lang] || empty.zh;
+    }
+
     // Album per lingua: Bunkr, Erome e findr insieme. Senza una parola gli ultimi
-    // album sono quasi tutti in inglese, quindi si cercano tre termini di quella lingua.
+    // album sono quasi tutti in inglese, quindi si cercano i termini di quella lingua.
     // La pagina ne mostra 24: il resto arriva scorrendo, senza rifare la ricerca.
     async chineseAlbums(q, page, lang) {
         page = page || 1;
@@ -2631,10 +2657,9 @@ class DefaultExtension extends MProvider {
         var size = 24;
         var need = page * size;
         var guard = 0;
-        while (bag.raw.length < need && !bag.done && guard < 3) {
+        while (bag.raw.length < need && !bag.done && guard < 4) {
             guard++;
-            var added = await this.chineseAlbumMore(q, bag);
-            if (!added) bag.done = true;
+            await this.chineseAlbumMore(q, bag);
         }
         var start = (page - 1) * size;
         var list = bag.raw.slice(start, start + size);
@@ -2644,17 +2669,21 @@ class DefaultExtension extends MProvider {
 
     async chineseAlbumMore(q, bag) {
         bag.site++;
-        var empty = {
-            zh: ["黑丝", "自拍", "国产"],
-            ko: ["한국", "야동", "여친"],
-            tw: ["台灣", "絲襪", "無碼"],
-            ja: ["かわいい", "エロ", "おっぱい"],
-            ss: ["伪娘", "女装", "男の娘", "여장"]
-        };
-        var seeds = q ? [q] : (empty[bag.lang] || empty.zh);
+        var all = q ? [q] : this.albumSeeds(bag.lang);
+        var group = 3;
+        var groups = Math.max(1, Math.ceil(all.length / group));
+        var round0 = bag.site - 1;
+        var groupIndex = q ? 0 : (round0 % groups);
+        var pageNum = q ? bag.site : (Math.floor(round0 / groups) + 1);
+        var seeds = [];
+        if (q) seeds.push(q);
+        else {
+            var from = groupIndex * group;
+            for (var g = from; g < all.length && g < from + group; g++) seeds.push(all[g]);
+        }
         var self = this;
         var runs = await Promise.all(seeds.map(function (seed) {
-            return self.allSearch(seed, bag.site).then(function (r) { return r; }, function () { return null; });
+            return self.allSearch(seed, pageNum).then(function (r) { return r; }, function () { return null; });
         }));
         var lists = [], ok = 0, anyNext = false;
         for (var s = 0; s < runs.length; s++) {
@@ -2677,7 +2706,7 @@ class DefaultExtension extends MProvider {
             if (!bag.raw.length) throw new Error("Bunkr, Erome e findr non rispondono: forse sono bloccati dall'operatore");
             return 0;
         }
-        if (!anyNext) bag.done = true;
+        if (!anyNext && (q || groupIndex >= groups - 1)) bag.done = true;
         var mixed = this.mixThree(lists);
         var added = 0;
         for (var j = 0; j < mixed.length; j++) {
@@ -2760,13 +2789,12 @@ class DefaultExtension extends MProvider {
         return { list: list, hasNextPage: page < pages && size > 0 };
     }
 
-    // Bunkr ed Erome usano la stessa lista: solo termini inequivocabili di minori.
-    // Teen, 18yo, 19yo, young, school, leak, hidden e caught non entrano.
-    // I confini di parola evitano «minority», «kidney» e «grandchild».
-    // In cinese le stesse categorie (萝莉, 正太, 儿童, 小学, 看图说话): il filtro latino non le vede.
+    // Bunkr ed Erome usano la stessa lista: minori, scuola, leak, telecamere nascoste, non consenso.
+    // 18yo e 19yo restano fuori. I confini di parola evitano «minority», «kidney» e «grandchild».
+    // Il filtro latino non vede il cinese, il giapponese e il coreano: quelle parole sono nell'elenco.
     blockedTitle(s) {
         var raw = String(s || "");
-        var zh = ["萝莉", "正太", "儿童", "孩子", "未成年", "幼女", "幼童", "小学生", "初中生", "幼儿园", "幼儿", "学前", "小学", "看图说话", "儿歌", "绘本"];
+        var zh = ["萝莉", "正太", "儿童", "孩子", "未成年", "幼女", "幼童", "小学生", "初中生", "幼儿园", "幼儿", "学前", "小学", "看图说话", "儿歌", "绘本", "学生", "學生", "学姐", "學姐", "学妹", "學妹", "ロリ", "ろり", "少女", "制服", "外流", "流出", "偷拍", "盗撮", "痴漢", "痴汉"];
         for (var z = 0; z < zh.length; z++) if (raw.indexOf(zh[z]) !== -1) return true;
         var t = raw.toLowerCase().replace(/&#0*39;|&apos;/g, "'").replace(/&amp;/g, " ").replace(/[^a-z0-9]+/g, " ").replace(/\s+/g, " ").trim();
         if (!t) return false;
@@ -2774,6 +2802,7 @@ class DefaultExtension extends MProvider {
             /\bunderage\b/, /\bunder age\b/, /\bminors?\b/, /\bchildren\b/, /\bchild\b/,
             /\bkids?\b/, /\blolicon\b/, /\bloli\b/, /\bshotacon\b/, /\bshota\b/,
             /\bpreteen\b/, /\bpre teen\b/, /\bjailbait\b/,
+            /\bteen/, /\bschool/, /\bjk\b/,
             /(^|\s)1[0-7]\s?(yo|y o|years? old)\b/,
             /(^|\s)age 1[0-7]\b/,
             /(^|\s)[1-9]\s?(yo|y o)\b/
