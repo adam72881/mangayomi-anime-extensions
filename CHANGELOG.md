@@ -72,6 +72,10 @@
 
 - **Nuova estensione per rule34tv.com** (animazioni 3D: MMD, Blender, SFM, Koikatsu). Popolari è Hot di sempre, Recenti sono gli ultimi caricati. In ricerca: In evidenza, Hot (3 giorni, 7 giorni, mese, sempre), elenco artisti, serie e tag. Con un nome e «Mostra» su Video si aprono i video di quell'artista, serie o tag, a pagine; si può anche scrivere `@artista`, `#tag` o `serie:nome`. Ordine: più recenti e più visti, quelli del sito. Scheda con miniatura, titolo, artista, durata e visualizzazioni; in coda i video simili. Il file è l'HLS del player, con Referer e User-Agent; se il sito manda più qualità parte la più alta. Il sito non ha più votati, durata minima né ordine casuale: non sono stati aggiunti. I video e le ricerche che indicano minori sono esclusi e il filtro non si disattiva.
 
+## Gofile 1.68.0
+
+- **Esibizionismo in pubblico è asiatico.** Cinese (semplificato e tradizionale), giapponese, coreano e Sud-est asiatico. I termini sono 人前露出, 户外露出, 戶外露出, 野外露出, 露出プレイ e 야외노출.
+
 ## Gofile 1.67.0
 
 - **Esibizionismo in pubblico è tutto in cinese.** Semplificato e tradizionale: 人前露出, 户外露出, 戶外露出, 野外露出, 露出挑战 e 露出. Giapponese, coreano e inglese non entrano più.
