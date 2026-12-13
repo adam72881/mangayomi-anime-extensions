@@ -8,7 +8,7 @@ const mangayomiSources = [
         "typeSource": "single",
         "isNsfw": true,
         "itemType": 1,
-        "version": "1.0.0",
+        "version": "1.0.1",
         "dateFormat": "",
         "dateFormatLocale": "",
         "pkgPath": "anime/src/it/pervertium.js",
@@ -148,6 +148,7 @@ class DefaultExtension extends MProvider {
         if (q && this.blockedTitle(q)) throw new Error("Questa ricerca è esclusa: indica minori");
         var cat = this.selectValue(filters, "Categoria");
         var order = this.selectValue(filters, "Ordine") || "popular";
+        if (q && cat) q = q + " " + cat.replace(/-/g, " ");
         if (q) {
             var enc = encodeURIComponent(q).replace(/%20/g, "-");
             var url = page <= 1
@@ -156,9 +157,8 @@ class DefaultExtension extends MProvider {
             return this.cards(await this.fetchText(url));
         }
         if (cat) {
-            var curl = page <= 1
-                ? BASE + "/categories/" + cat + "/"
-                : BASE + "/categories/" + cat + "/?mode=async&function=get_block&block_id=list_videos_inner_videos_list&sort_by=post_date&from_inner=" + page;
+            var sort = order === "latest" ? "post_date" : "video_viewed";
+            var curl = BASE + "/categories/" + cat + "/?mode=async&function=get_block&block_id=list_videos_inner_videos_list&sort_by=" + sort + "&from_inner=" + page;
             return this.cards(await this.fetchText(curl));
         }
         if (order === "latest") return this.getLatestUpdates(page);
@@ -233,13 +233,30 @@ class DefaultExtension extends MProvider {
                 state: 0,
                 values: [
                     { type_name: "SelectOption", name: "— tutte —", value: "" },
+                    { type_name: "SelectOption", name: "Amateur", value: "amateur" },
+                    { type_name: "SelectOption", name: "Anale", value: "anal" },
+                    { type_name: "SelectOption", name: "Asiatiche", value: "japanese1" },
+                    { type_name: "SelectOption", name: "BBW", value: "bbw" },
                     { type_name: "SelectOption", name: "BDSM", value: "bdsm" },
+                    { type_name: "SelectOption", name: "Bizarre", value: "bizarre" },
+                    { type_name: "SelectOption", name: "Compilation", value: "compilations" },
+                    { type_name: "SelectOption", name: "Dildo e toys", value: "dildos-toys" },
+                    { type_name: "SelectOption", name: "Fetish", value: "fetish" },
                     { type_name: "SelectOption", name: "Fisting", value: "fisting" },
-                    { type_name: "SelectOption", name: "All'aperto", value: "outdoor" },
-                    { type_name: "SelectOption", name: "Giapponese", value: "japanese1" },
+                    { type_name: "SelectOption", name: "Gay / sissy", value: "males" },
+                    { type_name: "SelectOption", name: "Hardcore", value: "hardcore" },
+                    { type_name: "SelectOption", name: "Inserimenti", value: "insertions" },
+                    { type_name: "SelectOption", name: "Inserimenti estremi", value: "extreme-insertions" },
                     { type_name: "SelectOption", name: "Lesbiche", value: "lesbian" },
-                    { type_name: "SelectOption", name: "Insertions", value: "insertions" },
+                    { type_name: "SelectOption", name: "Mature", value: "mature" },
+                    { type_name: "SelectOption", name: "All'aperto", value: "outdoor" },
+                    { type_name: "SelectOption", name: "Pissing", value: "pissing" },
                     { type_name: "SelectOption", name: "Prolapse", value: "prolapse" },
+                    { type_name: "SelectOption", name: "Scat", value: "scat" },
+                    { type_name: "SelectOption", name: "Solo", value: "masturbation" },
+                    { type_name: "SelectOption", name: "Swallowing", value: "swallow" },
+                    { type_name: "SelectOption", name: "Trans", value: "shemales" },
+                    { type_name: "SelectOption", name: "Webcam", value: "webcams" },
                 ],
             },
         ];
