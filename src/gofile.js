@@ -8,7 +8,7 @@ const mangayomiSources = [
         "typeSource": "single",
         "isNsfw": true,
         "itemType": 1,
-        "version": "1.59.0",
+        "version": "1.60.0",
         "dateFormat": "",
         "dateFormatLocale": "",
         "pkgPath": "anime/src/it/gofile.js",
@@ -65,7 +65,7 @@ const FILES_TTL = 6 * 3600000;
 const READ_V = 2;
 const VIDEO_EXT = /\.(mp4|mkv|webm|mov|m4v|avi|ts|m3u8)$/i;
 const UA = "Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.0 Mobile/15E148 Safari/604.1";
-const VERSION = "1.59.0";
+const VERSION = "1.60.0";
 
 // La lista di una cartella la disegna il JavaScript di Gofile: la pagina si apre
 // nella WebView nascosta di Mangayomi, come nel browser, e lo script legge le righe.
@@ -1859,10 +1859,10 @@ class DefaultExtension extends MProvider {
         // «Consigliati»: se non hai scritto niente e scegli un termine suggerito, quel
         // termine diventa la ricerca e va sul motore scelto in «Cosa cerco». Con
         // «Gofile-douga» e «Bunkr: ultimi» (che non cercano per parola) passo a «Tutti».
-        // «Album cinesi» vale anche se hai scritto una parola: cerca su Tutti e tiene
-        // solo i titoli in cinese.
+        // «Album cinesi / coreani / taiwanesi / giapponesi» vale anche con una parola:
+        // cerca su Tutti e tiene solo i titoli in quella lingua.
         var rec = this.selectValue(filters, "Consigliati");
-        if (rec === "zh") return this.chineseAlbums(q, page || 1);
+        if (rec === "zh" || rec === "ko" || rec === "tw" || rec === "ja") return this.chineseAlbums(q, page || 1, rec);
         if (!q && rec) { q = rec; if (mode === "douga" || mode === "bunkr-new") mode = "all"; }
         // gofile-douga non cerca per parola: mostra sempre novità/più visti (l'ordine
         // è nel filtro «Ordine Gofile-douga»), con o senza testo.
@@ -2432,6 +2432,9 @@ class DefaultExtension extends MProvider {
                 values: [
                     { type_name: "SelectOption", name: "— nessuno —", value: "" },
                     { type_name: "SelectOption", name: "Album cinesi", value: "zh" },
+                    { type_name: "SelectOption", name: "Album coreani", value: "ko" },
+                    { type_name: "SelectOption", name: "Album taiwanesi", value: "tw" },
+                    { type_name: "SelectOption", name: "Album giapponesi", value: "ja" },
                     { type_name: "SelectOption", name: "1. 黑丝 · calze nere", value: "黑丝" },
                     { type_name: "SelectOption", name: "2. 白丝 · calze bianche", value: "白丝" },
                     { type_name: "SelectOption", name: "3. 肉丝 · collant color carne", value: "肉丝" },
@@ -2547,7 +2550,7 @@ class DefaultExtension extends MProvider {
                     { type_name: "SelectOption", name: "113. 车震 · sesso in macchina", value: "车震" },
                 ],
             },
-            { type_name: "HeaderFilter", name: "Senza testo vedi gli ultimi album del filtro scelto. Con una parola cerchi. «Tutti» alterna Bunkr, Erome e findr. «Gofile-douga» sfoglia i video Gofile (non cerca per parola) e usa l'ordine qui sotto. «Consigliati»: in cima c’è «Album cinesi», gli album col titolo in cinese da Bunkr, Erome e findr insieme. Gli altri termini cercano con il motore impostato in «Cosa cerco» (Album su Bunkr, Tutti, findr…). Un link incollato si apre subito." },
+            { type_name: "HeaderFilter", name: "Senza testo vedi gli ultimi album del filtro scelto. Con una parola cerchi. «Tutti» alterna Bunkr, Erome e findr. «Gofile-douga» sfoglia i video Gofile (non cerca per parola) e usa l'ordine qui sotto. «Consigliati»: in cima ci sono Album cinesi, coreani, taiwanesi e giapponesi (Bunkr, Erome e findr insieme, solo i titoli in quella lingua). Gli altri termini cercano con il motore impostato in «Cosa cerco» (Album su Bunkr, Tutti, findr…). Un link incollato si apre subito." },
         ];
     }
 
@@ -2565,17 +2568,31 @@ class DefaultExtension extends MProvider {
         return "";
     }
 
-    // Titolo in cinese: almeno due ideogrammi diversi, senza kana giapponese.
-    // Un solo segno decorativo (彡) non basta.
-    chineseAlbumTitle(name) {
+    // Lingua del titolo: ko (hangul), ja (kana), tw (cinese tradizionale), zh (semplificato
+    // o caratteri in comune). Due ideogrammi diversi, un kana o due hangul: un 彡 da solo no.
+    // I caratteri delle due liste esistono solo in quella scrittura.
+    albumLang(name) {
         var s = String(name || "");
-        if (/[\u3040-\u30ff\u31f0-\u31ff]/.test(s)) return false;
-        var seen = {}, n = 0;
+        var trad = "國灣臺東車門開關問間選過還這進遠馬鳥魚頁風飛體髮龍龜齒黃邊達裡從對時機關發現經書畫話語說請謝認識買賣貝見視覺觀絲襪碼網紅熱寫禦調醬極麗廣愛樂點線條電腦訊雞幹砲騷癢臉雙內長無";
+        var simp = "国湾东车门开关问间选过还这进远马鸟鱼页风飞体发龙龟齿黄边达从对时机关发现经书画话语说请谢认识买卖贝见视觉观丝袜码网红热写御调酱极丽广爱乐点线条电脑讯鸡干炮骚痒脸双内长无";
+        var hang = 0, kana = 0, han = {}, nHan = 0, nTrad = 0, nSimp = 0;
         for (var i = 0; i < s.length; i++) {
             var c = s.charCodeAt(i);
-            if (c >= 0x4e00 && c <= 0x9fff && !seen[c]) { seen[c] = 1; n++; if (n >= 2) return true; }
+            var ch = s.charAt(i);
+            if (c >= 0xAC00 && c <= 0xD7A3) hang++;
+            else if ((c >= 0x3040 && c <= 0x30FF) || (c >= 0x31F0 && c <= 0x31FF)) kana++;
+            else if (c >= 0x4E00 && c <= 0x9FFF && !han[c]) {
+                han[c] = 1;
+                nHan++;
+                if (trad.indexOf(ch) !== -1) nTrad++;
+                else if (simp.indexOf(ch) !== -1) nSimp++;
+            }
         }
-        return false;
+        if (hang >= 2) return "ko";
+        if (kana >= 1) return "ja";
+        if (nHan < 2) return "";
+        if (nTrad > 0 && nTrad >= nSimp) return "tw";
+        return "zh";
     }
 
     // Stesso video caricato a pezzi (1of5, 2of5, part 2, 第3集): una scheda sola.
@@ -2589,15 +2606,15 @@ class DefaultExtension extends MProvider {
         return s;
     }
 
-    // «Album cinesi»: Bunkr, Erome e findr insieme, solo titoli in cinese.
-    // Senza una parola gli ultimi album sono quasi tutti in inglese, quindi si
-    // cercano insieme tre termini già presenti in Consigliati e si alternano.
+    // Album per lingua: Bunkr, Erome e findr insieme. Senza una parola gli ultimi
+    // album sono quasi tutti in inglese, quindi si cercano tre termini di quella lingua.
     // La pagina ne mostra 24: il resto arriva scorrendo, senza rifare la ricerca.
-    async chineseAlbums(q, page) {
+    async chineseAlbums(q, page, lang) {
         page = page || 1;
         q = String(q || "").trim();
-        var key = q || "*";
-        if (!this._zh || this._zh.key !== key) this._zh = { key: key, raw: [], names: {}, site: 0, done: false };
+        lang = lang || "zh";
+        var key = lang + "|" + (q || "*");
+        if (!this._zh || this._zh.key !== key) this._zh = { key: key, lang: lang, raw: [], names: {}, site: 0, done: false };
         var bag = this._zh;
         var size = 24;
         var need = page * size;
@@ -2615,7 +2632,13 @@ class DefaultExtension extends MProvider {
 
     async chineseAlbumMore(q, bag) {
         bag.site++;
-        var seeds = q ? [q] : ["黑丝", "自拍", "国产"];
+        var empty = {
+            zh: ["黑丝", "自拍", "国产"],
+            ko: ["한국", "야동", "여친"],
+            tw: ["台灣", "絲襪", "無碼"],
+            ja: ["かわいい", "エロ", "おっぱい"]
+        };
+        var seeds = q ? [q] : (empty[bag.lang] || empty.zh);
         var self = this;
         var runs = await Promise.all(seeds.map(function (seed) {
             return self.allSearch(seed, bag.site).then(function (r) { return r; }, function () { return null; });
@@ -2629,7 +2652,7 @@ class DefaultExtension extends MProvider {
             var arr = r.list || [];
             for (var i = 0; i < arr.length; i++) {
                 var card = arr[i];
-                if (!card || !this.chineseAlbumTitle(card.name) || this.blockedTitle(card.name)) continue;
+                if (!card || this.albumLang(card.name) !== bag.lang || this.blockedTitle(card.name)) continue;
                 kept.push(card);
             }
             lists.push(kept);
