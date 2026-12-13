@@ -8,7 +8,7 @@ const mangayomiSources = [
         "typeSource": "single",
         "isNsfw": true,
         "itemType": 1,
-        "version": "1.53.0",
+        "version": "1.54.0",
         "dateFormat": "",
         "dateFormatLocale": "",
         "pkgPath": "anime/src/it/gofile.js",
@@ -68,7 +68,7 @@ const READ_V = 2;
 const VIDEO_EXT = /\.(mp4|mkv|webm|mov|m4v|avi|ts|m3u8)$/i;
 const IMAGE_EXT = /\.(jpe?g|png|webp|gif)$/i;
 const UA = "Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.0 Mobile/15E148 Safari/604.1";
-const VERSION = "1.53.0";
+const VERSION = "1.54.0";
 
 // La lista di una cartella la disegna il JavaScript di Gofile: la pagina si apre
 // nella WebView nascosta di Mangayomi, come nel browser, e lo script legge le righe.
@@ -2590,7 +2590,7 @@ class DefaultExtension extends MProvider {
                     { type_name: "SelectOption", name: "113. 车震 · sesso in macchina", value: "车震" },
                 ],
             },
-            { type_name: "HeaderFilter", name: "Senza testo vedi gli ultimi album del filtro scelto. Con una parola cerchi. «Tutti» alterna Bunkr, Erome e findr. «Gofile-douga» sfoglia i video Gofile (non cerca per parola) e usa l'ordine qui sotto. «Baidu Pan» senza testo mostra condivisioni che contengono video. Con una parola cerca solo video e album di video: foto, zip e documenti non compaiono. Aprendo un risultato si vedono i video dentro, e partono da lì. La lista arriva subito. «Consigliati»: scegli un termine (senza scrivere niente) e cerca su Baidu Pan e anche sul motore impostato in «Cosa cerco» (Album su Bunkr, Tutti, findr…). Se «Cosa cerco» è già Baidu Pan, la ricerca è solo lì. Un link incollato si apre subito." },
+            { type_name: "HeaderFilter", name: "Senza testo vedi gli ultimi album del filtro scelto. Con una parola cerchi. «Tutti» alterna Bunkr, Erome e findr. «Gofile-douga» sfoglia i video Gofile (non cerca per parola) e usa l'ordine qui sotto. «Baidu Pan» senza testo mostra condivisioni che contengono video. Con una parola cerca solo video e album di video: foto, zip e documenti non compaiono. Aprendo un risultato si vedono i video dentro, e partono da lì. La lista arriva subito. «Consigliati»: scegli un termine e parte subito la ricerca dei video su Baidu Pan, con la copertina. Se «Cosa cerco» è un altro motore, i suoi risultati si aggiungono ma non tengono in attesa la lista. Un link incollato si apre subito." },
         ];
     }
 
@@ -2675,6 +2675,7 @@ class DefaultExtension extends MProvider {
         page = page || 1;
         var html = await this.baiduPage("https://" + BAIDU_SEARCH_HOST + "/s/mp4-" + page + "-0.html");
         var list = this.baiduCards(html);
+        await this.baiduFillCovers(list);
         var hasNext = new RegExp("-" + (page + 1) + "-0\\.html").test(html);
         return { list: list, hasNextPage: hasNext && list.length > 0 };
     }
@@ -2684,9 +2685,21 @@ class DefaultExtension extends MProvider {
         page = page || 1;
         q = String(q || "").trim();
         if (!q) return this.baiduLatest(page);
-        var html = await this.baiduPage("https://" + BAIDU_SEARCH_HOST + "/s/" + encodeURIComponent(q) + "-" + page + "-0.html");
+        var site = page;
+        var html = await this.baiduPage("https://" + BAIDU_SEARCH_HOST + "/s/" + encodeURIComponent(q) + "-" + site + "-0.html");
         var list = this.baiduCards(html);
-        var hasNext = new RegExp("-" + (page + 1) + "-0\\.html").test(html);
+        var hasNext = new RegExp("-" + (site + 1) + "-0\\.html").test(html);
+        // Una pagina del sito ha spesso poche schede video: se ne legge un'altra, così «Consigliati» non esce vuoto.
+        if (list.length < 8 && hasNext) {
+            site++;
+            var html2 = await this.baiduPage("https://" + BAIDU_SEARCH_HOST + "/s/" + encodeURIComponent(q) + "-" + site + "-0.html");
+            var more = this.baiduCards(html2);
+            var seen = {};
+            for (var i = 0; i < list.length; i++) seen[list[i].link] = 1;
+            for (var j = 0; j < more.length; j++) if (!seen[more[j].link]) list.push(more[j]);
+            hasNext = new RegExp("-" + (site + 1) + "-0\\.html").test(html2);
+        }
+        await this.baiduFillCovers(list);
         return { list: list, hasNextPage: hasNext && list.length > 0 };
     }
 
@@ -2771,13 +2784,83 @@ class DefaultExtension extends MProvider {
         return "";
     }
 
+    // Prima miniatura di un video. Al massimo due elenchi: la griglia non resta sui riquadri grigi.
+    async baiduPreview(id) {
+        try {
+            var gres = await this.baiduGet("https://" + BAIDU_SEARCH_HOST + "/goto/" + id + ".html", { "User-Agent": UA });
+            var b64text = (String(gres && gres.body || "").match(/var base64 = "([^"]+)"/) || [])[1] || "";
+            var plain = b64text ? this.baiduPlain(b64text) : "";
+            var surl = (plain.match(/pan\.baidu\.com\/s\/(1[A-Za-z0-9_-]+)/) || [])[1] || "";
+            if (!surl) return "";
+            var sres = await this.baiduGet("https://pan.baidu.com/s/" + surl, { "User-Agent": UA, "Referer": "https://pan.baidu.com/" });
+            if (!sres || this.baiduNeedsKey(sres, sres.body)) return "";
+            var html = String(sres.body || "");
+            var uk = (html.match(/"share_uk"\s*:\s*"?(\d+)/) || [])[1] || "";
+            var sid = (html.match(/"shareid"\s*:\s*"?(\d+)/) || [])[1] || "";
+            if (!uk || !sid) return "";
+            var cookie = this.cookieFrom(sres.headers);
+            var job = { dir: "", root: 1 };
+            for (var step = 0; step < 2; step++) {
+                var data = await this.baiduList(uk, sid, job.dir, job.root, cookie);
+                var arr = (data && data.list) || [], nextDir = "", img = "";
+                for (var i = 0; i < arr.length; i++) {
+                    var it = arr[i] || {};
+                    if (Number(it.isdir) === 1) { if (!nextDir && it.path) nextDir = it.path; continue; }
+                    if (!VIDEO_EXT.test(it.server_filename || "")) continue;
+                    img = this.baiduThumb(it);
+                    if (img) return img;
+                }
+                if (!nextDir) break;
+                job = { dir: nextDir, root: 0 };
+            }
+        } catch (e) {}
+        return "";
+    }
+
+    async baiduFillCovers(list) {
+        var self = this, info = this.infoMap(), dirty = false;
+        for (var i = 0; i < list.length; i += 4) {
+            var part = list.slice(i, i + 4);
+            var imgs = await Promise.all(part.map(function (item) {
+                if (/^http/.test(item.imageUrl || "")) return Promise.resolve(item.imageUrl);
+                var id = (String(item.link || "").match(/bd~([a-f0-9]{16,})/) || [])[1];
+                return id ? self.baiduPreview(id) : Promise.resolve("");
+            }));
+            for (var j = 0; j < part.length; j++) {
+                if (!/^http/.test(imgs[j] || "")) continue;
+                part[j].imageUrl = imgs[j];
+                var id = (String(part[j].link).match(/bd~([a-f0-9]{16,})/) || [])[1];
+                if (!id) continue;
+                var code = "bd~" + id, prev = info[code] || {};
+                if (prev.image !== imgs[j]) {
+                    info[code] = { name: prev.name || part[j].name, image: imgs[j] };
+                    dirty = true;
+                }
+            }
+        }
+        if (dirty) this.writeStore(STORE_INFO, JSON.stringify(info));
+    }
+
+    async baiduGet(url, headers) {
+        try { return await this.withTimeout(this.client.get(url, headers || { "User-Agent": UA }), 8000); }
+        catch (e) { return null; }
+    }
+
+    // La pagina «inserisci la password» non va seguita: sul telefono quel giro non finisce.
+    baiduNeedsKey(res, html) {
+        var code = res && res.statusCode;
+        if (code === 301 || code === 302 || code === 303) return true;
+        var loc = res && res.headers ? String(res.headers.location || res.headers.Location || "") : "";
+        if (/share\/init/.test(loc)) return true;
+        return /提取码|请输入密码|share\/init/.test(String(html || ""));
+    }
+
     async baiduList(uk, sid, dir, root, cookie) {
         var url = "https://pan.baidu.com/share/list?app_id=250528&channel=chunlei&clienttype=0&desc=0&num=100&order=name&page=1&root=" + (root ? 1 : 0) + "&shareid=" + encodeURIComponent(sid) + "&showempty=0&uk=" + encodeURIComponent(uk) + "&web=1";
         if (!root && dir) url += "&dir=" + encodeURIComponent(dir);
         var headers = { "User-Agent": UA, "Referer": "https://pan.baidu.com/" };
         if (cookie) headers.Cookie = cookie;
-        var res;
-        try { res = await this.client.get(url, headers); } catch (e) { return null; }
+        var res = await this.baiduGet(url, headers);
         if (!res || res.statusCode !== 200) return null;
         try { return JSON.parse(String(res.body || "")); } catch (e2) { return null; }
     }
@@ -2790,7 +2873,7 @@ class DefaultExtension extends MProvider {
         if (!surl) {
             var id = rest;
             var gres;
-            try { gres = await this.client.get("https://" + BAIDU_SEARCH_HOST + "/goto/" + id + ".html", { "User-Agent": UA }); }
+            try { gres = await this.baiduGet("https://" + BAIDU_SEARCH_HOST + "/goto/" + id + ".html", { "User-Agent": UA }); }
             catch (e) { return { rows: [], title: "", text: down }; }
             var b64text = (String(gres && gres.body || "").match(/var base64 = "([^"]+)"/) || [])[1] || "";
             var plain = b64text ? this.baiduPlain(b64text) : "";
@@ -2799,9 +2882,18 @@ class DefaultExtension extends MProvider {
         }
         var shareUrl = "https://pan.baidu.com/s/" + surl;
         var sres;
-        try { sres = await this.client.get(shareUrl, { "User-Agent": UA, "Referer": "https://pan.baidu.com/" }); }
+        try { sres = await this.baiduGet(shareUrl, { "User-Agent": UA, "Referer": "https://pan.baidu.com/" }); }
         catch (e2) { return { rows: [], title: "", text: down }; }
-        var html = String(sres && sres.body || "");
+        if (!sres) return { rows: [], title: "", text: down };
+        var html = String(sres.body || "");
+        var infoEarly = this.infoMap()[code] || {};
+        if (this.baiduNeedsKey(sres, html)) {
+            var lockedTitle = infoEarly.name || surl;
+            var fmL = this.filesMap();
+            fmL[code] = { title: lockedTitle, files: [], folders: 0, at: Date.now(), v: READ_V, why: "baidu-locked" };
+            this.writeStore(STORE_FILES, JSON.stringify(fmL));
+            return { rows: [], title: lockedTitle, text: "baidu-locked" };
+        }
         var cookie = this.cookieFrom(sres && sres.headers);
         var uk = (html.match(/"share_uk"\s*:\s*"?(\d+)/) || [])[1] || "";
         var sid = (html.match(/"shareid"\s*:\s*"?(\d+)/) || [])[1] || "";
@@ -2816,29 +2908,27 @@ class DefaultExtension extends MProvider {
             this.writeStore(STORE_FILES, JSON.stringify(fm0));
             return { rows: [], title: title, text: "baidu-locked" };
         }
-        var files = [], seen = {}, queue = [{ dir: "", root: 1 }], fetches = 0, cut = false;
-        while (queue.length && files.length < 60 && fetches < 8) {
-            var job = queue.shift();
-            fetches++;
+        var files = [], seen = {}, job = { dir: "", root: 1 }, cut = false;
+        for (var step = 0; step < 2 && files.length < 60; step++) {
             var data = await this.baiduList(uk, sid, job.dir, job.root, cookie);
             if (!data) {
-                if (fetches === 1) return { rows: [], title: title, text: down };
-                continue;
+                if (step === 0) return { rows: [], title: title, text: down };
+                break;
             }
             if (data.errno && data.errno !== 0) {
-                if (fetches === 1) {
+                if (step === 0) {
                     var fm1 = this.filesMap();
                     fm1[code] = { title: title, files: [], folders: 0, at: Date.now(), v: READ_V, why: "baidu-locked" };
                     this.writeStore(STORE_FILES, JSON.stringify(fm1));
                     return { rows: [], title: title, text: "baidu-locked" };
                 }
-                continue;
+                break;
             }
-            var arr = data.list || [];
+            var arr = data.list || [], nextDir = "";
             for (var i = 0; i < arr.length; i++) {
                 var it = arr[i] || {};
                 if (Number(it.isdir) === 1) {
-                    if (it.path && queue.length < 40) queue.push({ dir: it.path, root: 0 });
+                    if (!nextDir && it.path) nextDir = it.path;
                     continue;
                 }
                 var name = String(it.server_filename || "");
@@ -2852,8 +2942,9 @@ class DefaultExtension extends MProvider {
                 });
                 if (files.length >= 60) { cut = true; break; }
             }
+            if (files.length || !nextDir || cut) break;
+            job = { dir: nextDir, root: 0 };
         }
-        if (queue.length) cut = true;
         var why = files.length ? "" : "baidu-novideo";
         var fm = this.filesMap();
         fm[code] = { title: title, files: files, folders: 0, at: Date.now(), v: READ_V, bdCut: cut, why: why };
@@ -2958,7 +3049,7 @@ class DefaultExtension extends MProvider {
     // In cinese le stesse categorie (萝莉, 正太, 儿童, 小学, 看图说话): il filtro latino non le vede.
     blockedTitle(s) {
         var raw = String(s || "");
-        var zh = ["萝莉", "正太", "儿童", "未成年", "幼女", "幼童", "小学生", "初中生", "幼儿园", "学前", "小学", "看图说话"];
+        var zh = ["萝莉", "正太", "儿童", "未成年", "幼女", "幼童", "小学生", "初中生", "幼儿园", "学前", "小学", "看图说话", "儿歌"];
         for (var z = 0; z < zh.length; z++) if (raw.indexOf(zh[z]) !== -1) return true;
         var t = raw.toLowerCase().replace(/&#0*39;|&apos;/g, "'").replace(/&amp;/g, " ").replace(/[^a-z0-9]+/g, " ").replace(/\s+/g, " ").trim();
         if (!t) return false;
@@ -3286,13 +3377,15 @@ class DefaultExtension extends MProvider {
     // Le schede si alternano. Se uno dei due non risponde, restano le altre.
     async consigliatiSearch(mode, q, page) {
         var wrap = function (p) { return p.then(function (r) { return { ok: true, r: r }; }, function () { return { ok: false }; }); };
-        var otherP;
-        if (mode === "erome") otherP = wrap(this.eromeSearch(q, page));
-        else if (mode === "findr") otherP = wrap(this.findrSearch(q, page));
-        else if (mode === "all" || mode === "both") otherP = wrap(this.allSearch(q, page));
-        else if (mode === "video") otherP = wrap(this.bunkrSearch(q, page, "video"));
-        else otherP = wrap(this.bunkrSearch(q, page, "album"));
-        var baiduP = wrap(this.baiduSearch(q, page));
+        var self = this;
+        var otherJob = mode === "erome" ? this.eromeSearch(q, page)
+            : mode === "findr" ? this.findrSearch(q, page)
+            : (mode === "all" || mode === "both") ? this.allSearch(q, page)
+            : mode === "video" ? this.bunkrSearch(q, page, "video")
+            : this.bunkrSearch(q, page, "album");
+        // Il termine cinese sta su Baidu. L'altro motore non tiene la lista in attesa.
+        var otherP = this.withTimeout(otherJob, 8000).then(function (r) { return { ok: true, r: r }; }, function () { return { ok: false }; });
+        var baiduP = wrap(self.baiduSearch(q, page));
         var other = await otherP, baidu = await baiduP;
         if (!other.ok && !baidu.ok) throw new Error("La ricerca non risponde: forse i siti sono bloccati dall'operatore");
         var lists = [baidu.ok ? baidu.r.list : [], other.ok ? other.r.list : []];

@@ -52,6 +52,10 @@
 
 - **Nuova estensione per rule34tv.com** (animazioni 3D: MMD, Blender, SFM, Koikatsu). Popolari è Hot di sempre, Recenti sono gli ultimi caricati. In ricerca: In evidenza, Hot (3 giorni, 7 giorni, mese, sempre), elenco artisti, serie e tag. Con un nome e «Mostra» su Video si aprono i video di quell'artista, serie o tag, a pagine; si può anche scrivere `@artista`, `#tag` o `serie:nome`. Ordine: più recenti e più visti, quelli del sito. Scheda con miniatura, titolo, artista, durata e visualizzazioni; in coda i video simili. Il file è l'HLS del player, con Referer e User-Agent; se il sito manda più qualità parte la più alta. Il sito non ha più votati, durata minima né ordine casuale: non sono stati aggiunti. I video e le ricerche che indicano minori sono esclusi e il filtro non si disattiva.
 
+## Gofile 1.54.0
+
+- **Copertina e apertura più corta.** Ogni scheda video di Baidu Pan usa la miniatura del file. Una condivisione con password si chiude subito, invece di restare su «0 episodi». «Consigliati» cerca quel termine sui video di Baidu: se il risultato è corto si legge un’altra pagina. Un altro motore, se è selezionato, non tiene in attesa la lista.
+
 ## Gofile 1.53.0
 
 - **Baidu Pan mostra solo video e album di video.** Foto, zip e documenti non compaiono né in home né in ricerca. La home non è più l’elenco di documenti recenti: è una pagina di file video, e arriva con una sola richiesta, senza tenere la griglia sui riquadri grigi. Dentro una scheda restano solo i video.
