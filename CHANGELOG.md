@@ -52,6 +52,10 @@
 
 - **Nuova estensione per rule34tv.com** (animazioni 3D: MMD, Blender, SFM, Koikatsu). Popolari è Hot di sempre, Recenti sono gli ultimi caricati. In ricerca: In evidenza, Hot (3 giorni, 7 giorni, mese, sempre), elenco artisti, serie e tag. Con un nome e «Mostra» su Video si aprono i video di quell'artista, serie o tag, a pagine; si può anche scrivere `@artista`, `#tag` o `serie:nome`. Ordine: più recenti e più visti, quelli del sito. Scheda con miniatura, titolo, artista, durata e visualizzazioni; in coda i video simili. Il file è l'HLS del player, con Referer e User-Agent; se il sito manda più qualità parte la più alta. Il sito non ha più votati, durata minima né ordine casuale: non sono stati aggiunti. I video e le ricerche che indicano minori sono esclusi e il filtro non si disattiva.
 
+## Gofile 1.50.0
+
+- **Baidu Pan ha le novità.** Senza scrivere niente, il filtro mostra le condivisioni più recenti di 学霸盘, a pagine, come gli ultimi album di Bunkr. Con una parola la ricerca resta quella di prima.
+
 ## Gofile 1.49.0
 
 - **Filtro «Baidu Pan (学霸盘)».** Cerca le condivisioni di Baidu Pan come fa «Album su Bunkr» con bunkrsearch. Aprendo un risultato si vedono i video dentro la condivisione, anche nelle sottocartelle, e partono dalla playlist del sito. Senza una parola non c'è una pagina di novità: va scritto un termine. Un link `pan.baidu.com/s/…` incollato si apre allo stesso modo. Le condivisioni con password restano chiuse.

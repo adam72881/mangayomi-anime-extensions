@@ -8,7 +8,7 @@ const mangayomiSources = [
         "typeSource": "single",
         "isNsfw": true,
         "itemType": 1,
-        "version": "1.49.0",
+        "version": "1.50.0",
         "dateFormat": "",
         "dateFormatLocale": "",
         "pkgPath": "anime/src/it/gofile.js",
@@ -67,7 +67,7 @@ const FILES_TTL = 6 * 3600000;
 const READ_V = 2;
 const VIDEO_EXT = /\.(mp4|mkv|webm|mov|m4v|avi|ts|m3u8)$/i;
 const UA = "Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.0 Mobile/15E148 Safari/604.1";
-const VERSION = "1.49.0";
+const VERSION = "1.50.0";
 
 // La lista di una cartella la disegna il JavaScript di Gofile: la pagina si apre
 // nella WebView nascosta di Mangayomi, come nel browser, e lo script legge le righe.
@@ -2579,7 +2579,7 @@ class DefaultExtension extends MProvider {
                     { type_name: "SelectOption", name: "113. 车震 · sesso in macchina", value: "车震" },
                 ],
             },
-            { type_name: "HeaderFilter", name: "Senza testo vedi gli ultimi album del filtro scelto. Con una parola cerchi. «Tutti» alterna Bunkr, Erome e findr. «Gofile-douga» sfoglia i video Gofile (non cerca per parola) e usa l'ordine qui sotto. «Baidu Pan» cerca le condivisioni su 学霸盘: aprendo un risultato si vedono i video dentro, e partono da lì. Scrivi una parola, perché Baidu non ha una pagina di novità. «Consigliati»: scegli un termine (senza scrivere niente) e cerca con il motore impostato in «Cosa cerco» (Album su Bunkr, Tutti, findr…). Un link incollato si apre subito." },
+            { type_name: "HeaderFilter", name: "Senza testo vedi gli ultimi album del filtro scelto. Con una parola cerchi. «Tutti» alterna Bunkr, Erome e findr. «Gofile-douga» sfoglia i video Gofile (non cerca per parola) e usa l'ordine qui sotto. «Baidu Pan» senza testo mostra le condivisioni più recenti di 学霸盘; con una parola cerca. Aprendo un risultato si vedono i video dentro, e partono da lì. «Consigliati»: scegli un termine (senza scrivere niente) e cerca con il motore impostato in «Cosa cerco» (Album su Bunkr, Tutti, findr…). Un link incollato si apre subito." },
         ];
     }
 
@@ -2611,11 +2611,76 @@ class DefaultExtension extends MProvider {
         return (v === "12h" || v === "24h" || v === "3d") ? v : "new";
     }
 
-    // Ricerca Baidu Pan su 学霸盘. Senza parola non c'è una home di novità.
+    // Titolo di una scheda 学霸盘 (h1, altrimenti il title senza il nome del sito).
+    baiduPageName(html) {
+        var h1 = (String(html || "").match(/<h1[^>]*>([\s\S]*?)<\/h1>/i) || [])[1] || "";
+        var name = this.decodeHtml(h1.replace(/<[^>]+>/g, "")).replace(/\s+/g, " ").trim();
+        if (name) return name;
+        name = this.decodeHtml((String(html || "").match(/<title>([^<]*)/i) || [])[1] || "");
+        return name.replace(/\s*网盘资源下载[\s\S]*$/, "").replace(/\s*-\s*学霸盘\s*$/, "").trim();
+    }
+
+    // Novità: la sitemap di 学霸盘 elenca le condivisioni dalla più recente. Si legge solo
+    // il pezzo che serve a questa pagina, poi il titolo di ciascuna scheda.
+    async baiduLatest(page) {
+        page = page || 1;
+        var per = 20, need = page * per + 1;
+        var down = "Il sito di ricerca Baidu (学霸盘) non risponde: forse è bloccato dall'operatore";
+        var span = Math.min(140000, 2500 + need * 180);
+        var url = "https://" + BAIDU_SEARCH_HOST + "/sitemap.xml";
+        var self = this;
+        var pull = async function (n) {
+            var res;
+            try { res = await self.client.get(url, { "User-Agent": UA, "Range": "bytes=0-" + n }); }
+            catch (e) { throw new Error(down); }
+            if (!res || (res.statusCode !== 200 && res.statusCode !== 206)) throw new Error(down);
+            var body = String(res.body || "");
+            var ids = [], seen = {}, re = /\/info\/([a-f0-9]{16,})\.html/g, m;
+            while ((m = re.exec(body))) {
+                if (seen[m[1]]) continue;
+                seen[m[1]] = 1;
+                ids.push(m[1]);
+            }
+            var cr = res.headers && (res.headers["content-range"] || res.headers["Content-Range"]) || "";
+            var total = parseInt((String(cr).match(/\/(\d+)/) || [])[1], 10) || 0;
+            var end = parseInt((String(cr).match(/-(\d+)\//) || [])[1], 10);
+            var complete = res.statusCode === 200 || !total || (end >= 0 && end + 1 >= total);
+            return { ids: ids, complete: complete };
+        };
+        var got = await pull(span);
+        if (got.ids.length < need && !got.complete && span < 140000) got = await pull(Math.min(140000, span * 4));
+        var start = (page - 1) * per;
+        var slice = got.ids.slice(start, start + per);
+        if (!slice.length && page === 1) throw new Error(down);
+        var info = this.infoMap(), dirty = false, list = [];
+        for (var i = 0; i < slice.length; i += 5) {
+            var part = slice.slice(i, i + 5);
+            var pages = await Promise.all(part.map(function (id) {
+                return self.client.get("https://" + BAIDU_SEARCH_HOST + "/info/" + id + ".html", { "User-Agent": UA }).then(function (r) {
+                    return r && r.statusCode === 200 ? String(r.body || "") : "";
+                }, function () { return ""; });
+            }));
+            for (var j = 0; j < part.length; j++) {
+                var name = this.baiduPageName(pages[j]);
+                if (!name || this.blockedTitle(name)) continue;
+                var code = "bd~" + part[j];
+                if (!info[code] || info[code].name !== name) {
+                    info[code] = { name: name, image: "" };
+                    dirty = true;
+                }
+                list.push({ name: name, imageUrl: "", link: this.cardPath(code) });
+            }
+        }
+        if (dirty) this.writeStore(STORE_INFO, JSON.stringify(info));
+        var hasNext = got.ids.length > start + per || (!got.complete && slice.length === per);
+        return { list: list, hasNextPage: hasNext && list.length > 0 };
+    }
+
+    // Ricerca Baidu Pan su 学霸盘. Senza parola: le condivisioni più recenti.
     async baiduSearch(q, page) {
         page = page || 1;
         q = String(q || "").trim();
-        if (!q) throw new Error("Baidu Pan non ha una pagina di novità: scrivi una parola nel cerca.");
+        if (!q) return this.baiduLatest(page);
         var url = "https://" + BAIDU_SEARCH_HOST + "/s/" + encodeURIComponent(q) + "-" + page + "-0.html";
         var down = "Il sito di ricerca Baidu (学霸盘) non risponde: forse è bloccato dall'operatore";
         var res;
