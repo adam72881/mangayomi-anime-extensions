@@ -8,7 +8,7 @@ const mangayomiSources = [
         "typeSource": "single",
         "isNsfw": true,
         "itemType": 1,
-        "version": "1.66.0",
+        "version": "1.68.0",
         "dateFormat": "",
         "dateFormatLocale": "",
         "pkgPath": "anime/src/it/gofile.js",
@@ -65,7 +65,7 @@ const FILES_TTL = 6 * 3600000;
 const READ_V = 2;
 const VIDEO_EXT = /\.(mp4|mkv|webm|mov|m4v|avi|ts|m3u8)$/i;
 const UA = "Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.0 Mobile/15E148 Safari/604.1";
-const VERSION = "1.66.0";
+const VERSION = "1.68.0";
 
 // La lista di una cartella la disegna il JavaScript di Gofile: la pagina si apre
 // nella WebView nascosta di Mangayomi, come nel browser, e lo script legge le righe.
@@ -2552,7 +2552,7 @@ class DefaultExtension extends MProvider {
                     { type_name: "SelectOption", name: "113. 车震 · sesso in macchina", value: "车震" },
                 ],
             },
-            { type_name: "HeaderFilter", name: "Senza testo vedi gli ultimi album del filtro scelto. Con una parola cerchi. «Tutti» alterna Bunkr, Erome e findr. «Gofile-douga» sfoglia i video Gofile (non cerca per parola) e usa l'ordine qui sotto. «Consigliati»: in cima ci sono Album cinesi (semplificato e tradizionale), coreani, thai (Thailandia, Vietnam, Filippine, Indonesia, Malesia, Cambogia, Laos, Myanmar) e giapponesi, poi Sissy asiatici e Esibizionismo in pubblico (Bunkr, Erome e findr insieme). Gli altri termini cercano con il motore impostato in «Cosa cerco» (Album su Bunkr, Tutti, findr…). Un link incollato si apre subito." },
+            { type_name: "HeaderFilter", name: "Senza testo vedi gli ultimi album del filtro scelto. Con una parola cerchi. «Tutti» alterna Bunkr, Erome e findr. «Gofile-douga» sfoglia i video Gofile (non cerca per parola) e usa l'ordine qui sotto. «Consigliati»: in cima ci sono Album cinesi (semplificato e tradizionale), coreani, thai (Thailandia, Vietnam, Filippine, Indonesia, Malesia, Cambogia, Laos, Myanmar) e giapponesi, poi Sissy asiatici e Esibizionismo in pubblico, in cinese, giapponese, coreano e nel Sud-est asiatico (Bunkr, Erome e findr insieme). Gli altri termini cercano con il motore impostato in «Cosa cerco» (Album su Bunkr, Tutti, findr…). Un link incollato si apre subito." },
         ];
     }
 
@@ -2635,17 +2635,17 @@ class DefaultExtension extends MProvider {
         return lang === "zh" || lang === "ko" || lang === "ja";
     }
 
-    // Esibizionismo all'aperto o in pubblico, solo titoli asiatici.
-    // Telecamere nascoste e molestie non entrano.
+    // Esibizionismo all'aperto o in pubblico: cinese, giapponese, coreano
+    // e Sud-est asiatico. Telecamere nascoste e molestie non entrano.
     publicAsianTitle(name) {
         var s = String(name || "");
         var low = s.toLowerCase();
-        if (/偷拍|偷窥|盗撮|盗摄|痴汉|痴漢|尾随|몰카|도촬|몰래/.test(s)) return false;
-        var theme = /人前露出|户外露出|戶外露出|野外露出|露出プレイ|露出挑战|露出cos|야외노출|人前|户外|戶外|野外|야외|公园|路边|街上|马路|郊外/.test(s)
+        if (/偷拍|偷窥|盗撮|盗摄|痴汉|痴漢|尾随|몰카|도촬/.test(s)) return false;
+        var theme = /人前|户外|戶外|野外|公园|路边|街上|马路|郊外|挑战|挑戰|露出プレイ|야외/.test(s)
             || /\b(public|outdoor|outside|flashing)\b/.test(low);
         if (!theme) return false;
         var lang = this.albumLang(s);
-        if (lang === "zh" || lang === "ko" || lang === "ja") return true;
+        if (lang === "zh" || lang === "ja" || lang === "ko") return true;
         return this.seaTitle(s);
     }
 
