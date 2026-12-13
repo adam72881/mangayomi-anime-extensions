@@ -8,7 +8,7 @@ const mangayomiSources = [
         "typeSource": "single",
         "isNsfw": true,
         "itemType": 1,
-        "version": "1.0.2",
+        "version": "1.0.3",
         "dateFormat": "",
         "dateFormatLocale": "",
         "pkgPath": "anime/src/it/noodlemagazine.js",
@@ -175,10 +175,14 @@ class DefaultExtension extends MProvider {
         var q = String(query == null ? "" : query).trim();
         var watch = q.match(/noodlemagazine\.com\/(watch\/-?\d+_\d+)/i) || q.match(/^\/?(watch\/-?\d+_\d+)/i);
         if (watch) return { list: [{ name: "Video", imageUrl: "", link: "/" + watch[1] }], hasNextPage: false };
-        if (q && this.blockedTitle(q)) throw new Error("Questa ricerca è esclusa: indica minori");
+        var cat = this.selectValue(filters, "Categoria");
+        if ((q && this.blockedTitle(q)) || (cat && this.blockedTitle(cat))) throw new Error("Questa ricerca è esclusa: indica minori");
         var range = this.selectValue(filters, "Ordine") || "month";
+        var words = [];
+        if (q) words.push(q);
+        if (cat) words.push(cat);
         var url;
-        if (q) url = BASE + "/video/" + encodeURIComponent(q).replace(/%20/g, "+");
+        if (words.length) url = BASE + "/video/" + encodeURIComponent(words.join(" ")).replace(/%20/g, "+");
         else if (range === "trending") url = BASE + "/popular/trending";
         else url = BASE + "/home?range=" + range;
         return this.listAt(url, page || 1);
@@ -246,7 +250,36 @@ class DefaultExtension extends MProvider {
         return [
             {
                 type_name: "HeaderFilter",
-                name: "Popolari è il mese, Recenti sono gli ultimi. In ricerca, senza testo, l'ordine qui sotto sceglie la pagina (oggi, settimana, mese, tendenza, esplora). Con una parola cerchi. Un link /watch/ si apre subito. I titoli che indicano minori non compaiono.",
+                name: "Popolari è il mese, Recenti sono gli ultimi. In ricerca, senza testo, l'ordine sceglie la pagina e la categoria cerca quel tema. Con una parola cerchi, e se hai scelto una categoria la aggiunge. Un link /watch/ si apre subito. I titoli che indicano minori non compaiono.",
+            },
+            {
+                type_name: "SelectFilter",
+                name: "Categoria",
+                state: 0,
+                values: [
+                    { type_name: "SelectOption", name: "— tutte —", value: "" },
+                    { type_name: "SelectOption", name: "Amateur", value: "amateur" },
+                    { type_name: "SelectOption", name: "Anale", value: "anal" },
+                    { type_name: "SelectOption", name: "Asiatiche", value: "asian" },
+                    { type_name: "SelectOption", name: "Giapponese", value: "japanese" },
+                    { type_name: "SelectOption", name: "Coreane", value: "korean" },
+                    { type_name: "SelectOption", name: "Cinesi", value: "chinese" },
+                    { type_name: "SelectOption", name: "MILF", value: "milf" },
+                    { type_name: "SelectOption", name: "Lesbiche", value: "lesbian" },
+                    { type_name: "SelectOption", name: "Pompino", value: "blowjob" },
+                    { type_name: "SelectOption", name: "Tette grosse", value: "big tits" },
+                    { type_name: "SelectOption", name: "In pubblico", value: "public" },
+                    { type_name: "SelectOption", name: "All'aperto", value: "outdoor" },
+                    { type_name: "SelectOption", name: "BDSM", value: "bdsm" },
+                    { type_name: "SelectOption", name: "Massaggio", value: "massage" },
+                    { type_name: "SelectOption", name: "POV", value: "pov" },
+                    { type_name: "SelectOption", name: "Trio", value: "threesome" },
+                    { type_name: "SelectOption", name: "Creampie", value: "creampie" },
+                    { type_name: "SelectOption", name: "Squirt", value: "squirt" },
+                    { type_name: "SelectOption", name: "Hentai", value: "hentai" },
+                    { type_name: "SelectOption", name: "Cosplay", value: "cosplay" },
+                    { type_name: "SelectOption", name: "Gangbang", value: "gangbang" },
+                ],
             },
             {
                 type_name: "SelectFilter",

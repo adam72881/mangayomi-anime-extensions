@@ -1,5 +1,15 @@
 # Novità
 
+## NoodleMagazine 1.0.3
+
+- **Filtro Categoria.** Amateur, anale, asiatiche, giapponese, coreane, cinesi, MILF, lesbiche, pompino, tette grosse, in pubblico, all'aperto, BDSM, massaggio, POV, trio, creampie, squirt, hentai, cosplay, gangbang. Senza testo apre quel tema. Con una parola la aggiunge alla ricerca.
+
+## Pervertium 1.0.1
+
+- **Tutte le categorie del sito**, tranne Teens. Amateur, anale, asiatiche, BBW, BDSM, bizarre, compilation, dildo, fetish, fisting, gay/sissy, hardcore, inserimenti, lesbiche, mature, all'aperto, pissing, prolapse, scat, solo, swallowing, trans, webcam. L'ordine Più visti / Ultimi vale anche dentro la categoria.
+
+
+
 ## Pervertium 1.0.0
 
 - **Nuova estensione per pervertium.com.** Popolari sono i più visti, Recenti gli ultimi. In ricerca: BDSM, fisting, all'aperto, giapponese, lesbiche, insertions, prolapse, oppure una parola. La scheda ha un solo video. I titoli che indicano minori non compaiono.
