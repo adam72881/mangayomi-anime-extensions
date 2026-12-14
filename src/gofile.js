@@ -8,7 +8,7 @@ const mangayomiSources = [
         "typeSource": "single",
         "isNsfw": true,
         "itemType": 1,
-        "version": "1.79.0",
+        "version": "1.80.0",
         "dateFormat": "",
         "dateFormatLocale": "",
         "pkgPath": "anime/src/it/gofile.js",
@@ -65,7 +65,7 @@ const FILES_TTL = 6 * 3600000;
 const READ_V = 2;
 const VIDEO_EXT = /\.(mp4|mkv|webm|mov|m4v|avi|ts|m3u8)$/i;
 const UA = "Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.0 Mobile/15E148 Safari/604.1";
-const VERSION = "1.79.0";
+const VERSION = "1.80.0";
 
 // La lista di una cartella la disegna il JavaScript di Gofile: la pagina si apre
 // nella WebView nascosta di Mangayomi, come nel browser, e lo script legge le righe.
@@ -2668,7 +2668,7 @@ class DefaultExtension extends MProvider {
     // non si confonde con l'inglese. Senza un segnale il titolo non entra.
     italianTitle(name) {
         var low = String(name || "").toLowerCase();
-        return /\b(italian[oaie]?|italiani|italiane|italia|italy|italians|amatoriale|amatoriali|pompino|pompini|inculat[ao]|sborrat[ao]|sborra|scopat[ao]|figa|cazzo|troie|troia|tetton[ae]|moglie|mogli|cornut[ao]|bocchino|casalingh[ae]|doppiat[ao]|dialoghi)\b/.test(low);
+        return /\b(italian[oaie]?|italiani|italiane|italia|italy|italians|amatoriale|amatoriali|pompino|pompini|inculat[ao]|sborrat[ao]|sborra|scopat[ao]|figa|cazzo|troie|troia|tetton[ae]|moglie|mogli|cornut[ao]|bocchino|casalingh[ae]|doppiat[ao]|dialoghi|chiavat[ao]|fidanzat[ao]|vicin[ao]|marit[oi]|puttana|zoccola|coppia|napoletan[ao]|sicilian[ao]|roman[ao]|milanes[ei])\b/.test(low);
     }
 
     // Sissy, femboy, 伪娘, 女装, 男の娘, 여장. Il termine inglese da solo non basta:
@@ -2741,7 +2741,7 @@ class DefaultExtension extends MProvider {
             ss: ["伪娘", "女装", "男の娘", "여장", "偽娘", "女裝", "ニューハーフ", "男娘", "女装子", "여장남자", "药娘", "女装大佬", "女裝大佬", "オトコノ娘", "女装男子", "ladyboy", "asian femboy", "asian sissy", "crossdresser asian"],
             pub: ["人前露出", "户外露出", "野外露出", "戶外露出", "公园露出", "路边露出", "露出狂", "野战", "公共场所", "公共露出", "商场露出", "天台露出", "露出自拍", "户外自慰"],
             exo: ["public flashing", "public nudity", "outdoor nude", "nude in public", "exhibitionist", "outdoor sex", "dogging", "nude beach", "public sex", "public masturbation", "outdoor flashing", "flashing", "beach sex", "car flashing", "naked outdoors", "public blowjob", "nude in nature", "public exhibitionism"],
-            it: ["italiano", "italiana", "italian", "amatoriale", "pompino", "inculata", "moglie", "sborrata", "porno italiano", "tettona", "casalinga", "italiana amateur"]
+            it: ["italiano", "italiana", "italian", "amatoriale", "pompino", "inculata", "moglie", "sborrata", "porno italiano", "tettona", "casalinga", "italiana amateur", "scopata", "figa", "troia", "cornuto", "bocchino", "italia", "coppia italiana", "fidanzata", "chiavata", "marito", "puttana", "zoccola", "napoletana", "romana"]
         };
         return empty[lang] || empty.zh;
     }

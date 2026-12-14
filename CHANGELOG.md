@@ -1,5 +1,9 @@
 # Novità
 
+## Gofile 1.80.0
+
+- **Più parole in Album italiani.** Scopata, figa, troia, cornuto, bocchino, italia, coppia italiana, fidanzata, chiavata, marito, puttana, zoccola, napoletana, romana. Sempre tre per volta. Vicino, siciliana, doppiato e amante non sono tra le ricerche: vicino e siciliana non portavano titoli italiani, doppiato non aveva risultati, amante è anche portoghese.
+
 ## Gofile 1.79.0
 
 - **Album italiani in Consigliati**, in cima. Titoli in italiano e titoli sugli italiani: italiano, italiana, italian, amatoriale, pompino, inculata, moglie, sborrata, porno italiano, tettona, casalinga, italiana amateur. Tre parole per volta. Bunkr, Erome e findr insieme.
