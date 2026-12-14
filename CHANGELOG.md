@@ -1,5 +1,9 @@
 # Novità
 
+## Gofile 1.84.0
+
+- **Lalisa in Consigliati**, in cima. Live, fancam, concerti e i video soliti di Lisa dei Blackpink. Le ricerche sono Lalisa, Lisa Manoban, Lisa Blackpink, Lisa Coachella, lisachella, Lalisa fancam, BLACKPINK Lisa, Lisa concert, Lalisa live, Lisa stage, Lisa fanmeeting e Lalisa performance. «Lisa» da sola non entra: ci sono troppe omonime.
+
 ## Gofile 1.83.0
 
 - **Album italiani cerca anche «italy».** «Best Italian porn» ha i file chiamati Italy Part: la parola italian non li trovava in prima pagina. Italy è tra le prime ricerche, così quell’album esce subito.
