@@ -1,5 +1,9 @@
 # Novità
 
+## Gofile 1.79.0
+
+- **Album italiani in Consigliati**, in cima. Titoli in italiano e titoli sugli italiani: italiano, italiana, italian, amatoriale, pompino, inculata, moglie, sborrata, porno italiano, tettona, casalinga, italiana amateur. Tre parole per volta. Bunkr, Erome e findr insieme.
+
 ## Gofile 1.78.0
 
 - **Loli, shota, scuola e università non tolgono più il video.** Tolti loli, lolicon, shota, shotacon, 萝莉, 正太, ロリ, ろり, 小学生, 初中生, 小学, 幼儿园 e 学前. L’università non era nel filtro. Restano minorenne, underage, preteen, jailbait e l’età da 1 a 17 anni.
