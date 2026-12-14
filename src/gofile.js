@@ -8,7 +8,7 @@ const mangayomiSources = [
         "typeSource": "single",
         "isNsfw": true,
         "itemType": 1,
-        "version": "1.73.0",
+        "version": "1.74.0",
         "dateFormat": "",
         "dateFormatLocale": "",
         "pkgPath": "anime/src/it/gofile.js",
@@ -65,7 +65,7 @@ const FILES_TTL = 6 * 3600000;
 const READ_V = 2;
 const VIDEO_EXT = /\.(mp4|mkv|webm|mov|m4v|avi|ts|m3u8)$/i;
 const UA = "Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.0 Mobile/15E148 Safari/604.1";
-const VERSION = "1.73.0";
+const VERSION = "1.74.0";
 
 // La lista di una cartella la disegna il JavaScript di Gofile: la pagina si apre
 // nella WebView nascosta di Mangayomi, come nel browser, e lo script legge le righe.
@@ -2674,12 +2674,13 @@ class DefaultExtension extends MProvider {
         return lang === "zh" || lang === "ko" || lang === "ja";
     }
 
-    // Telecamere nascoste, molestie e video trapelati non entrano nell'esibizionismo.
+    // Telecamere nascoste e molestie non entrano nell'esibizionismo.
+    // I leak restano visibili: non c'è un filtro a parte.
     hiddenPublic(name) {
         var s = String(name || "");
         var low = s.toLowerCase();
-        if (/偷拍|偷窥|盗撮|盗摄|痴汉|痴漢|尾随|跟踪|跟蹤|몰카|도촬|流出|外流/.test(s)) return true;
-        return /\b(voyeur|upskirt|creepshot|spycam|spy\s*cam|hidden\s*cam|candid|non-?con|revenge|leaked|stolen|molest|groping|spy)\b/.test(low);
+        if (/偷拍|偷窥|盗撮|盗摄|痴汉|痴漢|尾随|跟踪|跟蹤|몰카|도촬/.test(s)) return true;
+        return /\b(voyeur|upskirt|creepshot|spycam|spy\s*cam|hidden\s*cam|candid|non-?con|molest|groping|spy)\b/.test(low);
     }
 
     // In pubblico o all'aperto. «public» da solo non basta: ci vuole anche

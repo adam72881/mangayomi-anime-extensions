@@ -1,5 +1,9 @@
 # Novità
 
+## Gofile 1.74.0
+
+- **Niente filtro sui leak.** In Esibizionismo un titolo con leaked, stolen, revenge, 流出 o 外流 non viene più tolto. Telecamere nascoste e molestie restano fuori. Il filtro sui minori non cambia.
+
 ## Gofile 1.73.0
 
 - **Rimesse le parole tolte nella 1.72.0.** Coreani: korean, korean bj, korean amateur, 韩国, 韓國. Thai: malay, khmer, laos, bokep indo, ladyboy. Giapponesi: japanese, jav uncensored, 熟女, japanese amateur, gravure, 痴女. Sissy: ladyboy, asian femboy, asian sissy, crossdresser asian. Esibizionismo: flashing, beach sex, car flashing, naked outdoors, public blowjob, nude in nature, public exhibitionism. Si cercano ancora tre per volta.
