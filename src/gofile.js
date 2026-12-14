@@ -8,7 +8,7 @@ const mangayomiSources = [
         "typeSource": "single",
         "isNsfw": true,
         "itemType": 1,
-        "version": "1.70.0",
+        "version": "1.71.0",
         "dateFormat": "",
         "dateFormatLocale": "",
         "pkgPath": "anime/src/it/gofile.js",
@@ -65,7 +65,7 @@ const FILES_TTL = 6 * 3600000;
 const READ_V = 2;
 const VIDEO_EXT = /\.(mp4|mkv|webm|mov|m4v|avi|ts|m3u8)$/i;
 const UA = "Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.0 Mobile/15E148 Safari/604.1";
-const VERSION = "1.70.0";
+const VERSION = "1.71.0";
 
 // La lista di una cartella la disegna il JavaScript di Gofile: la pagina si apre
 // nella WebView nascosta di Mangayomi, come nel browser, e lo script legge le righe.
@@ -1350,14 +1350,29 @@ class DefaultExtension extends MProvider {
     }
 
     // Un titolo cinese letto come latino (æ­·å¤±) torna agli ideogrammi.
+    // Prima si rimettono i byte di Windows-1252 (virgolette, trattini) che non
+    // stanno nel latino semplice, poi si rilegge come UTF-8.
     repairUtf8(s) {
         var t = String(s || "");
-        if (!/[\u0080-\u00ff]/.test(t) || typeof escape !== "function") return t;
+        if (typeof escape !== "function") return t;
+        var cp = {
+            "\u20ac": "\u0080", "\u201a": "\u0082", "\u0192": "\u0083", "\u201e": "\u0084",
+            "\u2026": "\u0085", "\u2020": "\u0086", "\u2021": "\u0087", "\u02c6": "\u0088",
+            "\u2030": "\u0089", "\u0160": "\u008a", "\u2039": "\u008b", "\u0152": "\u008c",
+            "\u017d": "\u008e", "\u2018": "\u0091", "\u2019": "\u0092", "\u201c": "\u0093",
+            "\u201d": "\u0094", "\u2022": "\u0095", "\u2013": "\u0096", "\u2014": "\u0097",
+            "\u02dc": "\u0098", "\u2122": "\u0099", "\u0161": "\u009a", "\u203a": "\u009b",
+            "\u0153": "\u009c", "\u017e": "\u009e", "\u0178": "\u009f"
+        };
+        if (/[\u20ac\u201a\u0192\u201e\u2026\u2020\u2021\u02c6\u2030\u0160\u2039\u0152\u017d\u2018\u2019\u201c\u201d\u2022\u2013\u2014\u02dc\u2122\u0161\u203a\u0153\u017e\u0178]/.test(t)) {
+            t = t.replace(/[\u20ac\u201a\u0192\u201e\u2026\u2020\u2021\u02c6\u2030\u0160\u2039\u0152\u017d\u2018\u2019\u201c\u201d\u2022\u2013\u2014\u02dc\u2122\u0161\u203a\u0153\u017e\u0178]/g, function (ch) { return cp[ch] || ch; });
+        }
+        if (!/[\u0080-\u00ff]/.test(t)) return String(s || "");
         try {
             var fixed = decodeURIComponent(escape(t));
             if (fixed && fixed !== t && /[\u4e00-\u9fff\u3040-\u30ff\uac00-\ud7af]/.test(fixed)) return fixed;
         } catch (e) {}
-        return t;
+        return String(s || "");
     }
 
     // Pagina di Bunkr dal primo dominio che risponde davvero (prima quello che ha
@@ -1372,12 +1387,14 @@ class DefaultExtension extends MProvider {
         var fresh = order.filter(function (h) { return !(bad[h] && now - bad[h] < BAD_TTL); });
         order = fresh.concat(order.filter(function (h) { return fresh.indexOf(h) === -1; }));
         var tried = [];
-        for (var i = 0; i < order.length; i++) {
+        // Tre domini al massimo. Un 404 vero di Bunkr basta: gli specchi hanno gli
+        // stessi file, e provarli tutti (fino a 9 s ciascuno) faceva aspettare ogni scheda.
+        for (var i = 0; i < order.length && tried.length < 3; i++) {
             var res = null, ourTimeout = false, reqErr = "";
             // Niente timer qui: questa pagina la usa anche il video (getVideoList). Su iPhone
             // la risposta arriva dopo i 12 s della 1.25.1, e se setTimeout non c'è o scatta
             // subito il timer rifiutava ogni dominio prima ancora della richiesta.
-            try { res = await this.withTimeout(this.client.get("https://" + order[i] + path, { "User-Agent": UA }), 9000); } catch (e) { reqErr = (e && e.message) || "errore"; ourTimeout = reqErr === "timeout"; }
+            try { res = await this.withTimeout(this.client.get("https://" + order[i] + path, { "User-Agent": UA }), 8000); } catch (e) { reqErr = (e && e.message) || "errore"; ourTimeout = reqErr === "timeout"; }
             if (ourTimeout) { this.saw("https://" + order[i] + path, null, reqErr); tried.push(order[i] + " tempo nostro scaduto"); continue; }
             var html = String((res && res.body) || "");
             var status = res ? res.statusCode : 0;
@@ -1395,8 +1412,9 @@ class DefaultExtension extends MProvider {
             }
             if (status === 404 && looks) {
                 tried.push(order[i] + " file assente");
-                if (!this._gone) this._gone = { html: html, host: order[i], status: 404, tried: tried };
-                continue;
+                var gonePage = { html: html, host: order[i], status: 404, tried: tried };
+                this._gone = null;
+                return gonePage;
             }
             if (status === 200 && looks && !usable) {
                 tried.push(order[i] + " senza schede");
@@ -1547,13 +1565,15 @@ class DefaultExtension extends MProvider {
             if (!files.length && page.status !== 404) {
                 this.step("altri host");
                 var skip = page.host || "";
-                for (var hi = 0; hi < BUNKR_HOSTS.length && !files.length; hi++) {
+                var extra = 0;
+                for (var hi = 0; hi < BUNKR_HOSTS.length && !files.length && extra < 2; hi++) {
                     if (BUNKR_HOSTS[hi] === skip) continue;
+                    extra++;
                     var alt = null, altErr = "";
-                    try { alt = await this.client.get("https://" + BUNKR_HOSTS[hi] + reqPath, { "User-Agent": UA }); } catch (e2) { altErr = (e2 && e2.message) || "errore"; }
+                    try { alt = await this.withTimeout(this.client.get("https://" + BUNKR_HOSTS[hi] + reqPath, { "User-Agent": UA }), 8000); } catch (e2) { altErr = (e2 && e2.message) || "errore"; }
                     this.saw("https://" + BUNKR_HOSTS[hi] + reqPath, alt, altErr);
                     var htmlA = String((alt && alt.body) || "");
-                    if (!alt || alt.statusCode === 404) { if (alt && alt.statusCode === 404) page.status = 404; continue; }
+                    if (!alt || alt.statusCode === 404) { if (alt && alt.statusCode === 404) { page.status = 404; break; } continue; }
                     if (!/theItem|original:\s*"/i.test(htmlA)) continue;
                     page.host = BUNKR_HOSTS[hi];
                     page.status = alt.statusCode;
@@ -2151,7 +2171,7 @@ class DefaultExtension extends MProvider {
         }
 
         var single = codes.length === 1 ? (fm[codes[0]] || {}) : null;
-        var title = g ? g.name : (this.customName(codes[0]) || (single && single.title) || this.shortLink(codes[0]));
+        var title = this.repairUtf8(g ? g.name : (this.customName(codes[0]) || (single && single.title) || this.shortLink(codes[0])));
         var image = "";
         for (var ci = 0; ci < codes.length && !image; ci++) image = this.coverOf(codes[ci]);
         var lines = [];
@@ -2740,9 +2760,13 @@ class DefaultExtension extends MProvider {
         var size = 24;
         var need = page * size;
         var guard = 0;
-        while (bag.raw.length < need && !bag.done && guard < 4) {
+        // Due giri al massimo. Se il primo ha già delle schede, la pagina si apre:
+        // prima si aspettavano fino a quattro giri su tre siti e la lista restava vuota.
+        while (bag.raw.length < need && !bag.done && guard < 2) {
             guard++;
+            var before = bag.raw.length;
             await this.chineseAlbumMore(q, bag);
+            if (!q && page === 1 && bag.raw.length >= 8 && bag.raw.length > before) break;
         }
         var start = (page - 1) * size;
         var list = bag.raw.slice(start, start + size);
@@ -2767,7 +2791,7 @@ class DefaultExtension extends MProvider {
         var self = this;
         var runs = await Promise.all(seeds.map(function (seed) {
             var hit = bag.lang === "pub" || bag.lang === "exo";
-            return self.allSearch(seed, pageNum, hit ? "hit" : "").then(function (r) { return r; }, function () { return null; });
+            return self.allSearch(seed, pageNum, hit ? "hit" : "fast").then(function (r) { return r; }, function () { return null; });
         }));
         var lists = [], ok = 0, anyNext = false;
         for (var s = 0; s < runs.length; s++) {
@@ -3069,7 +3093,9 @@ class DefaultExtension extends MProvider {
 
     // Ricerca su findr.to. Gli album diventano una scheda sola (il link è original_url).
     // Un file senza album si apre dal suo link, se è un percorso che già conosciamo.
-    async findrSearch(q, page) {
+    // fast: Consigliati. Il link del file c'è già nella ricerca: non si chiede
+    // l'album uno per uno, che è la parte lenta.
+    async findrSearch(q, page, fast) {
         page = page || 1;
         var url = "https://findr.to/api/search?q=" + encodeURIComponent(q) + "&page=" + page + "&limit=60";
         var down = "findr.to non risponde: forse è bloccato dall'operatore";
@@ -3095,9 +3121,11 @@ class DefaultExtension extends MProvider {
                 g.files.push(f);
             } else singles.push(f);
         });
-        albums = albums.filter(function (g) { return !self.blockedTitle(g.name); });
-        for (var i = 0; i < albums.length; i += 3) {
-            await Promise.all(albums.slice(i, i + 3).map(function (g) { return self.findrAlbumUrl(g.id); }));
+        albums = albums.filter(function (g) { return fast || !self.blockedTitle(g.name); });
+        if (!fast) {
+            for (var i = 0; i < albums.length; i += 3) {
+                await Promise.all(albums.slice(i, i + 3).map(function (g) { return self.findrAlbumUrl(g.id); }));
+            }
         }
         var info = this.infoMap(), dirty = false, list = [], seen = {};
         var pushCard = function (code, name, thumb) {
@@ -3111,15 +3139,21 @@ class DefaultExtension extends MProvider {
             list.push({ name: name || self.shortLink(code), imageUrl: thumb, link: self.cardPath(code) });
         };
         albums.forEach(function (g) {
-            if (self.blockedTitle(g.name)) return;
-            var original = self._findrAlbum[String(g.id)] || "";
-            var code = original ? self.linkCode(original) : "";
-            if (code) { pushCard(code, g.name || self.shortLink(code), g.thumb); return; }
+            if (!fast && self.blockedTitle(g.name)) return;
+            if (!fast) {
+                var original = self._findrAlbum[String(g.id)] || "";
+                var code = original ? self.linkCode(original) : "";
+                if (code) { pushCard(code, g.name || self.shortLink(code), g.thumb); return; }
+            }
+            var shown = 0;
             g.files.forEach(function (f) {
+                if (fast && shown >= 1) return;
                 var one = self.linkCode(f.source_link);
                 if (!one) return;
-                var fname = self.episodeName(f.filename || "");
+                var fname = fast ? self.decodeHtml(f.filename || "") : self.episodeName(f.filename || "");
+                if (self.blockedTitle(fname)) return;
                 pushCard(one, fname, self.findrThumb(f.thumbnail_path) || g.thumb);
+                shown++;
             });
         });
         singles.forEach(function (f) {
@@ -3220,10 +3254,13 @@ class DefaultExtension extends MProvider {
     // Tre ricerche insieme: partono in parallelo, poi si alternano, senza doppioni.
     // Se uno non risponde restano gli altri. Errore solo se non risponde nessuno.
     async allSearch(q, page, kind) {
+        var self = this;
         var wrap = function (p) { return p.then(function (r) { return { ok: true, r: r }; }, function () { return { ok: false }; }); };
-        var bunkrP = wrap(this.bunkrSearch(q, page, kind === "hit" ? "hit" : "album"));
-        var eromeP = wrap(this.eromeSearch(q, page));
-        var findrP = wrap(this.findrSearch(q, page));
+        var cap = function (p) { return self.withTimeout(p, 8000); };
+        var fast = kind === "hit" || kind === "fast";
+        var bunkrP = wrap(cap(this.bunkrSearch(q, page, kind === "hit" ? "hit" : "album")));
+        var eromeP = wrap(cap(this.eromeSearch(q, page)));
+        var findrP = wrap(cap(this.findrSearch(q, page, fast)));
         var bunkr = await bunkrP, erome = await eromeP, findr = await findrP;
         if (!bunkr.ok && !erome.ok && !findr.ok) throw new Error("Bunkr, Erome e findr non rispondono: forse sono bloccati dall'operatore");
         var lists = [bunkr.ok ? bunkr.r.list : [], erome.ok ? erome.r.list : [], findr.ok ? findr.r.list : []];

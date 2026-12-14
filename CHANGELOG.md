@@ -1,5 +1,11 @@
 # Novità
 
+## Gofile 1.71.0
+
+- **Consigliati si apre prima.** La lista non aspetta più quattro giri di ricerca. Se il primo giro ha già delle schede, le mostra. findr non chiede ogni album a parte, e un sito fermo non blocca gli altri oltre gli 8 secondi. Vale per tutti i Consigliati, non solo per l’esibizionismo.
+- **Un file Bunkr assente si dice subito.** Non si provano più tutti i domini uno dopo l’altro. Al massimo tre, e un «non c’è» vero basta.
+- Un titolo cinese letto storto, anche con le virgolette di Windows, torna in ideogrammi.
+
 ## Gofile 1.70.0
 
 - **Esibizionismo cinese** è l’album che prima si chiamava Esibizionismo in pubblico, e ora tiene solo i titoli cinesi (semplificato e tradizionale), in pubblico o all’aperto: 人前露出, 户外露出, 野外露出, 戶外露出, 公园露出, 路边露出.
