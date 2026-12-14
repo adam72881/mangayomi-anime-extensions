@@ -8,7 +8,7 @@ const mangayomiSources = [
         "typeSource": "single",
         "isNsfw": true,
         "itemType": 1,
-        "version": "1.75.0",
+        "version": "1.76.0",
         "dateFormat": "",
         "dateFormatLocale": "",
         "pkgPath": "anime/src/it/gofile.js",
@@ -65,7 +65,7 @@ const FILES_TTL = 6 * 3600000;
 const READ_V = 2;
 const VIDEO_EXT = /\.(mp4|mkv|webm|mov|m4v|avi|ts|m3u8)$/i;
 const UA = "Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.0 Mobile/15E148 Safari/604.1";
-const VERSION = "1.75.0";
+const VERSION = "1.76.0";
 
 // La lista di una cartella la disegna il JavaScript di Gofile: la pagina si apre
 // nella WebView nascosta di Mangayomi, come nel browser, e lo script legge le righe.
@@ -2674,15 +2674,6 @@ class DefaultExtension extends MProvider {
         return lang === "zh" || lang === "ko" || lang === "ja";
     }
 
-    // Telecamere nascoste non entrano nell'esibizionismo.
-    // Leak e molestie restano visibili: anche quelle recitate.
-    hiddenPublic(name) {
-        var s = String(name || "");
-        var low = s.toLowerCase();
-        if (/偷拍|偷窥|盗撮|盗摄|몰카|도촬/.test(s)) return true;
-        return /\b(voyeur|upskirt|creepshot|spycam|spy\s*cam|hidden\s*cam|candid|spy)\b/.test(low);
-    }
-
     // In pubblico o all'aperto. «public» da solo non basta: ci vuole anche
     // l'esibizionismo (nudo, flashing, sesso, dogging).
     publicTheme(name) {
@@ -2711,14 +2702,12 @@ class DefaultExtension extends MProvider {
 
     // Esibizionismo cinese: solo titoli in cinese, in pubblico o all'aperto.
     publicChineseTitle(name) {
-        if (this.hiddenPublic(name)) return false;
         if (!this.publicTheme(name)) return false;
         return this.albumLang(name) === "zh";
     }
 
     // Esibizionismo non asiatico: pubblico o all'aperto, senza titoli asiatici.
     publicOtherTitle(name) {
-        if (this.hiddenPublic(name)) return false;
         if (!this.publicTheme(name)) return false;
         return !this.asianPublicTitle(name);
     }

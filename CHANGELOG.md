@@ -1,5 +1,9 @@
 # Novità
 
+## Gofile 1.76.0
+
+- **Niente filtro su voyeur, upskirt e telecamere nascoste.** In Esibizionismo quelle parole non tolgono più il video: potevano nascondere anche titoli normali. Resta solo il filtro sui minori.
+
 ## Gofile 1.75.0
 
 - **Niente filtro sulle molestie.** In Esibizionismo non si tolgono più 痴汉, 痴漢, 尾随, 跟踪, 跟蹤, molest, groping e non-con: nascondevano anche quelle recitate. Le telecamere nascoste restano fuori. Il filtro sui minori non cambia.
