@@ -1,5 +1,9 @@
 # Novità
 
+## Gofile 1.83.0
+
+- **Album italiani cerca anche «italy».** «Best Italian porn» ha i file chiamati Italy Part: la parola italian non li trovava in prima pagina. Italy è tra le prime ricerche, così quell’album esce subito.
+
 ## Gofile 1.82.0
 
 - **Tag da Twitter nei Consigliati.** Cinesi: 双马尾 (code gemelle), 猫耳 (orecchie da gatto), 二次元 (anime), 日系 (stile giapponese), 兽耳 (orecchie da animale). Italiani: code gemelle, orecchie da gatto, cosplay italiana, stile giapponese. In giapponese: ツインテール (code gemelle). Cosplay da solo non entra negli italiani: ci vuole anche una parola italiana.
