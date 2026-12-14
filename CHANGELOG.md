@@ -1,5 +1,17 @@
 # Novità
 
+## Gofile 1.81.0
+
+- **Album italiani riconosce l’album, non solo la parola italiano.** Entra una frase italiana (ragazza, della, nella, si spoglia, nuda) e un OnlyFans con un nome italiano (Giulia, Martina, Valentina, Francesca e gli altri). In più cerca onlyfans italiana, onlyfans italian, ragazza italiana, ragazze italiane, si spoglia e nuda italiana.
+
+## Gofile 1.80.0
+
+- **Più parole in Album italiani.** Scopata, figa, troia, cornuto, bocchino, italia, coppia italiana, fidanzata, chiavata, marito, puttana, zoccola, napoletana, romana. Sempre tre per volta. Vicino, siciliana, doppiato e amante non sono tra le ricerche: vicino e siciliana non portavano titoli italiani, doppiato non aveva risultati, amante è anche portoghese.
+
+## Gofile 1.79.0
+
+- **Album italiani in Consigliati**, in cima. Titoli in italiano e titoli sugli italiani: italiano, italiana, italian, amatoriale, pompino, inculata, moglie, sborrata, porno italiano, tettona, casalinga, italiana amateur. Tre parole per volta. Bunkr, Erome e findr insieme.
+
 ## Gofile 1.78.0
 
 - **Loli, shota, scuola e università non tolgono più il video.** Tolti loli, lolicon, shota, shotacon, 萝莉, 正太, ロリ, ろり, 小学生, 初中生, 小学, 幼儿园 e 学前. L’università non era nel filtro. Restano minorenne, underage, preteen, jailbait e l’età da 1 a 17 anni.
