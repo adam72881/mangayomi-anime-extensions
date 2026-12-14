@@ -8,7 +8,7 @@ const mangayomiSources = [
         "typeSource": "single",
         "isNsfw": true,
         "itemType": 1,
-        "version": "1.72.0",
+        "version": "1.73.0",
         "dateFormat": "",
         "dateFormatLocale": "",
         "pkgPath": "anime/src/it/gofile.js",
@@ -65,7 +65,7 @@ const FILES_TTL = 6 * 3600000;
 const READ_V = 2;
 const VIDEO_EXT = /\.(mp4|mkv|webm|mov|m4v|avi|ts|m3u8)$/i;
 const UA = "Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.0 Mobile/15E148 Safari/604.1";
-const VERSION = "1.72.0";
+const VERSION = "1.73.0";
 
 // La lista di una cartella la disegna il JavaScript di Gofile: la pagina si apre
 // nella WebView nascosta di Mangayomi, come nel browser, e lo script legge le righe.
@@ -2737,12 +2737,12 @@ class DefaultExtension extends MProvider {
     albumSeeds(lang) {
         var empty = {
             zh: ["网红", "台灣", "丝袜", "絲襪", "探花", "無碼", "约炮", "台妹", "黑丝", "正妹", "自拍", "网黄", "推特", "无码", "大陆", "港女", "福利", "美女", "少妇", "淫妻", "绿帽", "骚货", "女主播", "约炮实录", "大尺度", "无套"],
-            ko: ["한국야동", "몸매", "BJ", "한국", "야동", "섹시", "여친", "성인", "노출", "한국성인"],
-            sea: ["ไทย", "thai", "pinay", "bokep", "việt", "viet", "indo", "melayu", "pinoy", "filipina", "vietnamese", "indonesia", "myanmar", "เย็ด", "สาวไทย", "thai amateur", "vietnamese amateur", "filipina amateur"],
-            ja: ["素人", "無修正", "個人撮影", "巨乳", "人妻", "美脚", "日本人", "ハメ撮り", "美女", "ギャル", "素人ナンパ", "エロ動画"],
-            ss: ["伪娘", "女装", "男の娘", "여장", "偽娘", "女裝", "ニューハーフ", "男娘", "女装子", "여장남자", "药娘", "女装大佬", "女裝大佬", "オトコノ娘", "女装男子"],
+            ko: ["한국야동", "몸매", "BJ", "한국", "야동", "섹시", "여친", "성인", "노출", "한국성인", "korean", "korean bj", "korean amateur", "韩国", "韓國"],
+            sea: ["ไทย", "thai", "pinay", "bokep", "việt", "viet", "indo", "melayu", "pinoy", "filipina", "vietnamese", "indonesia", "myanmar", "เย็ด", "สาวไทย", "thai amateur", "vietnamese amateur", "filipina amateur", "malay", "khmer", "laos", "bokep indo", "ladyboy"],
+            ja: ["素人", "無修正", "個人撮影", "巨乳", "人妻", "美脚", "日本人", "ハメ撮り", "美女", "ギャル", "素人ナンパ", "エロ動画", "japanese", "jav uncensored", "熟女", "japanese amateur", "gravure", "痴女"],
+            ss: ["伪娘", "女装", "男の娘", "여장", "偽娘", "女裝", "ニューハーフ", "男娘", "女装子", "여장남자", "药娘", "女装大佬", "女裝大佬", "オトコノ娘", "女装男子", "ladyboy", "asian femboy", "asian sissy", "crossdresser asian"],
             pub: ["人前露出", "户外露出", "野外露出", "戶外露出", "公园露出", "路边露出", "露出狂", "野战", "公共场所", "公共露出", "商场露出", "天台露出", "露出自拍", "户外自慰"],
-            exo: ["public flashing", "public nudity", "outdoor nude", "nude in public", "exhibitionist", "outdoor sex", "dogging", "nude beach", "public sex", "public masturbation", "outdoor flashing"]
+            exo: ["public flashing", "public nudity", "outdoor nude", "nude in public", "exhibitionist", "outdoor sex", "dogging", "nude beach", "public sex", "public masturbation", "outdoor flashing", "flashing", "beach sex", "car flashing", "naked outdoors", "public blowjob", "nude in nature", "public exhibitionism"]
         };
         return empty[lang] || empty.zh;
     }
