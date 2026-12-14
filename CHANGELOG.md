@@ -1,5 +1,25 @@
 # Novità
 
+## Gofile 1.76.0
+
+- **Niente filtro su voyeur, upskirt e telecamere nascoste.** In Esibizionismo quelle parole non tolgono più il video: potevano nascondere anche titoli normali. Resta solo il filtro sui minori.
+
+## Gofile 1.75.0
+
+- **Niente filtro sulle molestie.** In Esibizionismo non si tolgono più 痴汉, 痴漢, 尾随, 跟踪, 跟蹤, molest, groping e non-con: nascondevano anche quelle recitate. Le telecamere nascoste restano fuori. Il filtro sui minori non cambia.
+
+## Gofile 1.74.0
+
+- **Niente filtro sui leak.** In Esibizionismo un titolo con leaked, stolen, revenge, 流出 o 外流 non viene più tolto. Telecamere nascoste e molestie restano fuori. Il filtro sui minori non cambia.
+
+## Gofile 1.73.0
+
+- **Rimesse le parole tolte nella 1.72.0.** Coreani: korean, korean bj, korean amateur, 韩国, 韓國. Thai: malay, khmer, laos, bokep indo, ladyboy. Giapponesi: japanese, jav uncensored, 熟女, japanese amateur, gravure, 痴女. Sissy: ladyboy, asian femboy, asian sissy, crossdresser asian. Esibizionismo: flashing, beach sex, car flashing, naked outdoors, public blowjob, nude in nature, public exhibitionism. Si cercano ancora tre per volta.
+
+## Gofile 1.72.0
+
+- **Più parole nei Consigliati**, sempre tre per volta. Cinesi: 网黄, 推特, 无码, 大陆, 港女, 福利, 美女, 少妇, 淫妻, 绿帽, 骚货, 女主播, 约炮实录, 大尺度, 无套. Coreani: 섹시, 여친, 성인, 노출, 한국성인. Thai: pinoy, filipina, vietnamese, indonesia, myanmar, เย็ด, สาวไทย, thai amateur, vietnamese amateur, filipina amateur. Giapponesi: 日本人, ハメ撮り, 美女, ギャル, 素人ナンパ, エロ動画. Sissy: 男娘, 女装子, 여장남자, 药娘, 女装大佬, 女裝大佬, オトコノ娘, 女装男子. Esibizionismo cinese: 露出狂, 野战, 公共场所, 公共露出, 商场露出, 天台露出, 露出自拍, 户外自慰. Esibizionismo: public sex, public masturbation, outdoor flashing.
+
 ## Gofile 1.71.0
 
 - **Consigliati si apre prima.** La lista non aspetta più quattro giri di ricerca. Se il primo giro ha già delle schede, le mostra. findr non chiede ogni album a parte, e un sito fermo non blocca gli altri oltre gli 8 secondi. Vale per tutti i Consigliati, non solo per l’esibizionismo.
