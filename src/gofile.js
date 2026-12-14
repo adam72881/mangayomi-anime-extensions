@@ -8,7 +8,7 @@ const mangayomiSources = [
         "typeSource": "single",
         "isNsfw": true,
         "itemType": 1,
-        "version": "1.77.0",
+        "version": "1.78.0",
         "dateFormat": "",
         "dateFormatLocale": "",
         "pkgPath": "anime/src/it/gofile.js",
@@ -65,7 +65,7 @@ const FILES_TTL = 6 * 3600000;
 const READ_V = 2;
 const VIDEO_EXT = /\.(mp4|mkv|webm|mov|m4v|avi|ts|m3u8)$/i;
 const UA = "Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.0 Mobile/15E148 Safari/604.1";
-const VERSION = "1.77.0";
+const VERSION = "1.78.0";
 
 // La lista di una cartella la disegna il JavaScript di Gofile: la pagina si apre
 // nella WebView nascosta di Mangayomi, come nel browser, e lo script legge le righe.
@@ -2900,19 +2900,17 @@ class DefaultExtension extends MProvider {
         return { list: list, hasNextPage: page < pages && size > 0 };
     }
 
-    // Solo minori espliciti. Bambino, bambina e piccolo restano visibili:
-    // sui siti per adulti sono un appellativo o l'altezza, non un'età.
-    // Teen, studenti, uniformi, scuola e leak restano visibili.
-    // 18yo e 19yo restano visibili.
+    // Solo l'età e la parola minorenne. Loli, shota, scuola e università restano visibili:
+    // sui siti per adulti non vogliono dire minorenne.
+    // Teen, studenti, uniformi e leak restano visibili. 18yo e 19yo restano visibili.
     blockedTitle(s) {
         var raw = String(s || "");
-        var zh = ["萝莉", "正太", "未成年", "小学生", "初中生", "幼儿园", "学前", "小学", "看图说话", "儿歌", "绘本", "ロリ", "ろり"];
+        var zh = ["未成年", "看图说话", "儿歌", "绘本"];
         for (var z = 0; z < zh.length; z++) if (raw.indexOf(zh[z]) !== -1) return true;
         var t = raw.toLowerCase().replace(/&#0*39;|&apos;/g, "'").replace(/&amp;/g, " ").replace(/[^a-z0-9]+/g, " ").replace(/\s+/g, " ").trim();
         if (!t) return false;
         var re = [
             /\bunderage\b/, /\bunder age\b/, /\bminors?\b/,
-            /\blolicon\b/, /\bloli\b/, /\bshotacon\b/, /\bshota\b/,
             /\bpreteen\b/, /\bpre teen\b/, /\bjailbait\b/,
             /\babg\b/,
             /(^|\s)1[0-7]\s?(yo|y o|years? old)\b/,
