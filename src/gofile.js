@@ -8,7 +8,7 @@ const mangayomiSources = [
         "typeSource": "single",
         "isNsfw": true,
         "itemType": 1,
-        "version": "1.69.0",
+        "version": "1.70.0",
         "dateFormat": "",
         "dateFormatLocale": "",
         "pkgPath": "anime/src/it/gofile.js",
@@ -65,7 +65,7 @@ const FILES_TTL = 6 * 3600000;
 const READ_V = 2;
 const VIDEO_EXT = /\.(mp4|mkv|webm|mov|m4v|avi|ts|m3u8)$/i;
 const UA = "Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.0 Mobile/15E148 Safari/604.1";
-const VERSION = "1.69.0";
+const VERSION = "1.70.0";
 
 // La lista di una cartella la disegna il JavaScript di Gofile: la pagina si apre
 // nella WebView nascosta di Mangayomi, come nel browser, e lo script legge le righe.
@@ -1879,7 +1879,7 @@ class DefaultExtension extends MProvider {
         // «Album cinesi / coreani / thai / giapponesi» vale anche con una parola:
         // cerca su Tutti e tiene solo i titoli in quella lingua.
         var rec = this.selectValue(filters, "Consigliati");
-        if (rec === "zh" || rec === "ko" || rec === "sea" || rec === "ja" || rec === "ss" || rec === "pub") return this.chineseAlbums(q, page || 1, rec);
+        if (rec === "zh" || rec === "ko" || rec === "sea" || rec === "ja" || rec === "ss" || rec === "pub" || rec === "exo") return this.chineseAlbums(q, page || 1, rec);
         if (!q && rec) { q = rec; if (mode === "douga" || mode === "bunkr-new") mode = "all"; }
         // gofile-douga non cerca per parola: mostra sempre novità/più visti (l'ordine
         // è nel filtro «Ordine Gofile-douga»), con o senza testo.
@@ -2454,7 +2454,8 @@ class DefaultExtension extends MProvider {
                     { type_name: "SelectOption", name: "Album thai", value: "sea" },
                     { type_name: "SelectOption", name: "Album giapponesi", value: "ja" },
                     { type_name: "SelectOption", name: "Sissy asiatici", value: "ss" },
-                    { type_name: "SelectOption", name: "Esibizionismo in pubblico", value: "pub" },
+                    { type_name: "SelectOption", name: "Esibizionismo cinese", value: "pub" },
+                    { type_name: "SelectOption", name: "Esibizionismo", value: "exo" },
                     { type_name: "SelectOption", name: "1. 黑丝 · calze nere", value: "黑丝" },
                     { type_name: "SelectOption", name: "2. 白丝 · calze bianche", value: "白丝" },
                     { type_name: "SelectOption", name: "3. 肉丝 · collant color carne", value: "肉丝" },
@@ -2570,7 +2571,7 @@ class DefaultExtension extends MProvider {
                     { type_name: "SelectOption", name: "113. 车震 · sesso in macchina", value: "车震" },
                 ],
             },
-            { type_name: "HeaderFilter", name: "Senza testo vedi gli ultimi album del filtro scelto. Con una parola cerchi. «Tutti» alterna Bunkr, Erome e findr. «Gofile-douga» sfoglia i video Gofile (non cerca per parola) e usa l'ordine qui sotto. «Consigliati»: in cima ci sono Album cinesi (semplificato e tradizionale), coreani, thai (Thailandia, Vietnam, Filippine, Indonesia, Malesia, Cambogia, Laos, Myanmar) e giapponesi, poi Sissy asiatici e Esibizionismo in pubblico, in cinese, giapponese, coreano e nel Sud-est asiatico (Bunkr, Erome e findr insieme). Gli altri termini cercano con il motore impostato in «Cosa cerco» (Album su Bunkr, Tutti, findr…). Un link incollato si apre subito." },
+            { type_name: "HeaderFilter", name: "Senza testo vedi gli ultimi album del filtro scelto. Con una parola cerchi. «Tutti» alterna Bunkr, Erome e findr. «Gofile-douga» sfoglia i video Gofile (non cerca per parola) e usa l'ordine qui sotto. «Consigliati»: in cima ci sono Album cinesi (semplificato e tradizionale), coreani, thai (Thailandia, Vietnam, Filippine, Indonesia, Malesia, Cambogia, Laos, Myanmar) e giapponesi, poi Sissy asiatici, Esibizionismo cinese (solo titoli cinesi, in pubblico o all'aperto) ed Esibizionismo (pubblico e all'aperto, senza titoli asiatici). Bunkr, Erome e findr insieme. Gli altri termini cercano con il motore impostato in «Cosa cerco» (Album su Bunkr, Tutti, findr…). Un link incollato si apre subito." },
         ];
     }
 
@@ -2653,18 +2654,52 @@ class DefaultExtension extends MProvider {
         return lang === "zh" || lang === "ko" || lang === "ja";
     }
 
-    // Esibizionismo all'aperto o in pubblico: cinese, giapponese, coreano
-    // e Sud-est asiatico. Telecamere nascoste e molestie non entrano.
-    publicAsianTitle(name) {
+    // Telecamere nascoste, molestie e video trapelati non entrano nell'esibizionismo.
+    hiddenPublic(name) {
         var s = String(name || "");
         var low = s.toLowerCase();
-        if (/偷拍|偷窥|盗撮|盗摄|痴汉|痴漢|尾随|몰카|도촬/.test(s)) return false;
-        var theme = /人前|户外|戶外|野外|公园|路边|街上|马路|郊外|挑战|挑戰|露出プレイ|야외/.test(s)
-            || /\b(public|outdoor|outside|flashing)\b/.test(low);
-        if (!theme) return false;
+        if (/偷拍|偷窥|盗撮|盗摄|痴汉|痴漢|尾随|跟踪|跟蹤|몰카|도촬|流出|外流/.test(s)) return true;
+        return /\b(voyeur|upskirt|creepshot|spycam|spy\s*cam|hidden\s*cam|candid|non-?con|revenge|leaked|stolen|molest|groping|spy)\b/.test(low);
+    }
+
+    // In pubblico o all'aperto. «public» da solo non basta: ci vuole anche
+    // l'esibizionismo (nudo, flashing, sesso, dogging).
+    publicTheme(name) {
+        var s = String(name || "");
+        var low = s.toLowerCase();
+        if (/人前|户外|戶外|野外|公园露出|路边露出|街上露出|露出挑战|露出挑戰|露出プレイ|야외/.test(s)) return true;
+        if (/\bdogging\b/.test(low)) return true;
+        if (/\b(nude|naked)\s+(in\s+)?(public|outdoor|outside|beach)\b/.test(low)) return true;
+        if (/\b(public|outdoor|outside)\s+(nude|nudity|naked|sex|flash|flashing|exhibition|masturbat)/.test(low)) return true;
+        var place = /\b(public|outdoor|outside|street|park|beach)\b/.test(low);
+        var act = /\b(flash|flashing|nude|naked|nudity|sex|exhibitionist|exhibitionism|exhibition|enf|masturbat)/.test(low);
+        if (place && act) return true;
+        if (/esibizionismo|exhibicionismo|exhibicionista|exhibitionnisme|exhibitionniste|exhibitionismus|exibicionismo/.test(low)
+            && /pubblico|aperto|p[uú]blico|aire libre|public|plein air|oeffentlich|öffentlich|ar livre/.test(low)) return true;
+        return false;
+    }
+
+    // Titolo cinese, giapponese, coreano o del Sud-est asiatico, anche se è scritto in inglese.
+    asianPublicTitle(name) {
+        var s = String(name || "");
         var lang = this.albumLang(s);
         if (lang === "zh" || lang === "ja" || lang === "ko") return true;
-        return this.seaTitle(s);
+        if (this.seaTitle(s)) return true;
+        return /\b(asian|asians|chinese|china|japanese|japan|korean|korea|taiwan|taiwanese|pinay|pinoy|filipina|filipino|thai|thailand|vietnamese|vietnam|viet|indonesian|indonesia|bokep|melayu|malay)\b/.test(s.toLowerCase());
+    }
+
+    // Esibizionismo cinese: solo titoli in cinese, in pubblico o all'aperto.
+    publicChineseTitle(name) {
+        if (this.hiddenPublic(name)) return false;
+        if (!this.publicTheme(name)) return false;
+        return this.albumLang(name) === "zh";
+    }
+
+    // Esibizionismo non asiatico: pubblico o all'aperto, senza titoli asiatici.
+    publicOtherTitle(name) {
+        if (this.hiddenPublic(name)) return false;
+        if (!this.publicTheme(name)) return false;
+        return !this.asianPublicTitle(name);
     }
 
     // Stesso video caricato a pezzi (1of5, 2of5, part 2, 第3集): una scheda sola.
@@ -2686,7 +2721,8 @@ class DefaultExtension extends MProvider {
             sea: ["ไทย", "thai", "pinay", "bokep", "việt", "viet", "indo", "melayu"],
             ja: ["素人", "無修正", "個人撮影", "巨乳", "人妻", "美脚"],
             ss: ["伪娘", "女装", "男の娘", "여장", "偽娘", "女裝", "ニューハーフ"],
-            pub: ["人前露出", "户外露出", "野外露出", "露出プレイ", "야외노출", "戶外露出"]
+            pub: ["人前露出", "户外露出", "野外露出", "戶外露出", "公园露出", "路边露出"],
+            exo: ["public flashing", "public nudity", "outdoor nude", "nude in public", "exhibitionist", "outdoor sex", "dogging", "nude beach"]
         };
         return empty[lang] || empty.zh;
     }
@@ -2730,7 +2766,8 @@ class DefaultExtension extends MProvider {
         }
         var self = this;
         var runs = await Promise.all(seeds.map(function (seed) {
-            return self.allSearch(seed, pageNum).then(function (r) { return r; }, function () { return null; });
+            var hit = bag.lang === "pub" || bag.lang === "exo";
+            return self.allSearch(seed, pageNum, hit ? "hit" : "").then(function (r) { return r; }, function () { return null; });
         }));
         var lists = [], ok = 0, anyNext = false;
         for (var s = 0; s < runs.length; s++) {
@@ -2744,7 +2781,8 @@ class DefaultExtension extends MProvider {
                 if (!card || this.blockedTitle(card.name)) continue;
                 if (bag.lang === "ss") { if (!this.asianSissyTitle(card.name)) continue; }
                 else if (bag.lang === "sea") { if (!this.seaTitle(card.name)) continue; }
-                else if (bag.lang === "pub") { if (!this.publicAsianTitle(card.name)) continue; }
+                else if (bag.lang === "pub") { if (!this.publicChineseTitle(card.name)) continue; }
+                else if (bag.lang === "exo") { if (!this.publicOtherTitle(card.name)) continue; }
                 else if (this.albumLang(card.name) !== bag.lang) continue;
                 kept.push(card);
             }
@@ -2819,6 +2857,16 @@ class DefaultExtension extends MProvider {
                 if (!r.slug) return;
                 code = "bk~f~" + r.slug;
                 name = self.episodeName(r.original || r.name || r.slug);
+            } else if (kind === "hit") {
+                // L'album Bunkr spesso ha il nome di chi carica. Il tema sta nel file:
+                // la scheda resta l'album, il titolo è quello del file.
+                var aslugHit = r.album_slug; if (!aslugHit || seen[aslugHit]) return;
+                var fileName = self.decodeHtml(r.original || r.name || "").replace(/\.[A-Za-z0-9]{2,4}$/, "").trim();
+                var albumName = r.album_name || aslugHit;
+                if (self.blockedTitle(fileName) || self.blockedTitle(albumName)) return;
+                seen[aslugHit] = 1;
+                code = "bk~a~" + aslugHit;
+                name = fileName || albumName;
             } else {
                 var aslug = r.album_slug; if (!aslug || seen[aslug]) return;
                 seen[aslug] = 1;
@@ -3171,9 +3219,9 @@ class DefaultExtension extends MProvider {
 
     // Tre ricerche insieme: partono in parallelo, poi si alternano, senza doppioni.
     // Se uno non risponde restano gli altri. Errore solo se non risponde nessuno.
-    async allSearch(q, page) {
+    async allSearch(q, page, kind) {
         var wrap = function (p) { return p.then(function (r) { return { ok: true, r: r }; }, function () { return { ok: false }; }); };
-        var bunkrP = wrap(this.bunkrSearch(q, page, "album"));
+        var bunkrP = wrap(this.bunkrSearch(q, page, kind === "hit" ? "hit" : "album"));
         var eromeP = wrap(this.eromeSearch(q, page));
         var findrP = wrap(this.findrSearch(q, page));
         var bunkr = await bunkrP, erome = await eromeP, findr = await findrP;

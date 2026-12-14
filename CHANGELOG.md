@@ -1,5 +1,11 @@
 # Novità
 
+## Gofile 1.70.0
+
+- **Esibizionismo cinese** è l’album che prima si chiamava Esibizionismo in pubblico, e ora tiene solo i titoli cinesi (semplificato e tradizionale), in pubblico o all’aperto: 人前露出, 户外露出, 野外露出, 戶外露出, 公园露出, 路边露出.
+- **Esibizionismo** è l’album nuovo: pubblico e all’aperto, senza titoli asiatici. I termini sono public flashing, public nudity, outdoor nude, nude in public, exhibitionist, outdoor sex, dogging e nude beach.
+- Telecamere nascoste, voyeur, upskirt e video trapelati non entrano in nessuno dei due.
+
 ## NoodleMagazine 1.0.3
 
 - **Filtro Categoria.** Amateur, anale, asiatiche, giapponese, coreane, cinesi, MILF, lesbiche, pompino, tette grosse, in pubblico, all'aperto, BDSM, massaggio, POV, trio, creampie, squirt, hentai, cosplay, gangbang. Senza testo apre quel tema. Con una parola la aggiunge alla ricerca.
