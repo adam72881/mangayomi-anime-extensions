@@ -1,5 +1,9 @@
 # Novità
 
+## Gofile 1.81.0
+
+- **Album italiani riconosce l’album, non solo la parola italiano.** Entra una frase italiana (ragazza, della, nella, si spoglia, nuda) e un OnlyFans con un nome italiano (Giulia, Martina, Valentina, Francesca e gli altri). In più cerca onlyfans italiana, onlyfans italian, ragazza italiana, ragazze italiane, si spoglia e nuda italiana.
+
 ## Gofile 1.80.0
 
 - **Più parole in Album italiani.** Scopata, figa, troia, cornuto, bocchino, italia, coppia italiana, fidanzata, chiavata, marito, puttana, zoccola, napoletana, romana. Sempre tre per volta. Vicino, siciliana, doppiato e amante non sono tra le ricerche: vicino e siciliana non portavano titoli italiani, doppiato non aveva risultati, amante è anche portoghese.
