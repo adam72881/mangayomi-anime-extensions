@@ -1,5 +1,9 @@
 # Novità
 
+## Gofile 1.82.0
+
+- **Tag da Twitter nei Consigliati.** Cinesi: 双马尾 (code gemelle), 猫耳 (orecchie da gatto), 二次元 (anime), 日系 (stile giapponese), 兽耳 (orecchie da animale). Italiani: code gemelle, orecchie da gatto, cosplay italiana, stile giapponese. In giapponese: ツインテール (code gemelle). Cosplay da solo non entra negli italiani: ci vuole anche una parola italiana.
+
 ## Gofile 1.81.0
 
 - **Album italiani riconosce l’album, non solo la parola italiano.** Entra una frase italiana (ragazza, della, nella, si spoglia, nuda) e un OnlyFans con un nome italiano (Giulia, Martina, Valentina, Francesca e gli altri). In più cerca onlyfans italiana, onlyfans italian, ragazza italiana, ragazze italiane, si spoglia e nuda italiana.
