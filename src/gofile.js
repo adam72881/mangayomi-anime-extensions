@@ -8,7 +8,7 @@ const mangayomiSources = [
         "typeSource": "single",
         "isNsfw": true,
         "itemType": 1,
-        "version": "1.68.0",
+        "version": "1.69.0",
         "dateFormat": "",
         "dateFormatLocale": "",
         "pkgPath": "anime/src/it/gofile.js",
@@ -65,7 +65,7 @@ const FILES_TTL = 6 * 3600000;
 const READ_V = 2;
 const VIDEO_EXT = /\.(mp4|mkv|webm|mov|m4v|avi|ts|m3u8)$/i;
 const UA = "Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.0 Mobile/15E148 Safari/604.1";
-const VERSION = "1.68.0";
+const VERSION = "1.69.0";
 
 // La lista di una cartella la disegna il JavaScript di Gofile: la pagina si apre
 // nella WebView nascosta di Mangayomi, come nel browser, e lo script legge le righe.
@@ -1346,7 +1346,18 @@ class DefaultExtension extends MProvider {
     }
 
     decodeHtml(t) {
-        return String(t || "").replace(/&quot;/g, '"').replace(/&#0*39;/g, "'").replace(/&amp;/g, "&").replace(/&lt;/g, "<").replace(/&gt;/g, ">").trim();
+        return this.repairUtf8(String(t || "").replace(/&quot;/g, '"').replace(/&#0*39;/g, "'").replace(/&amp;/g, "&").replace(/&lt;/g, "<").replace(/&gt;/g, ">").trim());
+    }
+
+    // Un titolo cinese letto come latino (æ­·å¤±) torna agli ideogrammi.
+    repairUtf8(s) {
+        var t = String(s || "");
+        if (!/[\u0080-\u00ff]/.test(t) || typeof escape !== "function") return t;
+        try {
+            var fixed = decodeURIComponent(escape(t));
+            if (fixed && fixed !== t && /[\u4e00-\u9fff\u3040-\u30ff\uac00-\ud7af]/.test(fixed)) return fixed;
+        } catch (e) {}
+        return t;
     }
 
     // Pagina di Bunkr dal primo dominio che risponde davvero (prima quello che ha
@@ -1356,6 +1367,7 @@ class DefaultExtension extends MProvider {
     async bunkrPage(path, host) {
         var bad = this.readJson(STORE_BK_BAD, {}), now = Date.now();
         this._soft = null;
+        this._gone = null;
         var order = [this.readStore(STORE_BK_HOST), host].concat(BUNKR_HOSTS).filter(function (h, i, a) { return h && a.indexOf(h) === i; });
         var fresh = order.filter(function (h) { return !(bad[h] && now - bad[h] < BAD_TTL); });
         order = fresh.concat(order.filter(function (h) { return fresh.indexOf(h) === -1; }));
@@ -1381,7 +1393,11 @@ class DefaultExtension extends MProvider {
                 var finalHost = (finalUrl.match(/^https?:\/\/([^/]+)/i) || [])[1] || order[i];
                 return { html: html, host: finalHost, status: 200, headers: (res && res.headers) || {}, finalUrl: finalUrl };
             }
-            if (status === 404 && looks) return { html: html, host: order[i], status: 404 };
+            if (status === 404 && looks) {
+                tried.push(order[i] + " file assente");
+                if (!this._gone) this._gone = { html: html, host: order[i], status: 404, tried: tried };
+                continue;
+            }
             if (status === 200 && looks && !usable) {
                 tried.push(order[i] + " senza schede");
                 if (!this._soft) this._soft = { html: html, host: order[i], status: 200, headers: (res && res.headers) || {}, finalUrl: (res.request && res.request.url) ? String(res.request.url) : "" };
@@ -1392,6 +1408,7 @@ class DefaultExtension extends MProvider {
             tried.push(order[i] + " " + (status || "nessuna risposta"));
         }
         if (this._soft) { var soft = this._soft; this._soft = null; soft.tried = tried; return soft; }
+        if (this._gone) { var gonePage = this._gone; this._gone = null; gonePage.tried = tried; return gonePage; }
         return { html: "", host: host, status: 0, tried: tried };
     }
 
@@ -1933,7 +1950,7 @@ class DefaultExtension extends MProvider {
     }
 
     episodeName(name) {
-        var n = String(name || "")
+        var n = this.repairUtf8(String(name || ""))
             .replace(/[\u200B-\u200F\u202A-\u202E\u2066-\u2069\uFEFF]/g, "")
             .replace(/\.[A-Za-z0-9]{2,4}$/, "")
             .replace(/\s+/g, " ")
@@ -2187,6 +2204,7 @@ class DefaultExtension extends MProvider {
         var m = String(page).match(/^https?:\/\/([^/]+)(\/.*)$/);
         var got = m ? await this.bunkrPage(m[2], m[1]) : { html: "" };
         if (!got.status) throw new Error("Bunkr non risponde dal tuo telefono: forse i suoi domini sono bloccati dal tuo operatore. Provati: " + (got.tried || []).join(", "));
+        if (got.status === 404) throw new Error("Bunkr ha tolto questo file: non c'è più sul sito.");
         var html = got.html;
         var unq = function (v) { return String(v || "").replace(/\\\//g, "/"); };
         var cdn = unq((html.match(/var\s+jsCDN\s*=\s*"([^"]+)"/) || [])[1]);
