@@ -1,5 +1,9 @@
 # Novità
 
+## Gofile 1.85.0
+
+- **Lalisa prende anche i video soliti, non solo le live.** Canzoni e programmi: MONEY, Rockstar, Born Again, dance practice, Inkigayo, MAMA. «Lisa» da sola resta fuori, perché non è lei. I deepfake e i video intimi non consensuali non si cercano.
+
 ## Gofile 1.84.0
 
 - **Lalisa in Consigliati**, in cima. Live, fancam, concerti e i video soliti di Lisa dei Blackpink. Le ricerche sono Lalisa, Lisa Manoban, Lisa Blackpink, Lisa Coachella, lisachella, Lalisa fancam, BLACKPINK Lisa, Lisa concert, Lalisa live, Lisa stage, Lisa fanmeeting e Lalisa performance. «Lisa» da sola non entra: ci sono troppe omonime.
