@@ -1,5 +1,13 @@
 # Novità
 
+## Gofile 1.78.0
+
+- **Loli, shota, scuola e università non tolgono più il video.** Tolti loli, lolicon, shota, shotacon, 萝莉, 正太, ロリ, ろり, 小学生, 初中生, 小学, 幼儿园 e 学前. L’università non era nel filtro. Restano minorenne, underage, preteen, jailbait e l’età da 1 a 17 anni.
+
+## Gofile 1.77.0
+
+- **Bambina, bambino e piccolo non tolgono più il video.** Sui siti per adulti sono un appellativo o l’altezza. Tolti child, children, kid, kids, bocil, 儿童, 孩子, 幼女, 幼童, 幼儿 e เด็ก. Restano minorenne, loli, shota, underage, preteen, jailbait e l’età da 1 a 17 anni.
+
 ## Gofile 1.76.0
 
 - **Niente filtro su voyeur, upskirt e telecamere nascoste.** In Esibizionismo quelle parole non tolgono più il video: potevano nascondere anche titoli normali. Resta solo il filtro sui minori.
