@@ -1,5 +1,9 @@
 # Novità
 
+## Gofile 1.75.0
+
+- **Niente filtro sulle molestie.** In Esibizionismo non si tolgono più 痴汉, 痴漢, 尾随, 跟踪, 跟蹤, molest, groping e non-con: nascondevano anche quelle recitate. Le telecamere nascoste restano fuori. Il filtro sui minori non cambia.
+
 ## Gofile 1.74.0
 
 - **Niente filtro sui leak.** In Esibizionismo un titolo con leaked, stolen, revenge, 流出 o 外流 non viene più tolto. Telecamere nascoste e molestie restano fuori. Il filtro sui minori non cambia.
