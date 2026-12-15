@@ -8,7 +8,7 @@ const mangayomiSources = [
         "typeSource": "single",
         "isNsfw": true,
         "itemType": 1,
-        "version": "1.93.0",
+        "version": "1.94.0",
         "dateFormat": "",
         "dateFormatLocale": "",
         "pkgPath": "anime/src/it/gofile.js",
@@ -65,7 +65,7 @@ const FILES_TTL = 6 * 3600000;
 const READ_V = 2;
 const VIDEO_EXT = /\.(mp4|mkv|webm|mov|m4v|avi|ts|m3u8)$/i;
 const UA = "Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.0 Mobile/15E148 Safari/604.1";
-const VERSION = "1.93.0";
+const VERSION = "1.94.0";
 
 // La lista di una cartella la disegna il JavaScript di Gofile: la pagina si apre
 // nella WebView nascosta di Mangayomi, come nel browser, e lo script legge le righe.
@@ -2844,23 +2844,26 @@ class DefaultExtension extends MProvider {
         q = String(q || "").trim();
         lang = lang || "zh";
         var key = lang + "|" + (q || "*");
-        if (!this._zh || this._zh.key !== key) this._zh = { key: key, lang: lang, raw: [], names: {}, site: 0, done: false };
+        if (!this._zh || this._zh.key !== key) this._zh = { key: key, lang: lang, raw: [], names: {}, site: 0, done: false, end: 0 };
         var bag = this._zh;
         var size = 24;
-        var need = page * size;
+        // La prima pagina può chiudersi con poche schede, per aprirsi subito.
+        // «Carica altri» deve ripartire dall'ultima già vista: se partiva da 24
+        // e in memoria ce n'erano 10, la pagina dopo era vuota e gli album
+        // comparivano solo uscendo e rientrando.
+        var start = page <= 1 ? 0 : (bag.end || 0);
         var guard = 0;
-        // Due giri al massimo. Se il primo ha già delle schede, la pagina si apre:
-        // prima si aspettavano fino a quattro giri su tre siti e la lista restava vuota.
-        while (bag.raw.length < need && !bag.done && guard < 2) {
+        var rounds = page <= 1 ? 2 : 4;
+        while (bag.raw.length < start + size && !bag.done && guard < rounds) {
             guard++;
             var before = bag.raw.length;
             await this.chineseAlbumMore(q, bag);
-            if (!q && page === 1 && bag.raw.length >= 8 && bag.raw.length > before) break;
+            if (!q && page <= 1 && bag.raw.length >= 8 && bag.raw.length > before) break;
         }
-        var start = (page - 1) * size;
         var list = bag.raw.slice(start, start + size);
-        var more = bag.raw.length > start + size || !bag.done;
-        return { list: list, hasNextPage: more && list.length > 0 };
+        bag.end = start + list.length;
+        var more = list.length > 0 && (bag.raw.length > bag.end || !bag.done);
+        return { list: list, hasNextPage: more };
     }
 
     async chineseAlbumMore(q, bag) {
