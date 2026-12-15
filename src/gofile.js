@@ -8,7 +8,7 @@ const mangayomiSources = [
         "typeSource": "single",
         "isNsfw": true,
         "itemType": 1,
-        "version": "1.96.0",
+        "version": "1.97.0",
         "dateFormat": "",
         "dateFormatLocale": "",
         "pkgPath": "anime/src/it/gofile.js",
@@ -66,7 +66,7 @@ const FILES_TTL = 6 * 3600000;
 const READ_V = 2;
 const VIDEO_EXT = /\.(mp4|mkv|webm|mov|m4v|avi|ts|m3u8)$/i;
 const UA = "Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.0 Mobile/15E148 Safari/604.1";
-const VERSION = "1.96.0";
+const VERSION = "1.97.0";
 
 // La lista di una cartella la disegna il JavaScript di Gofile: la pagina si apre
 // nella WebView nascosta di Mangayomi, come nel browser, e lo script legge le righe.
@@ -2681,7 +2681,7 @@ class DefaultExtension extends MProvider {
             var c = s.charCodeAt(i);
             var ch = s.charAt(i);
             if (c >= 0xAC00 && c <= 0xD7A3) hang++;
-            else if ((c >= 0x3040 && c <= 0x30FF) || (c >= 0x31F0 && c <= 0x31FF)) kana++;
+            else if (c !== 0x30FB && ((c >= 0x3040 && c <= 0x30FF) || (c >= 0x31F0 && c <= 0x31FF))) kana++;
             else if (c >= 0x4E00 && c <= 0x9FFF && !han[c]) {
                 han[c] = 1;
                 nHan++;
@@ -2700,6 +2700,33 @@ class DefaultExtension extends MProvider {
         if (nHan < 2) return "";
         if (nSimp === 0 && nTrad === 0 && !has(zhWords) && !has(twWords) && has(jaSoft)) return "ja";
         return "zh";
+    }
+
+    // Album cinesi: ideogrammi cinesi, oppure «chinese» / «china» nel titolo.
+    // Su Bunkr quelle due parole sono migliaia di video, scritte in inglese.
+    chineseFeedTitle(name) {
+        var s = String(name || "");
+        var lang = this.albumLang(s);
+        if (lang === "ja" || lang === "ko") return false;
+        if (lang === "zh") return true;
+        var t = s.toLowerCase().replace(/[^a-z0-9]+/g, " ").replace(/\s+/g, " ").trim();
+        return /\b(chinese|china)\b/.test(t);
+    }
+
+    // Album giapponesi: kana, oppure jav, japanese, fc2, oppure la sigla del film
+    // (MASM-007). «tokyo» da solo no: è una città.
+    japaneseFeedTitle(name) {
+        var s = String(name || "");
+        var lang = this.albumLang(s);
+        if (lang === "ko") return false;
+        if (/日本/.test(s) && !/国产|自拍|黑丝|约炮|网红|中文|探花/.test(s)) return true;
+        if (lang === "ja") return true;
+        if (lang === "zh") return false;
+        var t = s.toLowerCase().replace(/[^a-z0-9]+/g, " ").replace(/\s+/g, " ").trim();
+        if (/\b(chinese|china)\b/.test(t)) return false;
+        if (/\b(jav|japanese)\b/.test(t) || t.indexOf("fc2") !== -1) return true;
+        if (/\b[a-z]{2,7} \d{3,5}\b/.test(t)) return true;
+        return /\d{2,4}[a-z]{3,10} \d{3,6}\b/.test(t);
     }
 
     // Sud-est asiatico: scrittura thai, lao, khmer, birmana; vietnamita con i diacritici;
@@ -2821,10 +2848,10 @@ class DefaultExtension extends MProvider {
     // Termini di ogni lingua. A gruppi di tre, così una pagina non apre tutte le ricerche.
     albumSeeds(lang) {
         var empty = {
-            zh: ["网红", "台灣", "丝袜", "絲襪", "探花", "無碼", "约炮", "台妹", "黑丝", "正妹", "自拍", "网黄", "推特", "无码", "大陆", "港女", "福利", "美女", "少妇", "淫妻", "绿帽", "骚货", "女主播", "约炮实录", "大尺度", "无套", "双马尾", "猫耳", "二次元", "日系", "兽耳"],
+            zh: ["chinese", "黑丝", "国产", "china", "大尺度", "自拍", "高清", "丝袜", "福利", "美女", "推特", "白丝", "无套", "约炮", "网红", "台灣", "絲襪", "探花", "無碼", "台妹", "正妹", "网黄", "无码", "大陆", "港女", "少妇", "淫妻", "绿帽", "骚货", "女主播", "约炮实录", "双马尾", "猫耳", "二次元", "日系", "兽耳"],
             ko: ["한국야동", "몸매", "BJ", "한국", "야동", "섹시", "여친", "성인", "노출", "한국성인", "korean", "korean bj", "korean amateur", "韩国", "韓國"],
             sea: ["ไทย", "thai", "pinay", "bokep", "việt", "viet", "indo", "melayu", "pinoy", "filipina", "vietnamese", "indonesia", "myanmar", "เย็ด", "สาวไทย", "thai amateur", "vietnamese amateur", "filipina amateur", "malay", "khmer", "laos", "bokep indo", "ladyboy"],
-            ja: ["素人", "無修正", "個人撮影", "巨乳", "人妻", "美脚", "日本人", "ハメ撮り", "美女", "ギャル", "素人ナンパ", "エロ動画", "japanese", "jav uncensored", "熟女", "japanese amateur", "gravure", "痴女", "ツインテール"],
+            ja: ["jav", "fc2", "japanese", "jav uncensored", "巨乳", "ギャル", "人妻", "エロ", "素人", "日本", "ハメ撮り", "個人撮影", "無修正", "熟女", "痴女", "ツインテール", "美脚", "日本人", "美女", "素人ナンパ", "エロ動画", "japanese amateur", "gravure"],
             ss: ["sissy", "femboy", "伪娘", "女装", "crossdresser", "ladyboy", "男の娘", "여장", "偽娘", "女裝", "ニューハーフ", "男娘", "女装子", "여장남자", "药娘", "女装大佬", "女裝大佬", "オトコノ娘", "女装男子", "asian femboy", "asian sissy", "crossdresser asian"],
             pub: ["露出", "人前露出", "户外露出", "野外露出", "戶外露出", "公园露出", "路边露出", "露出狂", "野战", "公共场所", "公共露出", "商场露出", "天台露出", "露出自拍", "户外自慰"],
             exo: ["public flashing", "public nudity", "outdoor nude", "nude in public", "exhibitionist", "outdoor sex", "dogging", "nude beach", "public sex", "public masturbation", "outdoor flashing", "flashing", "beach sex", "car flashing", "naked outdoors", "public blowjob", "nude in nature", "public exhibitionism"],
@@ -2923,7 +2950,7 @@ class DefaultExtension extends MProvider {
         }
         var self = this;
         var runs = await Promise.all(seeds.map(function (seed) {
-            var hit = bag.lang === "pub" || bag.lang === "exo" || bag.lang === "it" || bag.lang === "hk" || bag.lang === "xt" || bag.lang === "ss";
+            var hit = bag.lang === "pub" || bag.lang === "exo" || bag.lang === "it" || bag.lang === "hk" || bag.lang === "xt" || bag.lang === "ss" || bag.lang === "zh" || bag.lang === "ja";
             return self.allSearch(seed, pageNum, hit ? "hit" : "fast").then(function (r) { return r; }, function () { return null; });
         }));
         var lists = [], ok = 0, anyNext = false;
@@ -2943,6 +2970,8 @@ class DefaultExtension extends MProvider {
                 else if (bag.lang === "it") { if (!this.italianTitle(card.name)) continue; }
                 else if (bag.lang === "hk") { if (!this.hookerTitle(card.name)) continue; }
                 else if (bag.lang === "xt") { if (!this.extremeTitle(card.name)) continue; }
+                else if (bag.lang === "zh") { if (!this.chineseFeedTitle(card.name)) continue; }
+                else if (bag.lang === "ja") { if (!this.japaneseFeedTitle(card.name)) continue; }
                 else if (this.albumLang(card.name) !== bag.lang) continue;
                 kept.push(card);
             }
