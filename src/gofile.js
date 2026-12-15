@@ -8,7 +8,7 @@ const mangayomiSources = [
         "typeSource": "single",
         "isNsfw": true,
         "itemType": 1,
-        "version": "1.97.0",
+        "version": "1.98.0",
         "dateFormat": "",
         "dateFormatLocale": "",
         "pkgPath": "anime/src/it/gofile.js",
@@ -66,7 +66,7 @@ const FILES_TTL = 6 * 3600000;
 const READ_V = 2;
 const VIDEO_EXT = /\.(mp4|mkv|webm|mov|m4v|avi|ts|m3u8)$/i;
 const UA = "Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.0 Mobile/15E148 Safari/604.1";
-const VERSION = "1.97.0";
+const VERSION = "1.98.0";
 
 // La lista di una cartella la disegna il JavaScript di Gofile: la pagina si apre
 // nella WebView nascosta di Mangayomi, come nel browser, e lo script legge le righe.
@@ -1809,27 +1809,19 @@ class DefaultExtension extends MProvider {
         }
     }
 
-    // Popolari: link del telefono più lista condivisa, subito dalla copia salvata.
-    // Le copertine mancanti e l'aggiornamento del file partono dopo, in sottofondo.
+    // Popolari: gli album Bunkr con più video, dall'indice di ricerca (non i link
+    // salvati sul telefono). La sincronizzazione della lista condivisa resta,
+    // perché è aprendo questa schermata che parte la scrittura in coda.
     async getPopular(page) {
-        if (page > 1) return { list: [], hasNextPage: false };
-        this.fixOnce();
-        // savedLinks() sincronizza (copie interne del token/URL + raccoglie la scelta
-        // «Aggiungi alla lista condivisa» in STORE_PUSH_PENDING). Azzeriamo la memo così
-        // la sincronizzazione (e quindi la copia del token) è sempre fresca prima di
-        // scrivere: altrimenti un token appena messo potrebbe non essere ancora copiato.
-        this._linksMemo = null;
-        try { this.savedLinks(); } catch (e) {}
-        // Se c'è una rimozione o un invio in coda, si aspetta la scrittura su GitHub:
-        // una promessa lasciata andare veniva interrotta e il file non cambiava.
-        try { await this.settleRemote(); } catch (e) {}
-        // Popolari mostra SOLO i link salvati su questo telefono; la lista condivisa (il
-        // documento) sta in Recenti. Qui il documento si riscarica solo in sottofondo
-        // (serve a Recenti e a «Togli i link»), così Popolari non aspetta la rete.
-        try { Promise.resolve(this.refreshRemote()).catch(function () {}); } catch (e) {}
-        var groups = this.groupsFrom(this.savedLinks()), self = this;
-        this.prefetch(groups);
-        return { list: groups.map(function (g) { return self.groupCard(g); }), hasNextPage: false };
+        page = page || 1;
+        if (page <= 1) {
+            this.fixOnce();
+            this._linksMemo = null;
+            try { this.savedLinks(); } catch (e) {}
+            try { await this.withTimeout(this.settleRemote(), 4000); } catch (e) {}
+            try { Promise.resolve(this.refreshRemote()).catch(function () {}); } catch (e) {}
+        }
+        return this.bunkrSearch("", page, "album");
     }
 
     // Legge le schede mancanti dei gruppi e restituisce le loro card. Condiviso da
@@ -1867,7 +1859,7 @@ class DefaultExtension extends MProvider {
         this.writeStore(STORE_FIX, "1");
     }
 
-    // Recenti: i link della lista condivisa (il documento). Popolari resta sui tuoi.
+    // Recenti: i link della lista condivisa (il documento).
     async getLatestUpdates(page) {
         if (page > 1) return { list: [], hasNextPage: false };
         this.fixOnce();
@@ -2455,9 +2447,9 @@ class DefaultExtension extends MProvider {
         var code = colon < 0 ? "" : body.slice(colon + 1);
         if (!code) throw new Error("Salvataggio non riuscito.");
         if (kind === "local") {
-            if (have || this.onPhone(code)) throw new Error("È già sul telefono: lo trovi in Popolari");
+            if (have || this.onPhone(code)) throw new Error("È già salvato sul telefono.");
             this.addLocalLink(code, this.saveTitle(code));
-            throw new Error("✅ Salvato sul telefono: lo trovi in Popolari");
+            throw new Error("✅ Salvato sul telefono.");
         }
         if (kind === "remote") {
             if (have || this.inShared(code)) throw new Error("È già nella lista condivisa: lo trovi in Recenti");
@@ -3670,7 +3662,7 @@ class DefaultExtension extends MProvider {
             key: this.addKey(),
             editTextPreference: {
                 title: "➕ Salva un link: incolla il link, poi | e il nome",
-                summary: "Scrivi un link Gofile, Bunkr (album /a/… o video /f/…), filester o pixeldrain (/u/… o lista /l/…), e se vuoi il nome dopo una barra: link | nome. Ogni link diventa una scheda in Popolari.",
+                summary: "Scrivi un link Gofile, Bunkr (album /a/… o video /f/…), filester o pixeldrain (/u/… o lista /l/…), e se vuoi il nome dopo una barra: link | nome. Il link resta salvato sul telefono.",
                 value: "",
                 dialogTitle: "Salva un link",
                 dialogMessage: "Link Gofile, Bunkr, filester o pixeldrain, poi una barra verticale e il nome della scheda (facoltativo). Es. https://gofile.io/d/XXXX | I miei video",
