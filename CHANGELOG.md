@@ -1,5 +1,9 @@
 # Novità
 
+## Gofile 1.86.0
+
+- **Un titolo di Lalisa non si scarta per le altre parole.** Se c’è Lalisa, Manoban, Manobal o Lisa dei Blackpink, il video resta, qualunque altra parola ci sia accanto. «Lisa» da sola resta fuori, perché non è lei. Non si cercano i deepfake.
+
 ## Gofile 1.85.0
 
 - **Lalisa prende anche i video soliti, non solo le live.** Canzoni e programmi: MONEY, Rockstar, Born Again, dance practice, Inkigayo, MAMA. «Lisa» da sola resta fuori, perché non è lei. I deepfake e i video intimi non consensuali non si cercano.

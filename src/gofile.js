@@ -8,7 +8,7 @@ const mangayomiSources = [
         "typeSource": "single",
         "isNsfw": true,
         "itemType": 1,
-        "version": "1.85.0",
+        "version": "1.86.0",
         "dateFormat": "",
         "dateFormatLocale": "",
         "pkgPath": "anime/src/it/gofile.js",
@@ -65,7 +65,7 @@ const FILES_TTL = 6 * 3600000;
 const READ_V = 2;
 const VIDEO_EXT = /\.(mp4|mkv|webm|mov|m4v|avi|ts|m3u8)$/i;
 const UA = "Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.0 Mobile/15E148 Safari/604.1";
-const VERSION = "1.85.0";
+const VERSION = "1.86.0";
 
 // La lista di una cartella la disegna il JavaScript di Gofile: la pagina si apre
 // nella WebView nascosta di Mangayomi, come nel browser, e lo script legge le righe.
@@ -2677,16 +2677,15 @@ class DefaultExtension extends MProvider {
     }
 
     // Lalisa, la cantante dei Blackpink. «Lisa» da sola non basta: ci sono troppe
-    // omonime. Entra il nome Lalisa, oppure Lisa insieme a Blackpink, Manoban,
-    // una live, un fancam o un concerto.
+    // omonime. Se il titolo è lei (Lalisa, Manoban, Manobal, Blackpink), non si
+    // scarta per le altre parole che ci sono accanto. Non c'è una lista che la toglie.
     lalisaTitle(name) {
         var s = String(name || "");
         var low = s.toLowerCase();
-        if (/\blalisa\b/.test(low)) return true;
+        if (/\b(lalisa|manoban|manobal|lisachella)\b/.test(low)) return true;
         if (/리사|ラリサ|ลิซ่า|ลิซา/.test(s)) return true;
-        if (/\blisa\b/.test(low) && /\b(blackpink|black pink|manoban|manobal|coachella|lisachella|fancam|fan cam|focus cam|blink|concert|stage|fanmeeting|encore|performance|money|rockstar|mama|inkigayo|melon|vm|dance practice|born again|moonlit)\b/.test(low)) return true;
-        if (/직캠|콘서트|팬미팅|안무|라이브/.test(s) && (/\blisa\b/.test(low) || /리사/.test(s))) return true;
-        if (/블랙핑크/.test(s) && /\blisa\b/.test(low)) return true;
+        if (/\blisa\b/.test(low) && /\b(blackpink|black pink|bp|coachella|fancam|fan cam|focus cam|blink|concert|stage|fanmeeting|encore|performance|money|rockstar|mama|inkigayo|melon|vm|dance practice|born again|moonlit)\b/.test(low)) return true;
+        if (/직캠|콘서트|팬미팅|안무|라이브|블랙핑크/.test(s) && (/\blisa\b/.test(low) || /리사/.test(s))) return true;
         return false;
     }
 
@@ -2760,7 +2759,7 @@ class DefaultExtension extends MProvider {
             ss: ["伪娘", "女装", "男の娘", "여장", "偽娘", "女裝", "ニューハーフ", "男娘", "女装子", "여장남자", "药娘", "女装大佬", "女裝大佬", "オトコノ娘", "女装男子", "ladyboy", "asian femboy", "asian sissy", "crossdresser asian"],
             pub: ["人前露出", "户外露出", "野外露出", "戶外露出", "公园露出", "路边露出", "露出狂", "野战", "公共场所", "公共露出", "商场露出", "天台露出", "露出自拍", "户外自慰"],
             exo: ["public flashing", "public nudity", "outdoor nude", "nude in public", "exhibitionist", "outdoor sex", "dogging", "nude beach", "public sex", "public masturbation", "outdoor flashing", "flashing", "beach sex", "car flashing", "naked outdoors", "public blowjob", "nude in nature", "public exhibitionism"],
-            lisa: ["Lalisa", "Lisa Manoban", "Lisa Blackpink", "Lisa Coachella", "lisachella", "Lalisa fancam", "BLACKPINK Lisa", "Lisa concert", "Lalisa live", "Lisa stage", "Lisa fanmeeting", "Lalisa performance", "Lisa MONEY", "Lisa Rockstar", "Lisa dance practice", "Lisa Inkigayo", "Lisa MAMA", "LISA Born Again"],
+            lisa: ["Lalisa", "Lalisa Manoban", "Lisa Manoban", "Lisa Manobal", "Lisa Blackpink", "Lisa Coachella", "lisachella", "Lalisa fancam", "BLACKPINK Lisa", "Lisa concert", "Lalisa live", "Lisa stage", "Lisa fanmeeting", "Lalisa performance", "Lisa MONEY", "Lisa Rockstar", "Lisa dance practice", "Lisa Inkigayo", "Lisa MAMA", "LISA Born Again"],
             it: ["italy", "italiano", "italiana", "italian", "amatoriale", "pompino", "inculata", "moglie", "sborrata", "porno italiano", "tettona", "casalinga", "italiana amateur", "scopata", "figa", "troia", "cornuto", "bocchino", "italia", "coppia italiana", "fidanzata", "chiavata", "marito", "puttana", "zoccola", "napoletana", "romana", "onlyfans italiana", "onlyfans italian", "ragazza italiana", "ragazze italiane", "si spoglia", "nuda italiana", "code gemelle", "orecchie da gatto", "cosplay italiana", "stile giapponese"]
         };
         return empty[lang] || empty.zh;
