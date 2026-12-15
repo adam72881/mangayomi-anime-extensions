@@ -1,5 +1,9 @@
 # Novità
 
+## Gofile 1.91.0
+
+- **Video estremi in Consigliati**, in cima. Anale estremo, fisting, dilatazioni, gaping, prolasso, rosebud, speculum, tunnel plug, inserimenti enormi. Il titolo è quello del file, perché l’album spesso ha solo il nome di chi carica. «extreme» da solo resta fuori. Le prime ricerche sono extreme anal, anal fisting e fisting: su Bunkr sono migliaia di video. Anale estremo, dilatazione anale e video estremi sono cercati lo stesso, anche se oggi l’indice non ha quelle frasi in italiano.
+
 ## Gofile 1.90.0
 
 - **Il video Bunkr parte senza aspettare i domini fermi.** I primi tre si chiedono insieme e si usa il primo che ha il file. Prima erano in fila, 8 secondi l’uno: in fibra si restava anche 30 secondi a 00:00. Il permesso del video, se non arriva, si riprova una volta e poi si dice. Il lettore manda anche il sito da cui viene la pagina.

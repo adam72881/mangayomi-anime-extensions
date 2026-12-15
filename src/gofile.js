@@ -8,7 +8,7 @@ const mangayomiSources = [
         "typeSource": "single",
         "isNsfw": true,
         "itemType": 1,
-        "version": "1.90.0",
+        "version": "1.91.0",
         "dateFormat": "",
         "dateFormatLocale": "",
         "pkgPath": "anime/src/it/gofile.js",
@@ -65,7 +65,7 @@ const FILES_TTL = 6 * 3600000;
 const READ_V = 2;
 const VIDEO_EXT = /\.(mp4|mkv|webm|mov|m4v|avi|ts|m3u8)$/i;
 const UA = "Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.0 Mobile/15E148 Safari/604.1";
-const VERSION = "1.90.0";
+const VERSION = "1.91.0";
 
 // La lista di una cartella la disegna il JavaScript di Gofile: la pagina si apre
 // nella WebView nascosta di Mangayomi, come nel browser, e lo script legge le righe.
@@ -1943,7 +1943,7 @@ class DefaultExtension extends MProvider {
         // «Album cinesi / coreani / thai / giapponesi» vale anche con una parola:
         // cerca su Tutti e tiene solo i titoli in quella lingua.
         var rec = this.selectValue(filters, "Consigliati");
-        if (rec === "zh" || rec === "ko" || rec === "sea" || rec === "ja" || rec === "ss" || rec === "pub" || rec === "exo" || rec === "it" || rec === "hk") return this.chineseAlbums(q, page || 1, rec);
+        if (rec === "zh" || rec === "ko" || rec === "sea" || rec === "ja" || rec === "ss" || rec === "pub" || rec === "exo" || rec === "it" || rec === "hk" || rec === "xt") return this.chineseAlbums(q, page || 1, rec);
         if (!q && rec) { q = rec; if (mode === "douga" || mode === "bunkr-new") mode = "all"; }
         // gofile-douga non cerca per parola: mostra sempre novità/più visti (l'ordine
         // è nel filtro «Ordine Gofile-douga»), con o senza testo.
@@ -2519,6 +2519,7 @@ class DefaultExtension extends MProvider {
                 state: 0,
                 values: [
                     { type_name: "SelectOption", name: "— nessuno —", value: "" },
+                    { type_name: "SelectOption", name: "Video estremi", value: "xt" },
                     { type_name: "SelectOption", name: "Prostitute", value: "hk" },
                     { type_name: "SelectOption", name: "Album italiani", value: "it" },
                     { type_name: "SelectOption", name: "Album cinesi", value: "zh" },
@@ -2643,7 +2644,7 @@ class DefaultExtension extends MProvider {
                     { type_name: "SelectOption", name: "113. 车震 · sesso in macchina", value: "车震" },
                 ],
             },
-            { type_name: "HeaderFilter", name: "Senza testo vedi gli ultimi album del filtro scelto. Con una parola cerchi. «Tutti» alterna Bunkr, Erome e findr. «Gofile-douga» sfoglia i video Gofile (non cerca per parola) e usa l'ordine qui sotto. «Consigliati»: in cima c’è Prostitute (hooker, escort, prostitute, squillo e gli equivalenti), poi Album italiani, Album cinesi (semplificato e tradizionale), coreani, thai (Thailandia, Vietnam, Filippine, Indonesia, Malesia, Cambogia, Laos, Myanmar) e giapponesi, poi Sissy asiatici, Esibizionismo cinese (solo titoli cinesi, in pubblico o all'aperto) ed Esibizionismo (pubblico e all'aperto, senza titoli asiatici). Bunkr, Erome e findr insieme. Gli altri termini cercano con il motore impostato in «Cosa cerco» (Album su Bunkr, Tutti, findr…). Un link incollato si apre subito." },
+            { type_name: "HeaderFilter", name: "Senza testo vedi gli ultimi album del filtro scelto. Con una parola cerchi. «Tutti» alterna Bunkr, Erome e findr. «Gofile-douga» sfoglia i video Gofile (non cerca per parola) e usa l'ordine qui sotto. «Consigliati»: in cima c’è Video estremi (anale estremo, fisting, dilatazioni, gaping, prolasso e il resto che è troppo), poi Prostitute (hooker, escort, prostitute, squillo e gli equivalenti), poi Album italiani, Album cinesi (semplificato e tradizionale), coreani, thai (Thailandia, Vietnam, Filippine, Indonesia, Malesia, Cambogia, Laos, Myanmar) e giapponesi, poi Sissy asiatici, Esibizionismo cinese (solo titoli cinesi, in pubblico o all'aperto) ed Esibizionismo (pubblico e all'aperto, senza titoli asiatici). Bunkr, Erome e findr insieme. Gli altri termini cercano con il motore impostato in «Cosa cerco» (Album su Bunkr, Tutti, findr…). Un link incollato si apre subito." },
         ];
     }
 
@@ -2723,6 +2724,25 @@ class DefaultExtension extends MProvider {
         if (/\b(italian[oaie]?|italiani|italiane|italia|italy|italians|amatoriale|amatoriali|pompino|pompini|inculat[ao]|sborrat[ao]|sborra|scopat[ao]|figa|cazzo|troie|troia|tetton[ae]|moglie|mogli|cornut[ao]|bocchino|casalingh[ae]|doppiat[ao]|dialoghi|chiavat[ao]|fidanzat[ao]|vicin[ao]|marit[oi]|puttana|zoccola|coppia|napoletan[ao]|sicilian[ao]|roman[ao]|milanes[ei]|ragazz[ae]|ragazze|spogli[ao]|nud[ao]|gemelle|giapponese|orecchie|gatto)\b/.test(low)) return true;
         if (/\b(della|delle|degli|dello|nella|nello|sulla|sullo|questa|questo|queste|anche|troppo|ancora|proprio|niente|sono)\b/.test(low)) return true;
         if (/\bonlyfans\b|\bfansly\b/.test(low) && /\b(giulia|francesca|chiara|alessia|martina|giorgia|valentina|federica|ilaria|noemi|gaia|camilla|vittoria|beatrice|silvia|elisa|greta|matilde|bianca|smeraldi|nappi)\b/.test(low)) return true;
+        return false;
+    }
+
+    // Anale estremo, fisting, dilatazioni, gaping, prolasso, speculum, inserimenti enormi.
+    // «extreme» da solo non basta: ci vuole l'atto. I punti e i trattini del nome file
+    // contano come spazi, così «extreme.anal» e «triple_fisting» entrano.
+    extremeTitle(name) {
+        var s = String(name || "");
+        if (/拳交|扩肛|擴肛|脱肛|脫肛|アナル拡張|肛門拡張|フィスト|ガバマン|피스팅|항문확장/.test(s)) return true;
+        var t = s.toLowerCase().replace(/[^a-z0-9]+/g, " ").replace(/\s+/g, " ").trim();
+        if (!t) return false;
+        if (/\b(fistings?|fisted|elbow deep)\b/.test(t)) return true;
+        if (/\b(dilations?|dilatations?|dilatazioni?|dilatazione)\b/.test(t)) return true;
+        if (/\b(gapes?|gaping|gaped|gapers?)\b/.test(t)) return true;
+        if (/\b(prolapses?|prolapsing|prolapsed|rosebuds?|buttrose)\b/.test(t)) return true;
+        if (/\bspeculums?\b/.test(t)) return true;
+        if (/\b(tunnel plug|wrecked hole|ruined hole|anal destruction|xxl anal|xxl dildo|extreme insertions?|anal stretch\w*)\b/.test(t)) return true;
+        if (/\b(anale estrem\w*|estremo anale|video estrem\w*|porno estrem\w*)\b/.test(t)) return true;
+        if (/\bextreme\b/.test(t) && /\b(anal|anale|fisting|fisted|insertions?|gapes?|gaping|dilations?)\b/.test(t)) return true;
         return false;
     }
 
@@ -2809,6 +2829,7 @@ class DefaultExtension extends MProvider {
             pub: ["人前露出", "户外露出", "野外露出", "戶外露出", "公园露出", "路边露出", "露出狂", "野战", "公共场所", "公共露出", "商场露出", "天台露出", "露出自拍", "户外自慰"],
             exo: ["public flashing", "public nudity", "outdoor nude", "nude in public", "exhibitionist", "outdoor sex", "dogging", "nude beach", "public sex", "public masturbation", "outdoor flashing", "flashing", "beach sex", "car flashing", "naked outdoors", "public blowjob", "nude in nature", "public exhibitionism"],
             hk: ["hooker", "prostitute", "escort", "call girl", "street hooker", "street prostitute", "streetwalker", "prostituta di strada", "high class escort", "celebrity escort", "brothel", "courtesan", "prostituta", "squillo", "lucciola", "妓女", "娼妓", "娼婦", "売春", "매춘", "창녀", "prostituée", "nutte", "hure", "โสเภณี", "battona", "red light", "working girl", "sex worker", "callgirl"],
+            xt: ["extreme anal", "anal fisting", "fisting", "gaping", "anal prolapse", "prolapse", "anal dilation", "dilation", "extreme insertion", "anal gape", "gape", "rosebud anal", "speculum", "tunnel plug", "wrecked hole", "xxl anal", "elbow deep", "anal stretching", "anale estremo", "dilatazione anale", "video estremi", "拳交", "扩肛", "脱肛", "アナル拡張"],
             it: ["italy", "italiano", "italiana", "italian", "amatoriale", "pompino", "inculata", "moglie", "sborrata", "porno italiano", "tettona", "casalinga", "italiana amateur", "scopata", "figa", "troia", "cornuto", "bocchino", "italia", "coppia italiana", "fidanzata", "chiavata", "marito", "puttana", "zoccola", "napoletana", "romana", "onlyfans italiana", "onlyfans italian", "ragazza italiana", "ragazze italiane", "si spoglia", "nuda italiana", "code gemelle", "orecchie da gatto", "cosplay italiana", "stile giapponese"]
         };
         return empty[lang] || empty.zh;
@@ -2857,7 +2878,7 @@ class DefaultExtension extends MProvider {
         }
         var self = this;
         var runs = await Promise.all(seeds.map(function (seed) {
-            var hit = bag.lang === "pub" || bag.lang === "exo" || bag.lang === "it" || bag.lang === "hk";
+            var hit = bag.lang === "pub" || bag.lang === "exo" || bag.lang === "it" || bag.lang === "hk" || bag.lang === "xt";
             return self.allSearch(seed, pageNum, hit ? "hit" : "fast").then(function (r) { return r; }, function () { return null; });
         }));
         var lists = [], ok = 0, anyNext = false;
@@ -2876,6 +2897,7 @@ class DefaultExtension extends MProvider {
                 else if (bag.lang === "exo") { if (!this.publicOtherTitle(card.name)) continue; }
                 else if (bag.lang === "it") { if (!this.italianTitle(card.name)) continue; }
                 else if (bag.lang === "hk") { if (!this.hookerTitle(card.name)) continue; }
+                else if (bag.lang === "xt") { if (!this.extremeTitle(card.name)) continue; }
                 else if (this.albumLang(card.name) !== bag.lang) continue;
                 kept.push(card);
             }
