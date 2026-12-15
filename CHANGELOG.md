@@ -1,5 +1,9 @@
 # Novità
 
+## Gofile 1.97.0
+
+- **Album cinesi e giapponesi partono dalle ricerche grosse.** Cinesi: chinese (circa 10.000 video), 黑丝, 国产, china. Giapponesi: jav (circa 12.000), fc2, japanese. Il titolo è quello del file. Entra anche un titolo in inglese se dice chinese, china, jav, japanese o fc2, e le sigle tipo MASM-007. Prima la prima parola cinese era 网红 (22 video) e la giapponese 素人 (76), e l’inglese restava fuori. Il punto medio ・ in un titolo cinese non lo sposta più tra i giapponesi.
+
 ## Gofile 1.96.0
 
 - **Sissy e Esibizionismo cinese ne mostrano molti di più.** Sissy teneva solo i titoli asiatici: «sissy» e «femboy» da soli, che su Bunkr sono circa 16.000 e 19.000 video, restavano fuori. Ora entrano, e il titolo è quello del file. Esibizionismo cinese cerca anche 露出: prima voleva frasi intere e su Bunkr ne restavano una manciata. La prima pagina arriva a 24 schede, non si ferma a 8.
