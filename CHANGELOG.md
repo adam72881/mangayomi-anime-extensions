@@ -1,5 +1,9 @@
 # Novità
 
+## Gofile 2.2.0
+
+- **Popolari si apre appena due servizi hanno risposto**, senza aspettare il più lento e senza aspettare la lista condivisa. Se non arriva nessuno si aspetta ancora, al massimo sei secondi. findr, in questa schermata, legge una pagina sola.
+
 ## Gofile 2.1.0
 
 - **Popolari alterna gli album recenti di tutti i servizi.** Bunkr (per data), Erome, findr e Gofile-douga. Se uno non risponde restano gli altri. «Carica altri» va avanti.

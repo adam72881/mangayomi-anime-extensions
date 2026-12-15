@@ -8,7 +8,7 @@ const mangayomiSources = [
         "typeSource": "single",
         "isNsfw": true,
         "itemType": 1,
-        "version": "2.1.0",
+        "version": "2.2.0",
         "dateFormat": "",
         "dateFormatLocale": "",
         "pkgPath": "anime/src/it/gofile.js",
@@ -66,7 +66,7 @@ const FILES_TTL = 6 * 3600000;
 const READ_V = 2;
 const VIDEO_EXT = /\.(mp4|mkv|webm|mov|m4v|avi|ts|m3u8)$/i;
 const UA = "Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.0 Mobile/15E148 Safari/604.1";
-const VERSION = "2.1.0";
+const VERSION = "2.2.0";
 
 // La lista di una cartella la disegna il JavaScript di Gofile: la pagina si apre
 // nella WebView nascosta di Mangayomi, come nel browser, e lo script legge le righe.
@@ -1810,39 +1810,64 @@ class DefaultExtension extends MProvider {
         }
     }
 
-    // Popolari: gli album più recenti di tutti i servizi, alternati. Cambiano spesso.
-    // Bunkr in ordine di data, Erome (explore), findr (latest), Gofile-douga (novità).
-    // La sincronizzazione della lista condivisa resta, perché è aprendo questa schermata che parte.
+    // Popolari: gli album più recenti di tutti i servizi, alternati. Non aspetta
+    // il più lento: appena due hanno risposto, la pagina si apre. La lista
+    // condivisa si aggiorna in sottofondo e non trattiene la schermata.
     async getPopular(page) {
         page = page || 1;
         if (page <= 1) {
             this.fixOnce();
             this._linksMemo = null;
             try { this.savedLinks(); } catch (e) {}
-            try { await this.withTimeout(this.settleRemote(), 4000); } catch (e) {}
+            try { Promise.resolve(this.settleRemote()).catch(function () {}); } catch (e) {}
             try { Promise.resolve(this.refreshRemote()).catch(function () {}); } catch (e) {}
         }
         return this.recentAll(page);
     }
 
     async recentAll(page) {
-        var self = this;
-        var wrap = function (p) { return p.then(function (r) { return { ok: true, r: r }; }, function () { return { ok: false }; }); };
-        var cap = function (p) { return self.withTimeout(p, 15000); };
-        var bunkrP = wrap(cap(this.freebunkrLatest(page)));
-        var eromeP = wrap(cap(this.eromeHome(page)));
-        var findrP = wrap(cap(this.findrHome(page)));
-        var dougaP = wrap(cap(this.dougaHome("new", page)));
-        var bunkr = await bunkrP, erome = await eromeP, findr = await findrP, douga = await dougaP;
-        if (!bunkr.ok && !erome.ok && !findr.ok && !douga.ok) throw new Error("Bunkr, Erome, findr e Gofile-douga non rispondono: forse sono bloccati dall'operatore");
-        var lists = [
-            bunkr.ok ? bunkr.r.list : [],
-            erome.ok ? erome.r.list : [],
-            findr.ok ? findr.r.list : [],
-            douga.ok ? douga.r.list : []
-        ];
-        var next = (bunkr.ok && bunkr.r.hasNextPage) || (erome.ok && erome.r.hasNextPage) || (findr.ok && findr.r.hasNextPage) || (douga.ok && douga.r.hasNextPage);
-        return { list: this.mixThree(lists), hasNextPage: !!next };
+        var slots = [];
+        var track = function (p) {
+            var s = { done: false, r: null };
+            p.then(function (r) { s.r = r; s.done = true; }, function () { s.done = true; });
+            slots.push(s);
+            return s;
+        };
+        track(this.freebunkrLatest(page));
+        track(this.eromeHome(page));
+        track(this.findrHome(page, true));
+        track(this.dougaHome("new", page));
+        var tally = function () {
+            var doneN = 0, have = 0, count = 0;
+            for (var j = 0; j < slots.length; j++) {
+                if (!slots[j].done) continue;
+                doneN++;
+                if (slots[j].r && slots[j].r.list && slots[j].r.list.length) {
+                    have++;
+                    count += slots[j].r.list.length;
+                }
+            }
+            return { doneN: doneN, have: have, count: count };
+        };
+        // Si esce appena due servizi hanno album. Se non ne arriva nessuno si aspetta
+        // ancora un po', al massimo sei secondi, poi si mostra quello che c'è.
+        for (var i = 0; i < 40; i++) {
+            var st = tally();
+            if (st.doneN === slots.length) break;
+            if (st.have >= 2 && st.count >= 16) break;
+            if (i >= 16 && st.have >= 1) break;
+            await this.sleep(150);
+        }
+        var lists = [], next = false, any = false, pending = false;
+        for (var k = 0; k < slots.length; k++) {
+            if (!slots[k].done) pending = true;
+            var r = slots[k].r;
+            lists.push(r && r.list ? r.list : []);
+            if (r && r.list && r.list.length) any = true;
+            if (r && r.hasNextPage) next = true;
+        }
+        if (!any) throw new Error("Bunkr, Erome, findr e Gofile-douga non rispondono: forse sono bloccati dall'operatore");
+        return { list: this.mixThree(lists), hasNextPage: next || pending };
     }
 
     // Legge le schede mancanti dei gruppi e restituisce le loro card. Condiviso da
@@ -3421,7 +3446,7 @@ class DefaultExtension extends MProvider {
     // Ultimi album di findr. Gli album recenti sono spesso di provider che non apriamo
     // (es. turbo): scorriamo più pagine finché raccogliamo abbastanza album apribili,
     // così l'home non resta vuota. Il cursore prosegue tra una pagina Mangayomi e l'altra.
-    async findrHome(page) {
+    async findrHome(page, quick) {
         page = page || 1;
         var down = "findr.to non risponde: forse è bloccato dall'operatore";
         var self = this;
@@ -3429,7 +3454,7 @@ class DefaultExtension extends MProvider {
         if (page === 1) { this._findrCursor = 0; this._findrSeen = {}; }
         var seen = this._findrSeen || (this._findrSeen = {});
         var info = this.infoMap(), dirty = false, list = [];
-        var target = 18, fetched = 0, maxFetch = 6, moreOnSite = true, anyResponse = false;
+        var target = quick ? 24 : 18, fetched = 0, maxFetch = quick ? 1 : 6, moreOnSite = true, anyResponse = false;
         while (list.length < target && fetched < maxFetch && moreOnSite) {
             this._findrCursor = (this._findrCursor || 0) + 1;
             fetched++;
@@ -3447,8 +3472,10 @@ class DefaultExtension extends MProvider {
                 if (a.original_url) self._findrAlbum[String(a.id)] = String(a.original_url);
                 else if (!Object.prototype.hasOwnProperty.call(self._findrAlbum, String(a.id))) need.push(a.id);
             });
-            for (var i = 0; i < need.length; i += 3) {
-                await Promise.all(need.slice(i, i + 3).map(function (id) { return self.findrAlbumUrl(id); }));
+            if (!quick) {
+                for (var i = 0; i < need.length; i += 3) {
+                    await Promise.all(need.slice(i, i + 3).map(function (id) { return self.findrAlbumUrl(id); }));
+                }
             }
             albums.forEach(function (a) {
                 if (!a || self.blockedTitle(a.name)) return;
