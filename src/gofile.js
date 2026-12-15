@@ -8,7 +8,7 @@ const mangayomiSources = [
         "typeSource": "single",
         "isNsfw": true,
         "itemType": 1,
-        "version": "1.87.0",
+        "version": "1.88.0",
         "dateFormat": "",
         "dateFormatLocale": "",
         "pkgPath": "anime/src/it/gofile.js",
@@ -65,7 +65,7 @@ const FILES_TTL = 6 * 3600000;
 const READ_V = 2;
 const VIDEO_EXT = /\.(mp4|mkv|webm|mov|m4v|avi|ts|m3u8)$/i;
 const UA = "Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.0 Mobile/15E148 Safari/604.1";
-const VERSION = "1.87.0";
+const VERSION = "1.88.0";
 
 // La lista di una cartella la disegna il JavaScript di Gofile: la pagina si apre
 // nella WebView nascosta di Mangayomi, come nel browser, e lo script legge le righe.
@@ -1899,7 +1899,7 @@ class DefaultExtension extends MProvider {
         // «Album cinesi / coreani / thai / giapponesi» vale anche con una parola:
         // cerca su Tutti e tiene solo i titoli in quella lingua.
         var rec = this.selectValue(filters, "Consigliati");
-        if (rec === "zh" || rec === "ko" || rec === "sea" || rec === "ja" || rec === "ss" || rec === "pub" || rec === "exo" || rec === "it" || rec === "lisa") return this.chineseAlbums(q, page || 1, rec);
+        if (rec === "zh" || rec === "ko" || rec === "sea" || rec === "ja" || rec === "ss" || rec === "pub" || rec === "exo" || rec === "it" || rec === "hk") return this.chineseAlbums(q, page || 1, rec);
         if (!q && rec) { q = rec; if (mode === "douga" || mode === "bunkr-new") mode = "all"; }
         // gofile-douga non cerca per parola: mostra sempre novità/più visti (l'ordine
         // è nel filtro «Ordine Gofile-douga»), con o senza testo.
@@ -2469,7 +2469,7 @@ class DefaultExtension extends MProvider {
                 state: 0,
                 values: [
                     { type_name: "SelectOption", name: "— nessuno —", value: "" },
-                    { type_name: "SelectOption", name: "Lalisa", value: "lisa" },
+                    { type_name: "SelectOption", name: "Prostitute", value: "hk" },
                     { type_name: "SelectOption", name: "Album italiani", value: "it" },
                     { type_name: "SelectOption", name: "Album cinesi", value: "zh" },
                     { type_name: "SelectOption", name: "Album coreani", value: "ko" },
@@ -2593,7 +2593,7 @@ class DefaultExtension extends MProvider {
                     { type_name: "SelectOption", name: "113. 车震 · sesso in macchina", value: "车震" },
                 ],
             },
-            { type_name: "HeaderFilter", name: "Senza testo vedi gli ultimi album del filtro scelto. Con una parola cerchi. «Tutti» alterna Bunkr, Erome e findr. «Gofile-douga» sfoglia i video Gofile (non cerca per parola) e usa l'ordine qui sotto. «Consigliati»: in cima c’è Lalisa (live, fancam, concerti e i video soliti di Lisa dei Blackpink), poi Album italiani, Album cinesi (semplificato e tradizionale), coreani, thai (Thailandia, Vietnam, Filippine, Indonesia, Malesia, Cambogia, Laos, Myanmar) e giapponesi, poi Sissy asiatici, Esibizionismo cinese (solo titoli cinesi, in pubblico o all'aperto) ed Esibizionismo (pubblico e all'aperto, senza titoli asiatici). Bunkr, Erome e findr insieme. Gli altri termini cercano con il motore impostato in «Cosa cerco» (Album su Bunkr, Tutti, findr…). Un link incollato si apre subito." },
+            { type_name: "HeaderFilter", name: "Senza testo vedi gli ultimi album del filtro scelto. Con una parola cerchi. «Tutti» alterna Bunkr, Erome e findr. «Gofile-douga» sfoglia i video Gofile (non cerca per parola) e usa l'ordine qui sotto. «Consigliati»: in cima c’è Prostitute (hooker, escort, prostitute, squillo e gli equivalenti), poi Album italiani, Album cinesi (semplificato e tradizionale), coreani, thai (Thailandia, Vietnam, Filippine, Indonesia, Malesia, Cambogia, Laos, Myanmar) e giapponesi, poi Sissy asiatici, Esibizionismo cinese (solo titoli cinesi, in pubblico o all'aperto) ed Esibizionismo (pubblico e all'aperto, senza titoli asiatici). Bunkr, Erome e findr insieme. Gli altri termini cercano con il motore impostato in «Cosa cerco» (Album su Bunkr, Tutti, findr…). Un link incollato si apre subito." },
         ];
     }
 
@@ -2676,16 +2676,15 @@ class DefaultExtension extends MProvider {
         return false;
     }
 
-    // Lalisa, la cantante dei Blackpink. «Lisa» da sola non basta: ci sono troppe
-    // omonime. Se il titolo è lei (Lalisa, Manoban, Manobal, Blackpink), non si
-    // scarta per le altre parole che ci sono accanto. Non c'è una lista che la toglie.
-    lalisaTitle(name) {
+    // Prostitute, escort, hooker. Solo i termini che vogliono dire questo.
+    // Non entra un insulto generico, né un termine da minori o da costrizione.
+    hookerTitle(name) {
         var s = String(name || "");
         var low = s.toLowerCase();
-        if (/\b(lalisa|manoban|manobal|lisachella)\b/.test(low)) return true;
-        if (/리사|라리사|ラリサ|ลิซ่า|ลิซา|ลลิษา|มโนบาล|丽莎/.test(s)) return true;
-        if (/\blisa\b/.test(low) && /\b(blackpink|black pink|bp|coachella|fancam|fan cam|focus cam|blink|concert|stage|fanmeeting|encore|performance|money|rockstar|mama|inkigayo|melon|vm|dance practice|born again|moonlit|viva|vegas|caesars|caesar|residency|live|tour|alter ego|new woman|futw)\b/.test(low)) return true;
-        if (/직캠|콘서트|팬미팅|안무|라이브|블랙핑크/.test(s) && (/\blisa\b/.test(low) || /리사/.test(s))) return true;
+        if (/\b(hookers?|prostitutes?|prostitution|escorts?|call\s?girls?|streetwalkers?|courtesans?|brothels?|whorehouses?|sex workers?|working girls?|red light)\b/.test(low)) return true;
+        if (/\b(prostitut[ae]|squillo|lucciol[ae]|batton[ae]|marchettar[ae]|casa chiusa)\b/.test(low)) return true;
+        if (/\b(prostitu[eé]es?|p[eé]ripat[eé]ticiennes?|nutte|huren?|hure)\b/.test(low)) return true;
+        if (/妓女|娼妓|卖淫|賣淫|红灯区|紅燈區|娼婦|売春|ソープ|ヘルス|매춘|창녀|성매매|โสเภณี/.test(s)) return true;
         return false;
     }
 
@@ -2759,7 +2758,7 @@ class DefaultExtension extends MProvider {
             ss: ["伪娘", "女装", "男の娘", "여장", "偽娘", "女裝", "ニューハーフ", "男娘", "女装子", "여장남자", "药娘", "女装大佬", "女裝大佬", "オトコノ娘", "女装男子", "ladyboy", "asian femboy", "asian sissy", "crossdresser asian"],
             pub: ["人前露出", "户外露出", "野外露出", "戶外露出", "公园露出", "路边露出", "露出狂", "野战", "公共场所", "公共露出", "商场露出", "天台露出", "露出自拍", "户外自慰"],
             exo: ["public flashing", "public nudity", "outdoor nude", "nude in public", "exhibitionist", "outdoor sex", "dogging", "nude beach", "public sex", "public masturbation", "outdoor flashing", "flashing", "beach sex", "car flashing", "naked outdoors", "public blowjob", "nude in nature", "public exhibitionism"],
-            lisa: ["Lalisa", "Lalisa Manoban", "Lisa Manoban", "Lisa Manobal", "Lisa Blackpink", "Lisa Coachella", "lisachella", "Lalisa fancam", "BLACKPINK Lisa", "Lisa concert", "Lalisa live", "Lisa stage", "Lisa fanmeeting", "Lalisa performance", "Lisa MONEY", "Lisa Rockstar", "Lisa dance practice", "Lisa Inkigayo", "Lisa MAMA", "LISA Born Again", "VIVA LA LISA", "LISA Las Vegas", "LISA Caesars Palace", "리사 직캠", "라리사", "ลิซ่า", "ลลิษา มโนบาล", "丽莎", "Lisa Alter Ego", "Lisa New Woman"],
+            hk: ["hooker", "prostitute", "escort", "call girl", "streetwalker", "brothel", "courtesan", "prostituta", "squillo", "lucciola", "妓女", "娼妓", "娼婦", "売春", "매춘", "창녀", "prostituée", "nutte", "hure", "โสเภณี", "battona", "red light"],
             it: ["italy", "italiano", "italiana", "italian", "amatoriale", "pompino", "inculata", "moglie", "sborrata", "porno italiano", "tettona", "casalinga", "italiana amateur", "scopata", "figa", "troia", "cornuto", "bocchino", "italia", "coppia italiana", "fidanzata", "chiavata", "marito", "puttana", "zoccola", "napoletana", "romana", "onlyfans italiana", "onlyfans italian", "ragazza italiana", "ragazze italiane", "si spoglia", "nuda italiana", "code gemelle", "orecchie da gatto", "cosplay italiana", "stile giapponese"]
         };
         return empty[lang] || empty.zh;
@@ -2808,7 +2807,7 @@ class DefaultExtension extends MProvider {
         }
         var self = this;
         var runs = await Promise.all(seeds.map(function (seed) {
-            var hit = bag.lang === "pub" || bag.lang === "exo" || bag.lang === "it" || bag.lang === "lisa";
+            var hit = bag.lang === "pub" || bag.lang === "exo" || bag.lang === "it" || bag.lang === "hk";
             return self.allSearch(seed, pageNum, hit ? "hit" : "fast").then(function (r) { return r; }, function () { return null; });
         }));
         var lists = [], ok = 0, anyNext = false;
@@ -2826,7 +2825,7 @@ class DefaultExtension extends MProvider {
                 else if (bag.lang === "pub") { if (!this.publicChineseTitle(card.name)) continue; }
                 else if (bag.lang === "exo") { if (!this.publicOtherTitle(card.name)) continue; }
                 else if (bag.lang === "it") { if (!this.italianTitle(card.name)) continue; }
-                else if (bag.lang === "lisa") { if (!this.lalisaTitle(card.name)) continue; }
+                else if (bag.lang === "hk") { if (!this.hookerTitle(card.name)) continue; }
                 else if (this.albumLang(card.name) !== bag.lang) continue;
                 kept.push(card);
             }
