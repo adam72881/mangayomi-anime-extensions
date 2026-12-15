@@ -1,5 +1,9 @@
 # Novità
 
+## Gofile 1.98.0
+
+- **Popolari mostra gli album Bunkr con più video**, presi dall’indice di ricerca, non i link salvati sul telefono. La prima pagina ne ha una trentina, «Carica altri» va avanti. I link salvati restano sul telefono. La lista condivisa resta in Recenti.
+
 ## Gofile 1.97.0
 
 - **Album cinesi e giapponesi partono dalle ricerche grosse.** Cinesi: chinese (circa 10.000 video), 黑丝, 国产, china. Giapponesi: jav (circa 12.000), fc2, japanese. Il titolo è quello del file. Entra anche un titolo in inglese se dice chinese, china, jav, japanese o fc2, e le sigle tipo MASM-007. Prima la prima parola cinese era 网红 (22 video) e la giapponese 素人 (76), e l’inglese restava fuori. Il punto medio ・ in un titolo cinese non lo sposta più tra i giapponesi.
