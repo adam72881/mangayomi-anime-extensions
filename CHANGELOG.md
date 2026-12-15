@@ -1,5 +1,9 @@
 # Novità
 
+## Gofile 1.99.0
+
+- **Niente più «Salva sul telefono».** Nell’album resta solo «Salva nella lista condivisa». Un link incollato nelle impostazioni va nella lista condivisa, in Recenti.
+
 ## Gofile 1.98.0
 
 - **Popolari mostra gli album Bunkr con più video**, presi dall’indice di ricerca, non i link salvati sul telefono. La prima pagina ne ha una trentina, «Carica altri» va avanti. I link salvati restano sul telefono. La lista condivisa resta in Recenti.

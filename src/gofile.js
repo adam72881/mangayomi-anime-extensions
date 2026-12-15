@@ -8,7 +8,7 @@ const mangayomiSources = [
         "typeSource": "single",
         "isNsfw": true,
         "itemType": 1,
-        "version": "1.98.0",
+        "version": "1.99.0",
         "dateFormat": "",
         "dateFormatLocale": "",
         "pkgPath": "anime/src/it/gofile.js",
@@ -66,7 +66,7 @@ const FILES_TTL = 6 * 3600000;
 const READ_V = 2;
 const VIDEO_EXT = /\.(mp4|mkv|webm|mov|m4v|avi|ts|m3u8)$/i;
 const UA = "Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.0 Mobile/15E148 Safari/604.1";
-const VERSION = "1.98.0";
+const VERSION = "1.99.0";
 
 // La lista di una cartella la disegna il JavaScript di Gofile: la pagina si apre
 // nella WebView nascosta di Mangayomi, come nel browser, e lo script legge le righe.
@@ -668,6 +668,9 @@ class DefaultExtension extends MProvider {
             added.forEach(push);
             this.writeStore(STORE_ADD_N, String((parseInt(this.readStore(STORE_ADD_N), 10) || 0) + 1));
             this.writeStore(STORE_BATCH, JSON.stringify(added.map(function (a) { return a.code; })));
+            var pend = this.readJson(STORE_PUSH_PENDING, []) || [];
+            added.forEach(function (a) { if (a.code && pend.indexOf(a.code) === -1) pend.push(a.code); });
+            this.writeStore(STORE_PUSH_PENDING, JSON.stringify(pend));
         }
         var newName = links.length ? String(this.setting(renKey) || "").trim() : "";
         if (newName) {
@@ -1015,15 +1018,13 @@ class DefaultExtension extends MProvider {
     }
 
     countsTitle() {
-        var n = this.cachedRemote().length;
-        var m = this.readJson(STORE_LINKS, []).length;
-        return n + " nella lista condivisa · " + m + " su questo telefono";
+        return this.cachedRemote().length + " nella lista condivisa";
     }
 
     statusTitle() {
         var tok = this.remoteToken() ? "token ✓" : "token non impostato";
         var sp = this.shortPush();
-        var s = "ℹ️ " + this.cachedRemote().length + " link nella lista condivisa · " + this.readJson(STORE_LINKS, []).length + " su questo telefono · " + tok;
+        var s = "ℹ️ " + this.cachedRemote().length + " link nella lista condivisa · " + tok;
         return sp ? s + " · " + sp : s;
     }
 
@@ -1079,7 +1080,7 @@ class DefaultExtension extends MProvider {
         if (!add.length) {
             // Già nel documento: tolgo comunque dal telefono i codici scelti che ci sono.
             this.removeFromPhone(this.codesInText(codes, cur));
-            this.setPushStatus("Erano già nella lista: tolti dal telefono.");
+            this.setPushStatus("Erano già nella lista condivisa.");
             return true;
         }
         var next = cur.replace(/\s*$/, "") + "\n" + add.join("\n") + "\n";
@@ -1094,7 +1095,7 @@ class DefaultExtension extends MProvider {
                 // Il link è ora nel documento: lo tolgo dal telefono (si sposta in Recenti).
                 this.removeFromPhone(this.codesInText(codes, next));
                 this.writeStore(STORE_PUSH_AT, this.pushWhen());
-                this.setPushStatus("Aggiunti " + add.length + " link alla lista (tolti dal telefono). ✓");
+                this.setPushStatus("Aggiunti " + add.length + " link alla lista condivisa. ✓");
                 return true;
             }
             var sc = p && p.statusCode;
@@ -2201,9 +2202,7 @@ class DefaultExtension extends MProvider {
         chapters.reverse();
         if (codes.length === 1 && this.searchSaveKind(codes[0])) {
             var saves = this.saveRows(codes[0]);
-            var top = Date.now();
-            saves[0].dateUpload = String(top + 2000);
-            saves[1].dateUpload = String(top + 1000);
+            saves[0].dateUpload = String(Date.now() + 2000);
             chapters = saves.concat(chapters);
         }
 
@@ -2387,17 +2386,11 @@ class DefaultExtension extends MProvider {
         return String(t || "").replace(/\s+/g, " ").trim().slice(0, 60);
     }
 
-    // Due righe, una per elenco. Lo stato di ciascuna non dipende dall'altra.
+    // Una riga sola: la lista condivisa. Il salvataggio sul telefono non ha più una schermata.
     saveRows(code) {
-        var self = this, local = this.onPhone(code), remote = this.inShared(code);
-        var row = function (name, kind, have, ms) {
-            return self.chapterFields(name, "save:" + kind + ":" + code + (have ? ":have" : ""), "", ms);
-        };
-        var now = Date.now();
-        return [
-            row(local ? "✓ Già sul telefono" : "💾 Salva sul telefono", "local", local, now + 2000),
-            row(remote ? "✓ Già nella lista condivisa" : "🌐 Salva nella lista condivisa", "remote", remote, now + 1000),
-        ];
+        var remote = this.inShared(code);
+        var name = remote ? "✓ Già nella lista condivisa" : "🌐 Salva nella lista condivisa";
+        return [this.chapterFields(name, "save:remote:" + code + (remote ? ":have" : ""), "", Date.now())];
     }
 
     addLocalLink(code, name) {
@@ -2446,12 +2439,7 @@ class DefaultExtension extends MProvider {
         var kind = colon < 0 ? "" : body.slice(0, colon);
         var code = colon < 0 ? "" : body.slice(colon + 1);
         if (!code) throw new Error("Salvataggio non riuscito.");
-        if (kind === "local") {
-            if (have || this.onPhone(code)) throw new Error("È già salvato sul telefono.");
-            this.addLocalLink(code, this.saveTitle(code));
-            throw new Error("✅ Salvato sul telefono.");
-        }
-        if (kind === "remote") {
+        if (kind === "local" || kind === "remote") {
             if (have || this.inShared(code)) throw new Error("È già nella lista condivisa: lo trovi in Recenti");
             await this.pushSharedOnly(code, this.saveTitle(code));
             throw new Error("✅ Aggiunto alla lista condivisa: lo trovi in Recenti");
@@ -3662,7 +3650,7 @@ class DefaultExtension extends MProvider {
             key: this.addKey(),
             editTextPreference: {
                 title: "➕ Salva un link: incolla il link, poi | e il nome",
-                summary: "Scrivi un link Gofile, Bunkr (album /a/… o video /f/…), filester o pixeldrain (/u/… o lista /l/…), e se vuoi il nome dopo una barra: link | nome. Il link resta salvato sul telefono.",
+                summary: "Scrivi un link Gofile, Bunkr (album /a/… o video /f/…), filester o pixeldrain (/u/… o lista /l/…), e se vuoi il nome dopo una barra: link | nome. Va nella lista condivisa, in Recenti.",
                 value: "",
                 dialogTitle: "Salva un link",
                 dialogMessage: "Link Gofile, Bunkr, filester o pixeldrain, poi una barra verticale e il nome della scheda (facoltativo). Es. https://gofile.io/d/XXXX | I miei video",
@@ -3751,7 +3739,7 @@ class DefaultExtension extends MProvider {
                     key: this.pushKey(links),
                     multiSelectListPreference: {
                         title: this.addTitle(),
-                        summary: this.addTitle() + "\n\n" + (this.pushStatus() ? this.pushStatus() + "\n\n" : "") + tokenNote + "Spunta i link del telefono da mettere nella lista condivisa. «✓ già condiviso» è già nel file e non si reinvia. Vengono scritti quando riapri Popolari, Recenti o la ricerca.",
+                        summary: this.addTitle() + "\n\n" + (this.pushStatus() ? this.pushStatus() + "\n\n" : "") + tokenNote + "Spunta i link da mettere nella lista condivisa. «✓ già condiviso» è già nel file e non si reinvia. Vengono scritti quando riapri Popolari, Recenti o la ricerca.",
                         entries: newest.map(function (l) { return (shared[l.code] ? "✓ già condiviso · " : "") + label(l); }),
                         entryValues: newest.map(function (l) { return l.code; }),
                         values: [],
@@ -3761,9 +3749,9 @@ class DefaultExtension extends MProvider {
                 prefs.push({
                     key: "gofile_push_info_" + this._hash(this.addTitle()),
                     editTextPreference: {
-                        title: this.addTitle() + " · prima salva un link sul telefono",
-                        summary: this.addTitle() + "\n\n" + (this.pushStatus() ? this.pushStatus() + " " : "") + "Prima salva qualche link con «➕ Salva un link».",
-                        value: "", dialogTitle: "Lista condivisa", dialogMessage: "Nessun link del telefono da aggiungere.",
+                        title: this.addTitle(),
+                        summary: this.addTitle() + "\n\n" + (this.pushStatus() ? this.pushStatus() + " " : "") + "Incolla un link con «➕ Salva un link»: va nella lista condivisa.",
+                        value: "", dialogTitle: "Lista condivisa", dialogMessage: "Nessun link in attesa.",
                     },
                 });
             }
