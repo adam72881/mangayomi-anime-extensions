@@ -8,7 +8,7 @@ const mangayomiSources = [
         "typeSource": "single",
         "isNsfw": true,
         "itemType": 1,
-        "version": "1.95.0",
+        "version": "1.96.0",
         "dateFormat": "",
         "dateFormatLocale": "",
         "pkgPath": "anime/src/it/gofile.js",
@@ -66,7 +66,7 @@ const FILES_TTL = 6 * 3600000;
 const READ_V = 2;
 const VIDEO_EXT = /\.(mp4|mkv|webm|mov|m4v|avi|ts|m3u8)$/i;
 const UA = "Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.0 Mobile/15E148 Safari/604.1";
-const VERSION = "1.95.0";
+const VERSION = "1.96.0";
 
 // La lista di una cartella la disegna il JavaScript di Gofile: la pagina si apre
 // nella WebView nascosta di Mangayomi, come nel browser, e lo script legge le righe.
@@ -2527,7 +2527,7 @@ class DefaultExtension extends MProvider {
                     { type_name: "SelectOption", name: "Album coreani", value: "ko" },
                     { type_name: "SelectOption", name: "Album thai", value: "sea" },
                     { type_name: "SelectOption", name: "Album giapponesi", value: "ja" },
-                    { type_name: "SelectOption", name: "Sissy asiatici", value: "ss" },
+                    { type_name: "SelectOption", name: "Sissy", value: "ss" },
                     { type_name: "SelectOption", name: "Esibizionismo cinese", value: "pub" },
                     { type_name: "SelectOption", name: "Esibizionismo", value: "exo" },
                     { type_name: "SelectOption", name: "1. 黑丝 · calze nere", value: "黑丝" },
@@ -2645,7 +2645,7 @@ class DefaultExtension extends MProvider {
                     { type_name: "SelectOption", name: "113. 车震 · sesso in macchina", value: "车震" },
                 ],
             },
-            { type_name: "HeaderFilter", name: "Senza testo vedi gli ultimi album del filtro scelto. Con una parola cerchi. «Tutti» alterna Bunkr, Erome e findr. «Gofile-douga» sfoglia i video Gofile (non cerca per parola) e usa l'ordine qui sotto. «Consigliati»: in cima c’è Video estremi (anale estremo, fisting, dilatazioni, gaping, prolasso e il resto che è troppo), poi Prostitute (hooker, escort, prostitute, squillo e gli equivalenti), poi Album italiani, Album cinesi (semplificato e tradizionale), coreani, thai (Thailandia, Vietnam, Filippine, Indonesia, Malesia, Cambogia, Laos, Myanmar) e giapponesi, poi Sissy asiatici, Esibizionismo cinese (solo titoli cinesi, in pubblico o all'aperto) ed Esibizionismo (pubblico e all'aperto, senza titoli asiatici). Bunkr, Erome e findr insieme. Gli altri termini cercano con il motore impostato in «Cosa cerco» (Album su Bunkr, Tutti, findr…). Un link incollato si apre subito." },
+            { type_name: "HeaderFilter", name: "Senza testo vedi gli ultimi album del filtro scelto. Con una parola cerchi. «Tutti» alterna Bunkr, Erome e findr. «Gofile-douga» sfoglia i video Gofile (non cerca per parola) e usa l'ordine qui sotto. «Consigliati»: in cima c’è Video estremi (anale estremo, fisting, dilatazioni, gaping, prolasso e il resto che è troppo), poi Prostitute (hooker, escort, prostitute, squillo e gli equivalenti), poi Album italiani, Album cinesi (semplificato e tradizionale), coreani, thai (Thailandia, Vietnam, Filippine, Indonesia, Malesia, Cambogia, Laos, Myanmar) e giapponesi, poi Sissy (sissy, femboy, 伪娘, 女装 e gli equivalenti), Esibizionismo cinese (titoli cinesi con 露出 o in pubblico) ed Esibizionismo (pubblico e all'aperto, senza titoli asiatici). Bunkr, Erome e findr insieme. Gli altri termini cercano con il motore impostato in «Cosa cerco» (Album su Bunkr, Tutti, findr…). Un link incollato si apre subito." },
         ];
     }
 
@@ -2760,15 +2760,13 @@ class DefaultExtension extends MProvider {
         return false;
     }
 
-    // Sissy, femboy, 伪娘, 女装, 男の娘, 여장. Il termine inglese da solo non basta:
-    // senza scrittura asiatica resta fuori (quelli occidentali).
+    // Sissy, femboy, 伪娘, 女装, 男の娘, 여장. Vale anche il termine inglese da solo:
+    // su Bunkr «sissy» e «femboy» sono migliaia di video.
     asianSissyTitle(name) {
         var s = String(name || "");
         var low = s.toLowerCase();
-        if (/伪娘|女装|偽娘|女裝|男娘|男の娘|女装子|ニューハーフ|여장|여장자|오토코노코/.test(s)) return true;
-        if (!/sissy|femboy|otokonoko|crossdress|newhalf/.test(low)) return false;
-        var lang = this.albumLang(s);
-        return lang === "zh" || lang === "ko" || lang === "ja";
+        if (/伪娘|女装|偽娘|女裝|男娘|男の娘|女装子|ニューハーフ|여장|여장자|오토코노코|药娘|女装大佬|女裝大佬|オトコノ娘|女装男子/.test(s)) return true;
+        return /\b(sissies|sissy|femboys?|otokonoko|crossdress(?:ers?|ing)?|newhalfs?|ladyboys?)\b/.test(low);
     }
 
     // In pubblico o all'aperto. «public» da solo non basta: ci vuole anche
@@ -2776,7 +2774,7 @@ class DefaultExtension extends MProvider {
     publicTheme(name) {
         var s = String(name || "");
         var low = s.toLowerCase();
-        if (/人前|户外|戶外|野外|公园露出|路边露出|街上露出|露出挑战|露出挑戰|露出プレイ|야외/.test(s)) return true;
+        if (/露出|人前|户外|戶外|野外|公园露出|路边露出|街上露出|露出挑战|露出挑戰|露出プレイ|야외/.test(s)) return true;
         if (/\bdogging\b/.test(low)) return true;
         if (/\b(nude|naked)\s+(in\s+)?(public|outdoor|outside|beach)\b/.test(low)) return true;
         if (/\b(public|outdoor|outside)\s+(nude|nudity|naked|sex|flash|flashing|exhibition|masturbat)/.test(low)) return true;
@@ -2827,8 +2825,8 @@ class DefaultExtension extends MProvider {
             ko: ["한국야동", "몸매", "BJ", "한국", "야동", "섹시", "여친", "성인", "노출", "한국성인", "korean", "korean bj", "korean amateur", "韩国", "韓國"],
             sea: ["ไทย", "thai", "pinay", "bokep", "việt", "viet", "indo", "melayu", "pinoy", "filipina", "vietnamese", "indonesia", "myanmar", "เย็ด", "สาวไทย", "thai amateur", "vietnamese amateur", "filipina amateur", "malay", "khmer", "laos", "bokep indo", "ladyboy"],
             ja: ["素人", "無修正", "個人撮影", "巨乳", "人妻", "美脚", "日本人", "ハメ撮り", "美女", "ギャル", "素人ナンパ", "エロ動画", "japanese", "jav uncensored", "熟女", "japanese amateur", "gravure", "痴女", "ツインテール"],
-            ss: ["伪娘", "女装", "男の娘", "여장", "偽娘", "女裝", "ニューハーフ", "男娘", "女装子", "여장남자", "药娘", "女装大佬", "女裝大佬", "オトコノ娘", "女装男子", "ladyboy", "asian femboy", "asian sissy", "crossdresser asian"],
-            pub: ["人前露出", "户外露出", "野外露出", "戶外露出", "公园露出", "路边露出", "露出狂", "野战", "公共场所", "公共露出", "商场露出", "天台露出", "露出自拍", "户外自慰"],
+            ss: ["sissy", "femboy", "伪娘", "女装", "crossdresser", "ladyboy", "男の娘", "여장", "偽娘", "女裝", "ニューハーフ", "男娘", "女装子", "여장남자", "药娘", "女装大佬", "女裝大佬", "オトコノ娘", "女装男子", "asian femboy", "asian sissy", "crossdresser asian"],
+            pub: ["露出", "人前露出", "户外露出", "野外露出", "戶外露出", "公园露出", "路边露出", "露出狂", "野战", "公共场所", "公共露出", "商场露出", "天台露出", "露出自拍", "户外自慰"],
             exo: ["public flashing", "public nudity", "outdoor nude", "nude in public", "exhibitionist", "outdoor sex", "dogging", "nude beach", "public sex", "public masturbation", "outdoor flashing", "flashing", "beach sex", "car flashing", "naked outdoors", "public blowjob", "nude in nature", "public exhibitionism"],
             hk: ["hooker", "prostitute", "escort", "call girl", "street hooker", "street prostitute", "streetwalker", "prostituta di strada", "high class escort", "celebrity escort", "brothel", "courtesan", "prostituta", "squillo", "lucciola", "妓女", "娼妓", "娼婦", "売春", "매춘", "창녀", "prostituée", "nutte", "hure", "โสเภณี", "battona", "red light", "working girl", "sex worker", "callgirl"],
             xt: ["kittyy25", "extreme anal", "anal fisting", "fisting", "gaping", "anal prolapse", "prolapse", "anal dilation", "dilation", "extreme insertion", "anal gape", "gape", "rosebud anal", "speculum", "tunnel plug", "wrecked hole", "xxl anal", "elbow deep", "anal stretching", "anale estremo", "dilatazione anale", "video estremi", "拳交", "扩肛", "脱肛", "アナル拡張"],
@@ -2889,10 +2887,9 @@ class DefaultExtension extends MProvider {
             }
         };
         var guard = 0;
-        var rounds = page <= 1 ? 2 : 6;
+        var rounds = page <= 1 ? 4 : 6;
         while (guard < rounds && !bag.done) {
             take();
-            if (page <= 1 && list.length >= 8) break;
             if (list.length >= size) break;
             guard++;
             var before = bag.raw.length;
@@ -2926,7 +2923,7 @@ class DefaultExtension extends MProvider {
         }
         var self = this;
         var runs = await Promise.all(seeds.map(function (seed) {
-            var hit = bag.lang === "pub" || bag.lang === "exo" || bag.lang === "it" || bag.lang === "hk" || bag.lang === "xt";
+            var hit = bag.lang === "pub" || bag.lang === "exo" || bag.lang === "it" || bag.lang === "hk" || bag.lang === "xt" || bag.lang === "ss";
             return self.allSearch(seed, pageNum, hit ? "hit" : "fast").then(function (r) { return r; }, function () { return null; });
         }));
         var lists = [], ok = 0, anyNext = false;
@@ -3181,6 +3178,23 @@ class DefaultExtension extends MProvider {
         return { list: parsed.list, hasNextPage: parsed.raw >= 36 };
     }
 
+    // Prima la richiesta diretta. Sul telefono a volte non parte (l'errore è proprio
+    // questo): allora la stessa pagina si legge dal browser interno.
+    async dougaBody(url) {
+        var res = null;
+        try {
+            res = await this.withTimeout(this.client.get(url, { "User-Agent": UA, "Accept": "application/json", "Referer": "https://gofile-douga.com/" }), 20000);
+        } catch (e) { res = null; }
+        if (res && res.statusCode === 200 && res.body && String(res.body).indexOf("{") !== -1) return String(res.body);
+        if (typeof evaluateJavascriptViaWebview !== "function") return "";
+        try {
+            var raw = await evaluateJavascriptViaWebview(url, { "User-Agent": UA }, ["(function(){var t='';try{t=(document.body&&(document.body.innerText||document.body.textContent))||'';}catch(e){}t=String(t||'').trim();if(t.charAt(0)!=='{'){var p=document.querySelector('pre');if(p)t=String(p.textContent||'').trim();}return t;})()"], 25);
+            raw = String(raw || "").trim();
+            if (raw.charAt(0) === '"') { try { raw = JSON.parse(raw); } catch (e2) {} }
+            return String(raw || "");
+        } catch (e3) { return ""; }
+    }
+
     // gofile-douga.com: classifica/novità di video Gofile presi da X (Twitter).
     // Ogni voce è già un codice Gofile, quindi si apre con il flusso Gofile normale.
     // Il sito non ha ricerca per parola: si sfoglia e basta (paginazione per offset).
@@ -3192,12 +3206,13 @@ class DefaultExtension extends MProvider {
         else if (order === "24h") ep = "rankings?tab=24h";
         else if (order === "3d") ep = "rankings?tab=3d";
         var down = "gofile-douga non risponde: forse è bloccato dall'operatore";
-        var limit = 25, offset = (page - 1) * limit, self = this, res;
+        var limit = 25, offset = (page - 1) * limit, self = this;
         var sep = ep.indexOf("?") >= 0 ? "&" : "?";
-        try { res = await this.withTimeout(this.client.get("https://gofile-douga.com/api/" + ep + sep + "offset=" + offset + "&limit=" + limit, { "User-Agent": UA, "Accept": "application/json" }), 20000); } catch (e) { throw new Error(down); }
-        if (!res || res.statusCode !== 200) throw new Error(down);
+        var url = "https://gofile-douga.com/api/" + ep + sep + "offset=" + offset + "&limit=" + limit;
+        var body = await this.dougaBody(url);
         var data = null;
-        try { data = JSON.parse(String(res.body || "")); } catch (e) { throw new Error(down); }
+        try { data = JSON.parse(body || ""); } catch (e) { data = null; }
+        if (!data || !data.items) throw new Error(down);
         var items = (data && data.items) || [];
         var info = this.infoMap(), dirty = false, list = [];
         items.forEach(function (it) {
