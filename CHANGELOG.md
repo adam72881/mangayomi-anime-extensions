@@ -1,5 +1,9 @@
 # Novità
 
+## Gofile 1.93.0
+
+- **L’album Kittyy25 con tanti video ora si vede.** Su Bunkr si scrive kittyy25, non kittu25. L’album grande si chiama Kittyy25 e ha 139 video, ma i file sono solo un numero: la lista lo saltava. Ora gli album col suo nome escono per primi, col numero di video: Kittyy25 (139), kittyy25_stripchat (73), Kittyy25 - Dopamin3 (72). Gli album di altri, dove c’è solo un suo video in mezzo, restano fuori.
+
 ## Gofile 1.92.0
 
 - **Video estremi include kittyy25.** Su Bunkr ci sono centinaia di suoi video, ma il file si chiama solo kittyy25 e la data, senza fisting né dilatazione: prima restavano fuori. Ora è la prima ricerca, così i suoi album escono subito. Entra solo quel nome, non kitty o kittyy da soli.
