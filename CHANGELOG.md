@@ -1,5 +1,9 @@
 # Novità
 
+## Gofile 1.88.0
+
+- **Lalisa tolta.** Al suo posto, in cima ai Consigliati, c’è Prostitute. I termini sono hooker, prostitute, escort, call girl, streetwalker, brothel, courtesan, prostituta, squillo, lucciola, battona, red light, 妓女, 娼妓, 娼婦, 売春, 매춘, 창녀, prostituée, nutte, hure, โสเภณี. Non ci sono i termini da minori né quelli da costrizione.
+
 ## Gofile 1.87.0
 
 - **Lalisa: il residency di Las Vegas e i nomi nelle altre lingue.** Cerca VIVA LA LISA, LISA Las Vegas, LISA Caesars Palace, 리사 직캠, 라리사, ลิซ่า, ลลิษา มโนบาล e 丽莎. Accanto a Lisa entrano anche viva, vegas, caesars, residency, live e tour, più Alter Ego e New Woman. 丽莎 è un nome cinese comune: può entrare anche un’altra Lisa.
