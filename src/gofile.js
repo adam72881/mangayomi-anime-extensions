@@ -8,7 +8,7 @@ const mangayomiSources = [
         "typeSource": "single",
         "isNsfw": true,
         "itemType": 1,
-        "version": "1.91.0",
+        "version": "1.92.0",
         "dateFormat": "",
         "dateFormatLocale": "",
         "pkgPath": "anime/src/it/gofile.js",
@@ -65,7 +65,7 @@ const FILES_TTL = 6 * 3600000;
 const READ_V = 2;
 const VIDEO_EXT = /\.(mp4|mkv|webm|mov|m4v|avi|ts|m3u8)$/i;
 const UA = "Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.0 Mobile/15E148 Safari/604.1";
-const VERSION = "1.91.0";
+const VERSION = "1.92.0";
 
 // La lista di una cartella la disegna il JavaScript di Gofile: la pagina si apre
 // nella WebView nascosta di Mangayomi, come nel browser, e lo script legge le righe.
@@ -2743,6 +2743,7 @@ class DefaultExtension extends MProvider {
         if (/\b(tunnel plug|wrecked hole|ruined hole|anal destruction|xxl anal|xxl dildo|extreme insertions?|anal stretch\w*)\b/.test(t)) return true;
         if (/\b(anale estrem\w*|estremo anale|video estrem\w*|porno estrem\w*)\b/.test(t)) return true;
         if (/\bextreme\b/.test(t) && /\b(anal|anale|fisting|fisted|insertions?|gapes?|gaping|dilations?)\b/.test(t)) return true;
+        if (/\bkittyy25\b/.test(t)) return true;
         return false;
     }
 
@@ -2829,7 +2830,7 @@ class DefaultExtension extends MProvider {
             pub: ["人前露出", "户外露出", "野外露出", "戶外露出", "公园露出", "路边露出", "露出狂", "野战", "公共场所", "公共露出", "商场露出", "天台露出", "露出自拍", "户外自慰"],
             exo: ["public flashing", "public nudity", "outdoor nude", "nude in public", "exhibitionist", "outdoor sex", "dogging", "nude beach", "public sex", "public masturbation", "outdoor flashing", "flashing", "beach sex", "car flashing", "naked outdoors", "public blowjob", "nude in nature", "public exhibitionism"],
             hk: ["hooker", "prostitute", "escort", "call girl", "street hooker", "street prostitute", "streetwalker", "prostituta di strada", "high class escort", "celebrity escort", "brothel", "courtesan", "prostituta", "squillo", "lucciola", "妓女", "娼妓", "娼婦", "売春", "매춘", "창녀", "prostituée", "nutte", "hure", "โสเภณี", "battona", "red light", "working girl", "sex worker", "callgirl"],
-            xt: ["extreme anal", "anal fisting", "fisting", "gaping", "anal prolapse", "prolapse", "anal dilation", "dilation", "extreme insertion", "anal gape", "gape", "rosebud anal", "speculum", "tunnel plug", "wrecked hole", "xxl anal", "elbow deep", "anal stretching", "anale estremo", "dilatazione anale", "video estremi", "拳交", "扩肛", "脱肛", "アナル拡張"],
+            xt: ["kittyy25", "extreme anal", "anal fisting", "fisting", "gaping", "anal prolapse", "prolapse", "anal dilation", "dilation", "extreme insertion", "anal gape", "gape", "rosebud anal", "speculum", "tunnel plug", "wrecked hole", "xxl anal", "elbow deep", "anal stretching", "anale estremo", "dilatazione anale", "video estremi", "拳交", "扩肛", "脱肛", "アナル拡張"],
             it: ["italy", "italiano", "italiana", "italian", "amatoriale", "pompino", "inculata", "moglie", "sborrata", "porno italiano", "tettona", "casalinga", "italiana amateur", "scopata", "figa", "troia", "cornuto", "bocchino", "italia", "coppia italiana", "fidanzata", "chiavata", "marito", "puttana", "zoccola", "napoletana", "romana", "onlyfans italiana", "onlyfans italian", "ragazza italiana", "ragazze italiane", "si spoglia", "nuda italiana", "code gemelle", "orecchie da gatto", "cosplay italiana", "stile giapponese"]
         };
         return empty[lang] || empty.zh;

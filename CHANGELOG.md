@@ -1,5 +1,9 @@
 # Novità
 
+## Gofile 1.92.0
+
+- **Video estremi include kittyy25.** Su Bunkr ci sono centinaia di suoi video, ma il file si chiama solo kittyy25 e la data, senza fisting né dilatazione: prima restavano fuori. Ora è la prima ricerca, così i suoi album escono subito. Entra solo quel nome, non kitty o kittyy da soli.
+
 ## Gofile 1.91.0
 
 - **Video estremi in Consigliati**, in cima. Anale estremo, fisting, dilatazioni, gaping, prolasso, rosebud, speculum, tunnel plug, inserimenti enormi. Il titolo è quello del file, perché l’album spesso ha solo il nome di chi carica. «extreme» da solo resta fuori. Le prime ricerche sono extreme anal, anal fisting e fisting: su Bunkr sono migliaia di video. Anale estremo, dilatazione anale e video estremi sono cercati lo stesso, anche se oggi l’indice non ha quelle frasi in italiano.
