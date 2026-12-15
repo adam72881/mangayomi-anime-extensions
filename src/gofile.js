@@ -8,7 +8,7 @@ const mangayomiSources = [
         "typeSource": "single",
         "isNsfw": true,
         "itemType": 1,
-        "version": "1.99.0",
+        "version": "2.0.0",
         "dateFormat": "",
         "dateFormatLocale": "",
         "pkgPath": "anime/src/it/gofile.js",
@@ -66,7 +66,7 @@ const FILES_TTL = 6 * 3600000;
 const READ_V = 2;
 const VIDEO_EXT = /\.(mp4|mkv|webm|mov|m4v|avi|ts|m3u8)$/i;
 const UA = "Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.0 Mobile/15E148 Safari/604.1";
-const VERSION = "1.99.0";
+const VERSION = "2.0.0";
 
 // La lista di una cartella la disegna il JavaScript di Gofile: la pagina si apre
 // nella WebView nascosta di Mangayomi, come nel browser, e lo script legge le righe.
@@ -1810,9 +1810,9 @@ class DefaultExtension extends MProvider {
         }
     }
 
-    // Popolari: gli album Bunkr con più video, dall'indice di ricerca (non i link
-    // salvati sul telefono). La sincronizzazione della lista condivisa resta,
-    // perché è aprendo questa schermata che parte la scrittura in coda.
+    // Popolari: gli album Bunkr più recenti, in ordine di data. Cambiano spesso.
+    // L'indice di ricerca invece tiene sempre i più grossi. La sincronizzazione
+    // della lista condivisa resta, perché è aprendo questa schermata che parte.
     async getPopular(page) {
         page = page || 1;
         if (page <= 1) {
@@ -1822,7 +1822,7 @@ class DefaultExtension extends MProvider {
             try { await this.withTimeout(this.settleRemote(), 4000); } catch (e) {}
             try { Promise.resolve(this.refreshRemote()).catch(function () {}); } catch (e) {}
         }
-        return this.bunkrSearch("", page, "album");
+        return this.freebunkrLatest(page);
     }
 
     // Legge le schede mancanti dei gruppi e restituisce le loro card. Condiviso da

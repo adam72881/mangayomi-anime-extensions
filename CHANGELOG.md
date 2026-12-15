@@ -1,5 +1,9 @@
 # Novità
 
+## Gofile 2.0.0
+
+- **Popolari mostra gli album Bunkr più recenti**, non quelli con più video. La prima pagina ne ha 60, la seconda altri 60, nessuno in comune. «Carica altri» va avanti. La lista cambia quando ne arrivano di nuovi.
+
 ## Gofile 1.99.0
 
 - **Niente più «Salva sul telefono».** Nell’album resta solo «Salva nella lista condivisa». Un link incollato nelle impostazioni va nella lista condivisa, in Recenti.
