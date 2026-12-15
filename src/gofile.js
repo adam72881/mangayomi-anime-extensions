@@ -8,7 +8,7 @@ const mangayomiSources = [
         "typeSource": "single",
         "isNsfw": true,
         "itemType": 1,
-        "version": "1.92.0",
+        "version": "1.93.0",
         "dateFormat": "",
         "dateFormatLocale": "",
         "pkgPath": "anime/src/it/gofile.js",
@@ -65,7 +65,7 @@ const FILES_TTL = 6 * 3600000;
 const READ_V = 2;
 const VIDEO_EXT = /\.(mp4|mkv|webm|mov|m4v|avi|ts|m3u8)$/i;
 const UA = "Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.0 Mobile/15E148 Safari/604.1";
-const VERSION = "1.92.0";
+const VERSION = "1.93.0";
 
 // La lista di una cartella la disegna il JavaScript di Gofile: la pagina si apre
 // nella WebView nascosta di Mangayomi, come nel browser, e lo script legge le righe.
@@ -2743,7 +2743,7 @@ class DefaultExtension extends MProvider {
         if (/\b(tunnel plug|wrecked hole|ruined hole|anal destruction|xxl anal|xxl dildo|extreme insertions?|anal stretch\w*)\b/.test(t)) return true;
         if (/\b(anale estrem\w*|estremo anale|video estrem\w*|porno estrem\w*)\b/.test(t)) return true;
         if (/\bextreme\b/.test(t) && /\b(anal|anale|fisting|fisted|insertions?|gapes?|gaping|dilations?)\b/.test(t)) return true;
-        if (/\bkittyy25\b/.test(t)) return true;
+        if (/\bkittyy25\b/.test(t) || /\bkittu25\b/.test(t)) return true;
         return false;
     }
 
@@ -2945,12 +2945,65 @@ class DefaultExtension extends MProvider {
         return (v === "12h" || v === "24h" || v === "3d") ? v : "new";
     }
 
+    // Gli album di kittyy25. Il più grande, «Kittyy25» con 139 video, ha i file
+    // chiamati solo con un numero: la ricerca normale lo saltava. Qui si guardano
+    // tutte le pagine e si tiene l'album se il nome è il suo, i più pieni prima.
+    async bunkrKittyAlbums(page) {
+        if (page > 1) return { list: [], hasNextPage: false };
+        var self = this;
+        var down = "Il sito di ricerca Bunkr (bunkrsearch.link) non risponde: forse è bloccato dall'operatore";
+        var q = "kittyy25";
+        var bodies = await Promise.all([1, 2, 3, 4, 5, 6, 7].map(function (n) {
+            var url = "https://" + BUNKR_SEARCH_HOST + "/api/search?q=" + encodeURIComponent(q) + "&page=" + n;
+            return self.client.get(url, { "User-Agent": UA }).then(function (res) { return res; }, function () { return null; });
+        }));
+        if (!bodies[0] || bodies[0].statusCode !== 200) throw new Error(down);
+        var albums = {};
+        for (var i = 0; i < bodies.length; i++) {
+            var res = bodies[i];
+            if (!res || res.statusCode !== 200) continue;
+            var data = null;
+            try { data = JSON.parse(String(res.body || "")); } catch (e) { continue; }
+            var rows = (data && data.results) || [];
+            for (var j = 0; j < rows.length; j++) {
+                var r = rows[j];
+                var isVideo = r.ext === "Video" || /^video\//.test(String(r.mime || ""));
+                if (!isVideo || !r.album_slug) continue;
+                var albumName = self.decodeHtml(r.album_name || "");
+                var key = albumName.toLowerCase().replace(/[^a-z0-9]+/g, " ").replace(/\s+/g, " ").trim();
+                if (!/(^| )kittyy25( |$)/.test(key)) continue;
+                if (self.blockedTitle(albumName)) continue;
+                var count = parseInt(r.file_count, 10) || 0;
+                var prev = albums[r.album_slug];
+                if (!prev || count > prev.count) albums[r.album_slug] = { name: albumName, count: count, thumb: self.absHttp(r.thumbnail), slug: r.album_slug };
+            }
+        }
+        var arr = [];
+        for (var slug in albums) arr.push(albums[slug]);
+        arr.sort(function (a, b) { return b.count - a.count; });
+        var info = this.infoMap(), dirty = false, list = [];
+        for (var k = 0; k < arr.length; k++) {
+            var a = arr[k];
+            var code = "bk~a~" + a.slug;
+            var name = a.name + (a.count > 1 ? " · " + a.count + " video" : "");
+            var thumb = a.thumb;
+            if (!info[code] || info[code].name !== name || (thumb && info[code].image !== thumb)) {
+                info[code] = { name: name, image: thumb };
+                dirty = true;
+            }
+            list.push({ name: name, imageUrl: thumb, link: self.cardPath(code) });
+        }
+        if (dirty) this.writeStore(STORE_INFO, JSON.stringify(info));
+        return { list: list, hasNextPage: false };
+    }
+
     // Ricerca su bunkrsearch.link (API JSON, nessun anti-bot). kind: «album» o «video».
     // Si usa sempre l'endpoint dei file (che dice il tipo), così si mostrano solo i VIDEO:
     // in modalità «video» i singoli file, in modalità «album» gli album che hanno video
     // (raggruppati). Gli album di sole foto non compaiono.
     async bunkrSearch(q, page, kind) {
         page = page || 1;
+        if (kind !== "video" && String(q || "").replace(/[^a-z0-9]/gi, "").toLowerCase() === "kittyy25") return await this.bunkrKittyAlbums(page);
         var url = "https://" + BUNKR_SEARCH_HOST + "/api/search?q=" + encodeURIComponent(q) + "&page=" + page;
         var res;
         var down = "Il sito di ricerca Bunkr (bunkrsearch.link) non risponde: forse è bloccato dall'operatore";
