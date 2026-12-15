@@ -1,5 +1,9 @@
 # Novità
 
+## Gofile 1.94.0
+
+- **«Carica altri» aggiunge gli album.** Nei Consigliati la prima pagina si ferma appena ha qualche scheda. La pagina dopo partiva dal numero 24: se ce n’erano 10, tornava vuota e quegli album si vedevano solo uscendo e rientrando. Ora continua dall’ultimo già visto.
+
 ## Gofile 1.93.0
 
 - **L’album Kittyy25 con tanti video ora si vede.** Su Bunkr si scrive kittyy25, non kittu25. L’album grande si chiama Kittyy25 e ha 139 video, ma i file sono solo un numero: la lista lo saltava. Ora gli album col suo nome escono per primi, col numero di video: Kittyy25 (139), kittyy25_stripchat (73), Kittyy25 - Dopamin3 (72). Gli album di altri, dove c’è solo un suo video in mezzo, restano fuori.
