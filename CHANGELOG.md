@@ -1,5 +1,10 @@
 # Novità
 
+## Gofile 1.95.0
+
+- **«Carica altri» non rimette gli album già visti.** Quelli già dati restano segnati, anche se la pagina dopo riparte da capo. Ne arrivano solo di nuovi.
+- **Gofile-douga torna a aprirsi.** Se in Consigliati c’era un album scelto, douga restava su quella lista. Ora, con Gofile-douga in «Cosa cerco», si vedono le novità di gofile-douga. L’API risponde: 25 video, e la pagina dopo è un’altra.
+
 ## Gofile 1.94.0
 
 - **«Carica altri» aggiunge gli album.** Nei Consigliati la prima pagina si ferma appena ha qualche scheda. La pagina dopo partiva dal numero 24: se ce n’erano 10, tornava vuota e quegli album si vedevano solo uscendo e rientrando. Ora continua dall’ultimo già visto.
