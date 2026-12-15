@@ -1,5 +1,9 @@
 # Novità
 
+## Gofile 1.89.0
+
+- **Prostitute: anche di strada e di lusso.** Cerca street hooker, street prostitute, streetwalker, prostituta di strada, high class escort e celebrity escort. Un titolo «street hooker» entrava già perché contiene hooker: ora quella frase è anche una ricerca, così esce in prima pagina. Working girl, sex worker e callgirl sono tra le ricerche.
+
 ## Gofile 1.88.0
 
 - **Lalisa tolta.** Al suo posto, in cima ai Consigliati, c’è Prostitute. I termini sono hooker, prostitute, escort, call girl, streetwalker, brothel, courtesan, prostituta, squillo, lucciola, battona, red light, 妓女, 娼妓, 娼婦, 売春, 매춘, 창녀, prostituée, nutte, hure, โสเภณี. Non ci sono i termini da minori né quelli da costrizione.
