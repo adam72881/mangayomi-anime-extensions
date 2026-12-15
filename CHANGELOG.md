@@ -1,5 +1,9 @@
 # Novità
 
+## Gofile 1.90.0
+
+- **Il video Bunkr parte senza aspettare i domini fermi.** I primi tre si chiedono insieme e si usa il primo che ha il file. Prima erano in fila, 8 secondi l’uno: in fibra si restava anche 30 secondi a 00:00. Il permesso del video, se non arriva, si riprova una volta e poi si dice. Il lettore manda anche il sito da cui viene la pagina.
+
 ## Gofile 1.89.0
 
 - **Prostitute: anche di strada e di lusso.** Cerca street hooker, street prostitute, streetwalker, prostituta di strada, high class escort e celebrity escort. Un titolo «street hooker» entrava già perché contiene hooker: ora quella frase è anche una ricerca, così esce in prima pagina. Working girl, sex worker e callgirl sono tra le ricerche.

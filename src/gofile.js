@@ -8,7 +8,7 @@ const mangayomiSources = [
         "typeSource": "single",
         "isNsfw": true,
         "itemType": 1,
-        "version": "1.89.0",
+        "version": "1.90.0",
         "dateFormat": "",
         "dateFormatLocale": "",
         "pkgPath": "anime/src/it/gofile.js",
@@ -65,7 +65,7 @@ const FILES_TTL = 6 * 3600000;
 const READ_V = 2;
 const VIDEO_EXT = /\.(mp4|mkv|webm|mov|m4v|avi|ts|m3u8)$/i;
 const UA = "Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.0 Mobile/15E148 Safari/604.1";
-const VERSION = "1.89.0";
+const VERSION = "1.90.0";
 
 // La lista di una cartella la disegna il JavaScript di Gofile: la pagina si apre
 // nella WebView nascosta di Mangayomi, come nel browser, e lo script legge le righe.
@@ -1430,6 +1430,50 @@ class DefaultExtension extends MProvider {
         return { html: "", host: host, status: 0, tried: tried };
     }
 
+    // Per far partire il video: i primi tre domini insieme. Si usa il primo che ha
+    // il file, senza aspettare quelli fermi. Prima erano in fila, 8 secondi l'uno.
+    async bunkrPageFast(path, host) {
+        var bad = this.readJson(STORE_BK_BAD, {}), now = Date.now();
+        var order = [this.readStore(STORE_BK_HOST), host].concat(BUNKR_HOSTS).filter(function (h, i, a) { return h && a.indexOf(h) === i; });
+        var fresh = order.filter(function (h) { return !(bad[h] && now - bad[h] < BAD_TTL); });
+        var pick = (fresh.length ? fresh : order).slice(0, 3);
+        var self = this;
+        return new Promise(function (resolve) {
+            var left = pick.length, settled = false, tried = [], soft = null;
+            if (!left) { resolve({ html: "", host: host, status: 0, tried: tried }); return; }
+            var finish = function (page) { if (settled) return; settled = true; resolve(page); };
+            pick.forEach(function (h) {
+                self.withTimeout(self.client.get("https://" + h + path, { "User-Agent": UA }), 4000).then(function (res) {
+                    var html = String((res && res.body) || "");
+                    var status = res ? res.statusCode : 0;
+                    var usable = /theItem|original:\s*"|jsCDN/i.test(html);
+                    var looks = /<title>/i.test(html) && (/\|\s*Bunkr\s*<\/title>/i.test(html) || /bunkr/i.test(html.slice(0, 8000)));
+                    if (status === 200 && usable) {
+                        self.writeStore(STORE_BK_HOST, h);
+                        if (bad[h]) { delete bad[h]; self.writeStore(STORE_BK_BAD, JSON.stringify(bad)); }
+                        var finalUrl = res.request && res.request.url ? String(res.request.url) : "";
+                        var finalHost = (finalUrl.match(/^https?:\/\/([^/]+)/i) || [])[1] || h;
+                        finish({ html: html, host: finalHost, status: 200, headers: (res && res.headers) || {}, finalUrl: finalUrl, tried: tried });
+                        return;
+                    }
+                    if (status === 404 && looks) {
+                        tried.push(h + " file assente");
+                        finish({ html: html, host: h, status: 404, tried: tried });
+                        return;
+                    }
+                    if (status === 200 && looks && !soft) soft = { html: html, host: h, status: 200, headers: (res && res.headers) || {}, finalUrl: "" };
+                    else { bad[h] = Date.now(); self.writeStore(STORE_BK_BAD, JSON.stringify(bad)); tried.push(h + " " + (status || "nessuna risposta")); }
+                    left--;
+                    if (!left) finish(soft || { html: "", host: host, status: 0, tried: tried });
+                }, function () {
+                    tried.push(h + " tempo nostro scaduto");
+                    left--;
+                    if (!left) finish(soft || { html: "", host: host, status: 0, tried: tried });
+                });
+            });
+        });
+    }
+
     // Cosa ha risposto l'ultima richiesta, senza cookie né token.
     saw(url, res, err) {
         this._saw = this._saw || [];
@@ -2222,7 +2266,7 @@ class DefaultExtension extends MProvider {
         var hit = this._playCache[page];
         if (hit && Date.now() - hit.at < 120000) return hit.list;
         var m = String(page).match(/^https?:\/\/([^/]+)(\/.*)$/);
-        var got = m ? await this.bunkrPage(m[2], m[1]) : { html: "" };
+        var got = m ? await this.bunkrPageFast(m[2], m[1]) : { html: "" };
         if (!got.status) throw new Error("Bunkr non risponde dal tuo telefono: forse i suoi domini sono bloccati dal tuo operatore. Provati: " + (got.tried || []).join(", "));
         if (got.status === 404) throw new Error("Bunkr ha tolto questo file: non c'è più sul sito.");
         var html = got.html;
@@ -2239,14 +2283,20 @@ class DefaultExtension extends MProvider {
         var out = cdn;
         if (signer) {
             var path = decodeURIComponent(cdn.replace(/^https?:\/\/[^/]+/, "").split("?")[0]);
-            var sres = await this.client.get(signer + "?path=" + encodeURIComponent(path), { "User-Agent": UA });
+            var signUrl = signer + "?path=" + encodeURIComponent(path);
+            var sres = null;
+            try { sres = await this.withTimeout(this.client.get(signUrl, { "User-Agent": UA }), 5000); } catch (e) { sres = null; }
+            if (!sres || !sres.body) {
+                try { sres = await this.withTimeout(this.client.get(signUrl, { "User-Agent": UA }), 5000); } catch (e2) { sres = null; }
+            }
             var sig = null;
-            try { sig = JSON.parse(sres.body); } catch (e) {}
+            try { sig = JSON.parse(sres && sres.body); } catch (e3) {}
             if (!sig || !sig.token) throw new Error("Bunkr: non è stato possibile avere il permesso per il video. Riprova.");
             out = cdn + (cdn.indexOf("?") === -1 ? "?" : "&") + "token=" + encodeURIComponent(sig.token) + "&ex=" + encodeURIComponent(sig.ex);
         }
         var ext = ((cdn.split("?")[0].match(/\.([A-Za-z0-9]+)$/) || [])[1] || "video").toUpperCase();
-        var list = [{ url: out, originalUrl: out, quality: "Bunkr · " + ext, headers: { "User-Agent": UA } }];
+        var pageHost = (got && got.host) || (m && m[1]) || "bunkr.si";
+        var list = [{ url: out, originalUrl: out, quality: "Bunkr · " + ext, headers: { "User-Agent": UA, "Referer": "https://" + pageHost + "/" } }];
         this._playCache[page] = { at: Date.now(), list: list };
         return list;
     }
