@@ -8,7 +8,7 @@ const mangayomiSources = [
         "typeSource": "single",
         "isNsfw": true,
         "itemType": 1,
-        "version": "1.94.0",
+        "version": "1.95.0",
         "dateFormat": "",
         "dateFormatLocale": "",
         "pkgPath": "anime/src/it/gofile.js",
@@ -45,6 +45,7 @@ const STORE_URL_LOCK = "gofile_url_lock_1261";
 const STORE_REMOTE_DEL = "gofile_remote_del";
 const STORE_REMOTE_RESTORE = "gofile_remote_restore";
 const STORE_PUSH_AT = "gofile_push_at";
+const STORE_FEED = "gofile_feed_195";
 // Copia interna del token. Leggerla con setting() mentre si costruiscono le preferenze
 // fa richiamare getSourcePreferences in loop (app in crash): si legge solo dentro syncLinks.
 const MIRROR_URL = "gofile_m_remote_url";
@@ -65,7 +66,7 @@ const FILES_TTL = 6 * 3600000;
 const READ_V = 2;
 const VIDEO_EXT = /\.(mp4|mkv|webm|mov|m4v|avi|ts|m3u8)$/i;
 const UA = "Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.0 Mobile/15E148 Safari/604.1";
-const VERSION = "1.94.0";
+const VERSION = "1.95.0";
 
 // La lista di una cartella la disegna il JavaScript di Gofile: la pagina si apre
 // nella WebView nascosta di Mangayomi, come nel browser, e lo script legge le righe.
@@ -1937,18 +1938,18 @@ class DefaultExtension extends MProvider {
             if (code) return { list: [this.card(code)], hasNextPage: false };
         }
         var mode = this.searchMode(filters);
+        // Gofile-douga e Bunkr: ultimi non cercano per parola. Se un Consigliati è
+        // ancora selezionato, non deve coprirli: altrimenti douga resta sulla lista
+        // di prima e «Carica altri» rimette quegli album.
+        if (mode === "douga") return this.dougaHome(this.dougaOrder(filters), page || 1);
+        if (mode === "bunkr-new") return this.freebunkrLatest(page || 1);
         // «Consigliati»: se non hai scritto niente e scegli un termine suggerito, quel
-        // termine diventa la ricerca e va sul motore scelto in «Cosa cerco». Con
-        // «Gofile-douga» e «Bunkr: ultimi» (che non cercano per parola) passo a «Tutti».
+        // termine diventa la ricerca e va sul motore scelto in «Cosa cerco».
         // «Album cinesi / coreani / thai / giapponesi» vale anche con una parola:
         // cerca su Tutti e tiene solo i titoli in quella lingua.
         var rec = this.selectValue(filters, "Consigliati");
         if (rec === "zh" || rec === "ko" || rec === "sea" || rec === "ja" || rec === "ss" || rec === "pub" || rec === "exo" || rec === "it" || rec === "hk" || rec === "xt") return this.chineseAlbums(q, page || 1, rec);
-        if (!q && rec) { q = rec; if (mode === "douga" || mode === "bunkr-new") mode = "all"; }
-        // gofile-douga non cerca per parola: mostra sempre novità/più visti (l'ordine
-        // è nel filtro «Ordine Gofile-douga»), con o senza testo.
-        if (mode === "douga") return this.dougaHome(this.dougaOrder(filters), page || 1);
-        if (mode === "bunkr-new") return this.freebunkrLatest(page || 1); // ultimi album Bunkr veri (anche foto)
+        if (!q && rec) q = rec;
         if (!q) return this.homeSearch(mode, page || 1);
         if (mode === "erome") return this.eromeSearch(q, page || 1);
         if (mode === "findr") return this.findrSearch(q, page || 1);
@@ -2836,34 +2837,77 @@ class DefaultExtension extends MProvider {
         return empty[lang] || empty.zh;
     }
 
+    // La lista dei Consigliati resta anche se Mangayomi richiama la pagina dopo
+    // su un oggetto nuovo: gli album già dati sono segnati e non tornano.
+    feedBag(key, lang, page) {
+        if (page > 1 && this._zh && this._zh.key === key && this._zh.shown) return this._zh;
+        if (page > 1) {
+            var saved = this.readJson(STORE_FEED, null);
+            if (saved && saved.key === key && saved.raw) {
+                var bag = { key: saved.key, lang: saved.lang || lang, raw: saved.raw, site: saved.site || 0, done: !!saved.done, names: {}, links: {}, shown: {} };
+                var sh = saved.shown || [];
+                for (var i = 0; i < sh.length; i++) bag.shown[sh[i]] = 1;
+                for (var j = 0; j < bag.raw.length; j++) {
+                    var c = bag.raw[j];
+                    if (!c) continue;
+                    var nk = this.chineseAlbumKey(c.name);
+                    if (nk && !bag.names[nk]) bag.names[nk] = c;
+                    if (c.link) bag.links[c.link] = 1;
+                }
+                this._zh = bag;
+                return bag;
+            }
+        }
+        this._zh = { key: key, lang: lang, raw: [], names: {}, links: {}, site: 0, done: false, shown: {} };
+        return this._zh;
+    }
+
+    saveFeed(bag) {
+        var shown = [];
+        for (var k in bag.shown) if (bag.shown[k]) shown.push(k);
+        this.writeStore(STORE_FEED, JSON.stringify({ key: bag.key, lang: bag.lang, raw: bag.raw, site: bag.site, done: !!bag.done, shown: shown }));
+    }
+
     // Album per lingua: Bunkr, Erome e findr insieme. Senza una parola gli ultimi
     // album sono quasi tutti in inglese, quindi si cercano i termini di quella lingua.
-    // La pagina ne mostra 24: il resto arriva scorrendo, senza rifare la ricerca.
+    // La prima pagina si apre con poche schede. «Carica altri» dà solo album nuovi.
     async chineseAlbums(q, page, lang) {
         page = page || 1;
         q = String(q || "").trim();
         lang = lang || "zh";
         var key = lang + "|" + (q || "*");
-        if (!this._zh || this._zh.key !== key) this._zh = { key: key, lang: lang, raw: [], names: {}, site: 0, done: false, end: 0 };
-        var bag = this._zh;
+        var bag = this.feedBag(key, lang, page);
         var size = 24;
-        // La prima pagina può chiudersi con poche schede, per aprirsi subito.
-        // «Carica altri» deve ripartire dall'ultima già vista: se partiva da 24
-        // e in memoria ce n'erano 10, la pagina dopo era vuota e gli album
-        // comparivano solo uscendo e rientrando.
-        var start = page <= 1 ? 0 : (bag.end || 0);
+        var list = [];
+        var take = function () {
+            for (var i = 0; i < bag.raw.length && list.length < size; i++) {
+                var c = bag.raw[i];
+                if (!c || !c.link || bag.shown[c.link]) continue;
+                var dup = false;
+                for (var u = 0; u < list.length; u++) if (list[u].link === c.link) dup = true;
+                if (!dup) list.push(c);
+            }
+        };
         var guard = 0;
-        var rounds = page <= 1 ? 2 : 4;
-        while (bag.raw.length < start + size && !bag.done && guard < rounds) {
+        var rounds = page <= 1 ? 2 : 6;
+        while (guard < rounds && !bag.done) {
+            take();
+            if (page <= 1 && list.length >= 8) break;
+            if (list.length >= size) break;
             guard++;
             var before = bag.raw.length;
             await this.chineseAlbumMore(q, bag);
-            if (!q && page <= 1 && bag.raw.length >= 8 && bag.raw.length > before) break;
+            if (bag.raw.length === before && bag.done) break;
         }
-        var list = bag.raw.slice(start, start + size);
-        bag.end = start + list.length;
-        var more = list.length > 0 && (bag.raw.length > bag.end || !bag.done);
-        return { list: list, hasNextPage: more };
+        take();
+        for (var n = 0; n < list.length; n++) bag.shown[list[n].link] = 1;
+        var unshown = false;
+        for (var r = 0; r < bag.raw.length; r++) {
+            var left = bag.raw[r];
+            if (left && left.link && !bag.shown[left.link]) unshown = true;
+        }
+        try { this.saveFeed(bag); } catch (e) {}
+        return { list: list, hasNextPage: unshown || !bag.done };
     }
 
     async chineseAlbumMore(q, bag) {
@@ -2915,11 +2959,14 @@ class DefaultExtension extends MProvider {
         if (!anyNext && (q || groupIndex >= groups - 1)) bag.done = true;
         var mixed = this.mixThree(lists);
         var added = 0;
+        if (!bag.links) bag.links = {};
         for (var j = 0; j < mixed.length; j++) {
             var card2 = mixed[j];
+            if (!card2 || (card2.link && bag.links[card2.link])) continue;
             var nk = this.chineseAlbumKey(card2.name);
             var prev = nk && bag.names[nk];
             if (prev) {
+                if (card2.link) bag.links[card2.link] = 1;
                 if (!prev.imageUrl && card2.imageUrl) {
                     prev.imageUrl = card2.imageUrl;
                     prev.link = card2.link;
@@ -2928,6 +2975,7 @@ class DefaultExtension extends MProvider {
                 continue;
             }
             if (nk) bag.names[nk] = card2;
+            if (card2.link) bag.links[card2.link] = 1;
             bag.raw.push(card2);
             added++;
         }
