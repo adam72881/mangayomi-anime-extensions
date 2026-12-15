@@ -1,5 +1,10 @@
 # Novità
 
+## Gofile 1.96.0
+
+- **Sissy e Esibizionismo cinese ne mostrano molti di più.** Sissy teneva solo i titoli asiatici: «sissy» e «femboy» da soli, che su Bunkr sono circa 16.000 e 19.000 video, restavano fuori. Ora entrano, e il titolo è quello del file. Esibizionismo cinese cerca anche 露出: prima voleva frasi intere e su Bunkr ne restavano una manciata. La prima pagina arriva a 24 schede, non si ferma a 8.
+- **Gofile-douga, se la richiesta diretta non parte, si legge dal browser interno.** Sul telefono l’errore era «gofile-douga non risponde». Da qui l’API risponde (25 video). Se sul telefono la richiesta fallisce, si riprova aprendo la stessa pagina.
+
 ## Gofile 1.95.0
 
 - **«Carica altri» non rimette gli album già visti.** Quelli già dati restano segnati, anche se la pagina dopo riparte da capo. Ne arrivano solo di nuovi.
