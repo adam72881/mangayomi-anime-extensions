@@ -1,5 +1,9 @@
 # Novità
 
+## Gofile 1.87.0
+
+- **Lalisa: il residency di Las Vegas e i nomi nelle altre lingue.** Cerca VIVA LA LISA, LISA Las Vegas, LISA Caesars Palace, 리사 직캠, 라리사, ลิซ่า, ลลิษา มโนบาล e 丽莎. Accanto a Lisa entrano anche viva, vegas, caesars, residency, live e tour, più Alter Ego e New Woman. 丽莎 è un nome cinese comune: può entrare anche un’altra Lisa.
+
 ## Gofile 1.86.0
 
 - **Un titolo di Lalisa non si scarta per le altre parole.** Se c’è Lalisa, Manoban, Manobal o Lisa dei Blackpink, il video resta, qualunque altra parola ci sia accanto. «Lisa» da sola resta fuori, perché non è lei. Non si cercano i deepfake.
