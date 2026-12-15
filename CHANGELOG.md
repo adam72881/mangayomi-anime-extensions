@@ -1,5 +1,9 @@
 # Novità
 
+## Gofile 2.3.0
+
+- **Titoli album Bunkr, in «Cosa cerco».** È bunkrsearch.com: cerca il nome dell’album, non il file. «黑丝» trova 13 album, «jav» 262. Senza una parola mostra gli album recenti. «Tutti» e i Consigliati lo usano insieme alla ricerca dei file. I motori di Baidu, Quark e Meawfy non si aprono qui: o non sono Bunkr e Gofile, o il link è chiuso da un account.
+
 ## Gofile 2.2.0
 
 - **Popolari si apre appena due servizi hanno risposto**, senza aspettare il più lento e senza aspettare la lista condivisa. Se non arriva nessuno si aspetta ancora, al massimo sei secondi. findr, in questa schermata, legge una pagina sola.

@@ -8,7 +8,7 @@ const mangayomiSources = [
         "typeSource": "single",
         "isNsfw": true,
         "itemType": 1,
-        "version": "2.2.0",
+        "version": "2.3.0",
         "dateFormat": "",
         "dateFormatLocale": "",
         "pkgPath": "anime/src/it/gofile.js",
@@ -66,7 +66,7 @@ const FILES_TTL = 6 * 3600000;
 const READ_V = 2;
 const VIDEO_EXT = /\.(mp4|mkv|webm|mov|m4v|avi|ts|m3u8)$/i;
 const UA = "Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.0 Mobile/15E148 Safari/604.1";
-const VERSION = "2.2.0";
+const VERSION = "2.3.0";
 
 // La lista di una cartella la disegna il JavaScript di Gofile: la pagina si apre
 // nella WebView nascosta di Mangayomi, come nel browser, e lo script legge le righe.
@@ -1991,6 +1991,7 @@ class DefaultExtension extends MProvider {
         if (!q) return this.homeSearch(mode, page || 1);
         if (mode === "erome") return this.eromeSearch(q, page || 1);
         if (mode === "findr") return this.findrSearch(q, page || 1);
+        if (mode === "bunkr-title") return this.bunkrTitleSearch(q, page || 1);
         if (mode === "all" || mode === "both") return this.allSearch(q, page || 1);
         return this.bunkrSearch(q, page || 1, mode === "video" ? "video" : "album");
     }
@@ -2004,6 +2005,7 @@ class DefaultExtension extends MProvider {
         if (mode === "erome") return this.eromeHome(page);
         if (mode === "findr") return this.findrHome(page);
         if (mode === "all" || mode === "both") return this.allHome(page);
+        if (mode === "bunkr-title") return this.freebunkrLatest(page);
         if (mode === "video") return this.bunkrSearch("", page, "video");
         // Album Bunkr: solo album con video (come la ricerca), non le gallerie di foto.
         return this.bunkrSearch("", page, "album");
@@ -2520,6 +2522,7 @@ class DefaultExtension extends MProvider {
                 state: 4, // predefinito: «Tutti» (Bunkr + Erome + findr), non il solo Bunkr
                 values: [
                     { type_name: "SelectOption", name: "Album su Bunkr (con video)", value: "album" },
+                    { type_name: "SelectOption", name: "Titoli album Bunkr", value: "bunkr-title" },
                     { type_name: "SelectOption", name: "Video su Bunkr (singoli)", value: "video" },
                     { type_name: "SelectOption", name: "Album su Erome", value: "erome" },
                     { type_name: "SelectOption", name: "findr (tutti i servizi)", value: "findr" },
@@ -3037,7 +3040,7 @@ class DefaultExtension extends MProvider {
     searchMode(filters) {
         var v = this.selectValue(filters, "Cosa cerco");
         if (v === "both") return "all";
-        if (v === "video" || v === "erome" || v === "album" || v === "all" || v === "findr" || v === "douga" || v === "bunkr-new") return v;
+        if (v === "video" || v === "erome" || v === "album" || v === "all" || v === "findr" || v === "douga" || v === "bunkr-new" || v === "bunkr-title") return v;
         return "all"; // predefinito: «Tutti»
     }
 
@@ -3103,6 +3106,41 @@ class DefaultExtension extends MProvider {
     // Si usa sempre l'endpoint dei file (che dice il tipo), così si mostrano solo i VIDEO:
     // in modalità «video» i singoli file, in modalità «album» gli album che hanno video
     // (raggruppati). Gli album di sole foto non compaiono.
+    // Titoli degli album Bunkr (bunkrsearch.com). La ricerca solita legge il nome
+    // del file: qui entra il nome dell'album, anche in cinese. La pagina è un offset.
+    async bunkrTitleSearch(q, page) {
+        page = page || 1;
+        var offset = (page - 1) * 24;
+        var url = "https://bunkrsearch.com/api/search?q=" + encodeURIComponent(q || "") + "&offset=" + offset;
+        var down = "bunkrsearch.com non risponde: forse è bloccato dall'operatore";
+        var res;
+        try { res = await this.withTimeout(this.client.get(url, { "User-Agent": UA, "Accept": "application/json" }), 8000); } catch (e) { throw new Error(down); }
+        if (!res || res.statusCode !== 200) throw new Error(down);
+        var data = null;
+        try { data = JSON.parse(String(res.body || "")); } catch (e) { throw new Error(down); }
+        var items = (data && data.data) || [];
+        var self = this, info = this.infoMap(), dirty = false, list = [];
+        items.forEach(function (it) {
+            var slug = String((it && it.slug) || "").trim();
+            if (!/^[A-Za-z0-9]+$/.test(slug)) return;
+            var name = String((it && it.title) || "").trim() || slug;
+            if (self.blockedTitle(name)) return;
+            var code = "bk~a~" + slug;
+            var prev = it.previews && it.previews[0] && it.previews[0].thumbPath;
+            var thumb = prev ? "https://bunkrsearch.com" + String(prev) : "";
+            var count = parseInt(it.fileCount, 10) || 0;
+            if (count > 1) name = name + " · " + count + " file";
+            if (!info[code] || info[code].name !== name || (thumb && info[code].image !== thumb)) {
+                info[code] = { name: name, image: thumb };
+                dirty = true;
+            }
+            list.push({ name: name, imageUrl: thumb, link: self.cardPath(code) });
+        });
+        if (dirty) this.writeStore(STORE_INFO, JSON.stringify(info));
+        var meta = (data && data.meta) || {};
+        return { list: list, hasNextPage: meta.nextOffset != null && items.length > 0 };
+    }
+
     async bunkrSearch(q, page, kind) {
         page = page || 1;
         if (kind !== "video" && String(q || "").replace(/[^a-z0-9]/gi, "").toLowerCase() === "kittyy25") return await this.bunkrKittyAlbums(page);
@@ -3525,12 +3563,13 @@ class DefaultExtension extends MProvider {
         var cap = function (p) { return self.withTimeout(p, 8000); };
         var fast = kind === "hit" || kind === "fast";
         var bunkrP = wrap(cap(this.bunkrSearch(q, page, kind === "hit" ? "hit" : "album")));
+        var titleP = wrap(cap(this.bunkrTitleSearch(q, page)));
         var eromeP = wrap(cap(this.eromeSearch(q, page)));
         var findrP = wrap(cap(this.findrSearch(q, page, fast)));
-        var bunkr = await bunkrP, erome = await eromeP, findr = await findrP;
-        if (!bunkr.ok && !erome.ok && !findr.ok) throw new Error("Bunkr, Erome e findr non rispondono: forse sono bloccati dall'operatore");
-        var lists = [bunkr.ok ? bunkr.r.list : [], erome.ok ? erome.r.list : [], findr.ok ? findr.r.list : []];
-        var next = (bunkr.ok && bunkr.r.hasNextPage) || (erome.ok && erome.r.hasNextPage) || (findr.ok && findr.r.hasNextPage);
+        var bunkr = await bunkrP, titles = await titleP, erome = await eromeP, findr = await findrP;
+        if (!bunkr.ok && !titles.ok && !erome.ok && !findr.ok) throw new Error("Bunkr, Erome e findr non rispondono: forse sono bloccati dall'operatore");
+        var lists = [bunkr.ok ? bunkr.r.list : [], titles.ok ? titles.r.list : [], erome.ok ? erome.r.list : [], findr.ok ? findr.r.list : []];
+        var next = (bunkr.ok && bunkr.r.hasNextPage) || (titles.ok && titles.r.hasNextPage) || (erome.ok && erome.r.hasNextPage) || (findr.ok && findr.r.hasNextPage);
         return { list: this.mixThree(lists), hasNextPage: !!next };
     }
 
