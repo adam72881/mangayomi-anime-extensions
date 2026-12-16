@@ -8,7 +8,7 @@ const mangayomiSources = [
         "typeSource": "single",
         "isNsfw": true,
         "itemType": 1,
-        "version": "1.7.1",
+        "version": "1.7.2",
         "dateFormat": "",
         "dateFormatLocale": "",
         "pkgPath": "anime/src/it/pmvhaven.js",
@@ -221,18 +221,11 @@ var CJK_QUERIES = [
     "无", "る", "나", "口", "夜", "한", "이", "더", "快", "了",
     "中", "服", "生", "겨울", "밤", "다", "한국",
 ];
-// Stesse esclusioni del resto del repo: minori, non consensuale, violenza, zoofilia, shock.
-// Vale solo per Asiatiche. Popolari, Ultimi e la ricerca normale non cambiano.
+// Come Gofile: solo età e minorenne. Vale solo per Asiatiche.
 var CJK_BLOCK = new RegExp([
     "\\bunderage\\b", "\\bpre[-\\s]?teens?\\b", "\\bjailbait\\b", "\\bpedoph", "\\bpaedophil",
-    "\\binfant\\b", "\\btoddler\\b",
-    "\\brapes?\\b", "\\braping\\b", "\\braped\\b", "\\bnon[-\\s]?consens", "\\bchikan\\b", "\\bmolester",
-    "\\bsnuff\\b", "\\bgore\\b", "\\bguro\\b", "\\bbehead", "\\bnecro", "\\bscat\\b",
-    "\\bbestial", "\\bzoophil",
-    "獣姦", "獸姦", "兽交", "兽奸", "未成年",
-    "レイプ", "強姦", "强奸", "輪姦", "轮奸", "凌辱", "強制", "强制", "强迫", "強迫",
-    "痴汉", "痴漢", "チカン", "パパと娘", "父と娘", "父娘", "実娘",
-    "father\\s*-?\\s*daughter", "dad(?:dy)?\\s*-?\\s*daughter",
+    "\\binfant\\b", "\\btoddler\\b", "\\bminors?\\b",
+    "未成年",
     "(?:^|[^\\d])(?:1[0-7]|[1-9])\\s*(?:yo|y\\.o\\.?|years?\\s*old)\\b",
 ].join("|"), "i");
 

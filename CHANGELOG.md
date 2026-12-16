@@ -1,5 +1,9 @@
 # Novità
 
+## JAV Guru 1.1.2 e PMVHaven 1.7.2
+
+- **Rape, non consensuale, scat, gore e molestie non nascondono più i video.** Su JAV Guru restano solo i tag di età e minorenne. Su PMVHaven, nella sezione Asiatiche, lo stesso.
+
 ## Filtri essenziali sulle altre estensioni
 
 - **Loli, shota, scuola, child e kid non nascondono più i video** su NoodleMagazine, Pervertium, JAV Guru, PandaTV, PMVHaven, Rule34TV, Rule34Video, SOOP e HentaiSaturn. Come su Gofile restano solo età e minorenne: underage, minor, preteen, jailbait e le età sotto i 18.
