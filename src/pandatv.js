@@ -8,7 +8,7 @@ const mangayomiSources = [
         "typeSource": "single",
         "isNsfw": true,
         "itemType": 1,
-        "version": "1.0.1",
+        "version": "1.0.2",
         "dateFormat": "",
         "dateFormatLocale": "",
         "pkgPath": "anime/src/it/pandatv.js",
@@ -32,9 +32,9 @@ const UA = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML,
 // «loli» dentro «hololive» non conta: si guarda la parola intera.
 // «childhood friend», «child-bearing» e il cognome «Young» non sono questo elenco.
 // In più le stesse parole in coreano: il sito è in coreano e quella lista non le ha.
-var CJK_MINOR = /幼女|萝莉|蘿莉|正太|小学生|小學生|中学生|中學生|儿童|兒童|ロリ|ショタ|女子高生|男子高生|幼稚園|園児|保育園/;
-var HANGUL_MINOR = /로리콘|로리타|로리|쇼타콘|쇼타|초등학생|중학생|여중생|남중생|여고생|남고생|미성년|초딩|유아|어린이/;
-var WORD_MINOR = /\b(lolis?|lolicon|lolita|shotas?|shotacon|underage|toddlers?|infants?|pre-?teens?|jailbait|school\s*girls?|school\s*boys?|schoolchild(?:ren)?|young\s+girls?|young\s+boys?|young\s+child(?:ren)?|little\s+girls?|little\s+boys?|elementary\s+schools?|middle\s+schools?|grade\s+schools?|primary\s+schools?|kids?|kiddy|children|child)\b/i;
+var CJK_MINOR = /未成年/;
+var HANGUL_MINOR = /미성년/;
+var WORD_MINOR = /\b(underage|toddlers?|infants?|pre-?teens?|jailbait|minors?)\b/i;
 
 // Categorie pubblicate dal sito in categoryNew. «Tutte» non è un codice.
 var CATEGORIES = [

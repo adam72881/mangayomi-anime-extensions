@@ -8,7 +8,7 @@ const mangayomiSources = [
         "typeSource": "single",
         "isNsfw": true,
         "itemType": 1,
-        "version": "1.7.0",
+        "version": "1.7.1",
         "dateFormat": "",
         "dateFormatLocale": "",
         "pkgPath": "anime/src/it/pmvhaven.js",
@@ -224,14 +224,12 @@ var CJK_QUERIES = [
 // Stesse esclusioni del resto del repo: minori, non consensuale, violenza, zoofilia, shock.
 // Vale solo per Asiatiche. Popolari, Ultimi e la ricerca normale non cambiano.
 var CJK_BLOCK = new RegExp([
-    "\\blolis?\\b", "\\blolitas?\\b", "\\blolicon\\b", "\\bshotas?\\b", "\\bshotacon\\b",
     "\\bunderage\\b", "\\bpre[-\\s]?teens?\\b", "\\bjailbait\\b", "\\bpedoph", "\\bpaedophil",
-    "\\bschoolgirls?\\b", "\\bchild(?:ren)?\\b", "\\binfant\\b", "\\btoddler\\b",
+    "\\binfant\\b", "\\btoddler\\b",
     "\\brapes?\\b", "\\braping\\b", "\\braped\\b", "\\bnon[-\\s]?consens", "\\bchikan\\b", "\\bmolester",
     "\\bsnuff\\b", "\\bgore\\b", "\\bguro\\b", "\\bbehead", "\\bnecro", "\\bscat\\b",
     "\\bbestial", "\\bzoophil",
-    "獣姦", "獸姦", "兽交", "兽奸", "ロリ", "ロリータ", "ショタ", "幼女",
-    "小学生", "中学生", "女学生", "女子生徒", "女子校生", "女子高生", "高校生", "児童", "未成年",
+    "獣姦", "獸姦", "兽交", "兽奸", "未成年",
     "レイプ", "強姦", "强奸", "輪姦", "轮奸", "凌辱", "強制", "强制", "强迫", "強迫",
     "痴汉", "痴漢", "チカン", "パパと娘", "父と娘", "父娘", "実娘",
     "father\\s*-?\\s*daughter", "dad(?:dy)?\\s*-?\\s*daughter",
