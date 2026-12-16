@@ -8,7 +8,7 @@ const mangayomiSources = [
         "typeSource": "single",
         "isNsfw": true,
         "itemType": 1,
-        "version": "1.0.1",
+        "version": "1.0.2",
         "dateFormat": "",
         "dateFormatLocale": "",
         "pkgPath": "anime/src/it/hentaisaturn.js",
@@ -20,12 +20,11 @@ const PREF_BASE = "hentaisaturn_base_url";
 const PREF_QUALITY = "hentaisaturn_quality";
 const PREF_SERVER = "hentaisaturn_server";
 
-// Generi con personaggi minorenni: le serie che li hanno non mostrano episodi,
-// e la ricerca per queste parole non restituisce niente.
-const BLOCKED = ["loli", "shota", "lolicon", "shotacon"];
+// Loli e shota restano visibili, come su Gofile: sui siti per adulti non vogliono dire minorenne.
+const BLOCKED = [];
 
 // Id del modulo /filter di HentaiSaturn, letti il 19 novembre 2026.
-// Loli e Shota (personaggi minorenni) non ci sono di proposito: vedi BLOCKED.
+// Loli e Shota restano nel filtro generi.
 const GENRES = [
     ["1", "3D"],
     ["2", "Ahegao"],

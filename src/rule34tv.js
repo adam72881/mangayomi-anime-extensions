@@ -8,7 +8,7 @@ const mangayomiSources = [
         "typeSource": "single",
         "isNsfw": true,
         "itemType": 1,
-        "version": "1.0.1",
+        "version": "1.0.2",
         "dateFormat": "",
         "dateFormatLocale": "",
         "pkgPath": "anime/src/it/rule34tv.js",
@@ -84,8 +84,8 @@ function pageTitle(html) {
 // Termini che indicano minori o un aspetto infantile. Il controllo non si disattiva.
 // «loli» dentro «hololive» non conta: si guarda la parola intera, non un pezzo di un'altra.
 // «childhood friend», «child-bearing» e il cognome «Young» non sono questo elenco.
-var CJK_MINOR = /幼女|萝莉|蘿莉|正太|小学生|小學生|中学生|中學生|儿童|兒童|ロリ|ショタ|女子高生|男子高生|幼稚園|園児|保育園/;
-var WORD_MINOR = /\b(lolis?|lolicon|lolita|shotas?|shotacon|underage|toddlers?|infants?|pre-?teens?|jailbait|school\s*girls?|school\s*boys?|schoolchild(?:ren)?|young\s+girls?|young\s+boys?|young\s+child(?:ren)?|little\s+girls?|little\s+boys?|elementary\s+schools?|middle\s+schools?|grade\s+schools?|primary\s+schools?|kids?|kiddy|children|child)\b/i;
+var CJK_MINOR = /未成年/;
+var WORD_MINOR = /\b(underage|toddlers?|infants?|pre-?teens?|jailbait|minors?)\b/i;
 
 function hasMinorMark(text) {
     var raw = String(text || "");

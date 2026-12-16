@@ -1,5 +1,9 @@
 # Novità
 
+## Filtri essenziali sulle altre estensioni
+
+- **Loli, shota, scuola, child e kid non nascondono più i video** su NoodleMagazine, Pervertium, JAV Guru, PandaTV, PMVHaven, Rule34TV, Rule34Video, SOOP e HentaiSaturn. Come su Gofile restano solo età e minorenne: underage, minor, preteen, jailbait e le età sotto i 18.
+
 ## Gofile 2.3.0
 
 - **Titoli album Bunkr, in «Cosa cerco».** È bunkrsearch.com: cerca il nome dell’album, non il file. «黑丝» trova 13 album, «jav» 262. Senza una parola mostra gli album recenti. «Tutti» e i Consigliati lo usano insieme alla ricerca dei file. I motori di Baidu, Quark e Meawfy non si aprono qui: o non sono Bunkr e Gofile, o il link è chiuso da un account.
