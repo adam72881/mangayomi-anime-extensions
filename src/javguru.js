@@ -8,7 +8,7 @@ const mangayomiSources = [
         "typeSource": "single",
         "isNsfw": true,
         "itemType": 1,
-        "version": "1.1.1",
+        "version": "1.1.2",
         "dateFormat": "",
         "dateFormatLocale": "",
         "pkgPath": "anime/src/it/javguru.js",
@@ -581,42 +581,12 @@ const CATEGORIES = [
 ];
 
 const BLOCKED_SLUGS = {
-    "abduction": 1,
-    "abuse": 1,
-    "animal-sex": 1,
-    "bestiality": 1,
-    "bloomers": 1,
-    "c-student": 1,
-    "clit-trture": 1,
-    "confinement": 1,
-    "dead-drunk": 1,
-    "drug": 1,
-    "gore": 1,
-    "guro": 1,
-    "hypnosis": 1,
     "infant": 1,
     "jailbait": 1,
-    "kidnap": 1,
-    "kidnapping": 1,
     "minor": 1,
-    "molester": 1,
-    "necro": 1,
-    "necrophilia": 1,
-    "non-con": 1,
-    "noncon": 1,
     "pre-teen": 1,
     "preteen": 1,
-    "rape": 1,
-    "raped": 1,
-    "scat": 1,
-    "snuff": 1,
-    "time-stop": 1,
-    "torture": 1,
-    "toy-trture": 1,
-    "trture": 1,
     "underage": 1,
-    "vomit": 1,
-    "zoophilia": 1,
 };
 
 const PERIODS = [
@@ -639,12 +609,12 @@ function blockedSlug(slug) {
 function blockedLabel(name) {
     var n = String(name || "").trim().toLowerCase().replace(/\s+/g, " ");
     if (n === "young wife" || n === "young lady" || n === "beautiful girl") return false;
-    if (/^(underage|pre-?teens?|jailbait|raped?|non-?con|infant|minor|molester|vomit|abuse|hypnosis|confinement|dead drunk|time stop)$/i.test(n)) return true;
-    return /torture|t\*rture/.test(n);
+    if (/^(underage|pre-?teens?|jailbait|infant|minor)$/i.test(n)) return true;
+    return false;
 }
 
 function blockedTitle(title) {
-    return /\bunderage\b|\bpre-?teens?\b|\bjailbait\b|\bminors?\b|\brapes?\b|\braped\b|\bnon-?consensual\b|\bchild\s*porn/i.test(String(title || ""));
+    return /\bunderage\b|\bpre-?teens?\b|\bjailbait\b|\bminors?\b|\bchild\s*porn/i.test(String(title || ""));
 }
 
 function hostOf(url) {
