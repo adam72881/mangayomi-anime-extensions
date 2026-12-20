@@ -1,5 +1,9 @@
 # Novità
 
+## JAV Guru 1.1.3
+
+- **Sulla TV il video parte senza passare dalla WebView.** L'estensione legge tutti i server della pagina e consegna al lettore i link diretti, come PMVHaven. Prima si fermava al primo master: se quella richiesta non tornava la playlist, usciva «il player non si apre» anche quando un altro server c'era. Un master che la TV non riesce a rileggere resta comunque in elenco, così il lettore lo apre da solo. Il server VOE, che arriva dopo un redirect, ora si apre con l'estrattore dell'app.
+
 ## JAV Guru 1.1.2 e PMVHaven 1.7.2
 
 - **Rape, non consensuale, scat, gore e molestie non nascondono più i video.** Su JAV Guru restano solo i tag di età e minorenne. Su PMVHaven, nella sezione Asiatiche, lo stesso.
