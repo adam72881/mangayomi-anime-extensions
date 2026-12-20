@@ -1,5 +1,9 @@
 # Novità
 
+## JAV Guru 1.1.8
+
+- **Il video sulla TV riparte, con l'audio.** La 1.1.7 allegava la playlist audio a parte. Il lettore costruiva un master locale e hls.js si fermava su `manifestLoadError`. Sulla TV ora arriva solo il master VOE, che contiene già video e audio. Il lettore lo apre direttamente.
+
 ## JAV Guru 1.1.7
 
 - **Torna l'audio.** Su VOE il video e l'audio sono due playlist separate. L'estensione consegnava solo la playlist video, e il lettore della TV parte dalla qualità più alta, non da Auto: il video si vedeva muto. Ora ogni qualità porta anche la playlist audio, e il lettore le unisce.
