@@ -8,7 +8,7 @@ const mangayomiSources = [
         "typeSource": "single",
         "isNsfw": true,
         "itemType": 1,
-        "version": "1.1.8",
+        "version": "1.1.9",
         "dateFormat": "",
         "dateFormatLocale": "",
         "pkgPath": "anime/src/it/javguru.js",
@@ -1365,17 +1365,36 @@ class DefaultExtension extends MProvider {
         return body;
     }
 
+    async getTimed(url, headers, ms) {
+        var self = this;
+        return await new Promise(function (resolve) {
+            var done = false;
+            var timer = null;
+            var finish = function (res) {
+                if (done) return;
+                done = true;
+                if (timer && typeof clearTimeout === "function") clearTimeout(timer);
+                resolve(res);
+            };
+            if (typeof setTimeout === "function") timer = setTimeout(function () { finish(null); }, ms);
+            self.client.get(url, headers).then(function (res) { finish(res); }, function () { finish(null); });
+        });
+    }
+
     async readPlaylist(url, headers) {
+        var tv = this.onTv();
         try {
-            var headed = this.playlistBody(await this.client.get(url, headers));
+            var res = tv ? await this.getTimed(url, headers, 8000) : await this.client.get(url, headers);
+            var headed = this.playlistBody(res);
             if (headed) return { body: headed, headers: headers };
         } catch (e) {}
-        // Sulla TV la richiesta dell'estensione può partire senza User-Agent e
-        // Referer. Se il CDN risponde lo stesso, il lettore userà quegli header
-        // oppure nessuno.
-        if (this.onTv()) {
+        // Sulla TV la richiesta parte come quella del lettore: niente User-Agent
+        // né Referer impostati dall'estensione. Se questa lettura fallisce, il
+        // lettore prenderebbe lo stesso 403.
+        if (tv) {
             try {
-                var bare = this.playlistBody(await this.client.get(url, { "Accept": "*/*" }));
+                var bareRes = await this.getTimed(url, { "Accept": "*/*" }, 8000);
+                var bare = this.playlistBody(bareRes);
                 if (bare) return { body: bare, headers: { "Accept": "*/*" } };
             } catch (e) {}
         }
@@ -1530,8 +1549,9 @@ class DefaultExtension extends MProvider {
             // Se il video li chiede e la playlist non si apre, l'app passa al
             // lettore Samsung. Sulla TV restano solo i flussi che rispondono
             // come li chiede hls.js, e senza quegli header.
-            var playable = expanded.filter(function (v) { return !v._tvSkip; });
-            if (playable.length) expanded = playable;
+            // Solo i master che la TV ha appena letto. Se nessuno risponde,
+            // non si consegna un link che il lettore aprirebbe con 403.
+            expanded = expanded.filter(function (v) { return !v._tvSkip; });
             // La variante video di VOE è muta. Il master contiene già l'audio.
             // Se si allega l'audio a parte, il lettore costruisce un master
             // locale e hls.js non lo apre (manifestLoadError). Sulla TV si
@@ -1544,6 +1564,9 @@ class DefaultExtension extends MProvider {
                 v.headers = {};
                 delete v.audios;
             });
+            if (!expanded.length) {
+                throw new Error("Questo video non si apre sulla TV. Tocca Riprova.");
+            }
         }
         expanded.sort(function (a, b) {
             if (tv) {
