@@ -1,5 +1,9 @@
 # Novità
 
+## JAV Guru 1.1.4
+
+- **Riprendi apre prima il player.** I server si leggono insieme, non uno dopo l'altro. Appena il primo ha il video, gli altri hanno ancora due secondi e mezzo: un server lento non tiene più ferma l'apertura. Sul telefono una playlist che non risponde non viene richiesta una seconda volta.
+
 ## JAV Guru 1.1.3
 
 - **Sulla TV il video parte senza passare dalla WebView.** L'estensione legge tutti i server della pagina e consegna al lettore i link diretti, come PMVHaven. Prima si fermava al primo master: se quella richiesta non tornava la playlist, usciva «il player non si apre» anche quando un altro server c'era. Un master che la TV non riesce a rileggere resta comunque in elenco, così il lettore lo apre da solo. Il server VOE, che arriva dopo un redirect, ora si apre con l'estrattore dell'app.
