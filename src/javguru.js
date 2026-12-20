@@ -8,7 +8,7 @@ const mangayomiSources = [
         "typeSource": "single",
         "isNsfw": true,
         "itemType": 1,
-        "version": "1.1.4",
+        "version": "1.1.5",
         "dateFormat": "",
         "dateFormatLocale": "",
         "pkgPath": "anime/src/it/javguru.js",
@@ -1354,6 +1354,7 @@ class DefaultExtension extends MProvider {
         // apre da solo, come fa con PMVHaven. Non si scarta il server.
         if (!read) {
             entry._score = (entry._score || 0) - 50;
+            entry._tvSkip = true;
             return [entry];
         }
         var body = read.body;
@@ -1469,6 +1470,15 @@ class DefaultExtension extends MProvider {
                 : "Il player non si apre da questa rete. Se il sito ha chiesto un controllo, aprilo dalla Webview e tocca Riprova.");
         }
         var tv = this.onTv();
+        if (tv) {
+            // Il lettore normale (hls.js) non può mandare User-Agent né Referer.
+            // Se il video li chiede e la playlist non si apre, l'app passa al
+            // lettore Samsung. Sulla TV restano solo i flussi che rispondono
+            // come li chiede hls.js, e senza quegli header.
+            var playable = expanded.filter(function (v) { return !v._tvSkip; });
+            if (playable.length) expanded = playable;
+            expanded.forEach(function (v) { v.headers = {}; });
+        }
         expanded.sort(function (a, b) {
             if (tv) {
                 var am = /\bAuto\b/.test(a.quality || "") ? 1 : 0;
@@ -1477,7 +1487,7 @@ class DefaultExtension extends MProvider {
             }
             return (b._score || 0) - (a._score || 0);
         });
-        expanded.forEach(function (v) { delete v._score; });
+        expanded.forEach(function (v) { delete v._score; delete v._tvSkip; });
         return expanded;
     }
 
