@@ -1,5 +1,9 @@
 # Novità
 
+## JAV Guru 1.1.9
+
+- **Sulla TV arriva solo un flusso che si apre.** Se un master risponde 403 o non risponde, non viene più passato al lettore. Prima, quando nessun server risultava leggibile, l'estensione consegnava lo stesso quel link e hls.js mostrava `manifestLoadError HTTP 403`. Un server fermo viene abbandonato dopo 8 secondi, così non blocca gli altri. Su SAME-027 il master Maxstream risponde 200 allo User-Agent della TV, con video e audio nella stessa playlist.
+
 ## JAV Guru 1.1.8
 
 - **Il video sulla TV riparte, con l'audio.** La 1.1.7 allegava la playlist audio a parte. Il lettore costruiva un master locale e hls.js si fermava su `manifestLoadError`. Sulla TV ora arriva solo il master VOE, che contiene già video e audio. Il lettore lo apre direttamente.
