@@ -8,7 +8,7 @@ const mangayomiSources = [
         "typeSource": "single",
         "isNsfw": true,
         "itemType": 1,
-        "version": "1.1.7",
+        "version": "1.1.8",
         "dateFormat": "",
         "dateFormatLocale": "",
         "pkgPath": "anime/src/it/javguru.js",
@@ -1532,7 +1532,18 @@ class DefaultExtension extends MProvider {
             // come li chiede hls.js, e senza quegli header.
             var playable = expanded.filter(function (v) { return !v._tvSkip; });
             if (playable.length) expanded = playable;
-            expanded.forEach(function (v) { v.headers = {}; });
+            // La variante video di VOE è muta. Il master contiene già l'audio.
+            // Se si allega l'audio a parte, il lettore costruisce un master
+            // locale e hls.js non lo apre (manifestLoadError). Sulla TV si
+            // consegna solo il master, senza playlist audio separata.
+            var masters = expanded.filter(function (v) {
+                return /\bAuto\b/.test(v.quality || "") || !/\.m3u8(\?|$)/i.test(v.url || "");
+            });
+            if (masters.length) expanded = masters;
+            expanded.forEach(function (v) {
+                v.headers = {};
+                delete v.audios;
+            });
         }
         expanded.sort(function (a, b) {
             if (tv) {
