@@ -8,7 +8,7 @@ const mangayomiSources = [
         "typeSource": "single",
         "isNsfw": true,
         "itemType": 1,
-        "version": "1.1.3",
+        "version": "1.1.4",
         "dateFormat": "",
         "dateFormatLocale": "",
         "pkgPath": "anime/src/it/javguru.js",
@@ -1274,18 +1274,24 @@ class DefaultExtension extends MProvider {
         // Si aspettano i server partiti insieme. Il primo indirizzo non basta:
         // alcuni rispondono 403, e il player buono arriva un attimo dopo.
         var collected = await new Promise(function (resolve) {
-            var results = [], pending = list.length, done = false, timer = null;
+            var results = [], pending = list.length, done = false, timer = null, grace = null;
             var finish = function () {
                 if (done) return;
                 done = true;
                 if (timer && typeof clearTimeout === "function") clearTimeout(timer);
+                if (grace && typeof clearTimeout === "function") clearTimeout(grace);
                 resolve(results);
             };
             if (typeof setTimeout === "function") timer = setTimeout(finish, 20000);
             list.forEach(function (f) {
                 self.videosFromFrame(f, pageUrl, depth).catch(function () { return []; }).then(function (got) {
                     if (done) return;
-                    if (got && got.length) results = results.concat(got);
+                    if (got && got.length) {
+                        results = results.concat(got);
+                        // Il primo server basta per aprire. Gli altri hanno
+                        // ancora un attimo, poi Riprendi non aspetta il più lento.
+                        if (!grace && typeof setTimeout === "function") grace = setTimeout(finish, 2500);
+                    }
                     pending -= 1;
                     if (pending === 0) finish();
                 });
@@ -1331,10 +1337,12 @@ class DefaultExtension extends MProvider {
         // Sulla TV la richiesta dell'estensione può partire senza User-Agent e
         // Referer. Se il CDN risponde lo stesso, il lettore userà quegli header
         // oppure nessuno.
-        try {
-            var bare = this.playlistBody(await this.client.get(url, { "Accept": "*/*" }));
-            if (bare) return { body: bare, headers: { "Accept": "*/*" } };
-        } catch (e) {}
+        if (this.onTv()) {
+            try {
+                var bare = this.playlistBody(await this.client.get(url, { "Accept": "*/*" }));
+                if (bare) return { body: bare, headers: { "Accept": "*/*" } };
+            } catch (e) {}
+        }
         return null;
     }
 
@@ -1429,11 +1437,26 @@ class DefaultExtension extends MProvider {
         // Tutti i server, non solo il primo che risponde. Sulla TV un CDN può
         // rifiutare la richiesta dell'estensione e un altro no: il lettore
         // riceve ogni link e lo apre senza passare dalla WebView.
-        var expanded = [];
-        for (var i = 0; i < videos.length; i++) {
-            var got = await this.expandHls(videos[i]);
-            if (got && got.length) expanded = expanded.concat(got);
-        }
+        var self = this;
+        var expanded = await new Promise(function (resolve) {
+            var parts = [], left = videos.length, done = false;
+            var finish = function () {
+                if (done) return;
+                done = true;
+                var all = [];
+                for (var p = 0; p < parts.length; p++) {
+                    if (parts[p] && parts[p].length) all = all.concat(parts[p]);
+                }
+                resolve(all);
+            };
+            videos.forEach(function (video, idx) {
+                self.expandHls(video).catch(function () { return [video]; }).then(function (got) {
+                    parts[idx] = got || [];
+                    left -= 1;
+                    if (left === 0) finish();
+                });
+            });
+        });
         var seenUrl = {};
         expanded = expanded.filter(function (v) {
             if (!v || !v.url || NOT_THE_VIDEO.test(v.url) || seenUrl[v.url]) return false;
