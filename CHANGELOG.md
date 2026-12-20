@@ -1,5 +1,9 @@
 # Novità
 
+## JAV Guru 1.1.7
+
+- **Torna l'audio.** Su VOE il video e l'audio sono due playlist separate. L'estensione consegnava solo la playlist video, e il lettore della TV parte dalla qualità più alta, non da Auto: il video si vedeva muto. Ora ogni qualità porta anche la playlist audio, e il lettore le unisce.
+
 ## JAV Guru 1.1.6
 
 - **Sulla TV il player si apre senza WebView.** La TV non può mandare il Referer: il server principale risponde «embed restricted» e l'estensione non trovava il video. Il server VOE invece si legge anche senza Referer. La TV non ha l'estrattore VOE dell'app, quindi l'estensione decodifica da sola la pagina e consegna la playlist al lettore normale. Quella playlist risponde allo User-Agent della TV.

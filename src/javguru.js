@@ -8,7 +8,7 @@ const mangayomiSources = [
         "typeSource": "single",
         "isNsfw": true,
         "itemType": 1,
-        "version": "1.1.6",
+        "version": "1.1.7",
         "dateFormat": "",
         "dateFormatLocale": "",
         "pkgPath": "anime/src/it/javguru.js",
@@ -1406,6 +1406,21 @@ class DefaultExtension extends MProvider {
             }];
         }
         var lines = body.split(/\r?\n/);
+        // VOE tiene l'audio in una playlist a parte. La variante video da sola
+        // è muta. Il lettore della TV parte dalla qualità più alta, non da Auto,
+        // quindi l'audio va allegato a ogni variante.
+        var audios = [];
+        var audioSeen = {};
+        for (var a = 0; a < lines.length; a++) {
+            if (lines[a].indexOf("#EXT-X-MEDIA:") !== 0 || !/TYPE=AUDIO/i.test(lines[a])) continue;
+            var audioUri = lines[a].match(/URI="([^"]+)"/i);
+            if (!audioUri) continue;
+            var audioUrl = resolveUrl(audioUri[1], entry.url);
+            if (!audioUrl || audioSeen[audioUrl]) continue;
+            audioSeen[audioUrl] = true;
+            var audioName = lines[a].match(/NAME="([^"]+)"/i);
+            audios.push({ file: audioUrl, label: audioName ? audioName[1] : "Audio" });
+        }
         var variants = [];
         for (var i = 0; i < lines.length; i++) {
             if (lines[i].indexOf("#EXT-X-STREAM-INF:") !== 0) continue;
@@ -1425,24 +1440,28 @@ class DefaultExtension extends MProvider {
         var host = hostOf(entry.url).replace(/^www\./, "");
         var baseScore = (entry._score || 0) + 1000;
         var out = variants.map(function (v) {
-            return {
+            var item = {
                 url: v.url,
                 originalUrl: v.url,
                 quality: (v.h ? v.h + "p" : "HLS") + " · " + host,
                 headers: playHeaders,
                 _score: baseScore + (v.h || 0),
             };
+            if (audios.length) item.audios = audios;
+            return item;
         });
         // Il master .txt è una playlist vera, ma il lettore della TV cerca .m3u8.
         // Le varianti bastano; il master resta solo se è già un .m3u8.
         if (/\.m3u8(\?|$)/i.test(entry.url)) {
-            out.push({
+            var master = {
                 url: entry.url,
                 originalUrl: entry.url,
                 quality: "Auto · " + host,
                 headers: playHeaders,
                 _score: baseScore,
-            });
+            };
+            if (audios.length) master.audios = audios;
+            out.push(master);
         }
         return out;
     }
