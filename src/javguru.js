@@ -8,7 +8,7 @@ const mangayomiSources = [
         "typeSource": "single",
         "isNsfw": true,
         "itemType": 1,
-        "version": "1.1.5",
+        "version": "1.1.6",
         "dateFormat": "",
         "dateFormatLocale": "",
         "pkgPath": "anime/src/it/javguru.js",
@@ -891,6 +891,31 @@ function base64Decode(input) {
     return out;
 }
 
+function rot13(text) {
+    return String(text || "").replace(/[A-Za-z]/g, function (c) {
+        var base = c <= "Z" ? 65 : 97;
+        return String.fromCharCode((c.charCodeAt(0) - base + 13) % 26 + base);
+    });
+}
+
+// VOE nasconde il flusso in uno script JSON. La TV non ha l'estrattore
+// dell'app, quindi la pagina si legge qui. Non serve Referer.
+function voePayload(html) {
+    var m = String(html || "").match(/<script[^>]+type=["']application\/json["'][^>]*>([\s\S]*?)<\/script>/i);
+    if (!m) return null;
+    var arr = null;
+    try { arr = JSON.parse(m[1]); } catch (e) { return null; }
+    if (!arr || !arr[0]) return null;
+    var s = rot13(String(arr[0]));
+    var junk = ["@$", "^^", "~@", "%?", "*~", "!!", "#&"];
+    for (var i = 0; i < junk.length; i++) s = s.split(junk[i]).join("");
+    var first = base64Decode(s);
+    var shifted = "";
+    for (var j = 0; j < first.length; j++) shifted += String.fromCharCode((first.charCodeAt(j) - 3) & 255);
+    var json = base64Decode(shifted.split("").reverse().join(""));
+    try { return JSON.parse(json); } catch (e) { return null; }
+}
+
 // Indirizzo del player: iframe_url in base64, oppure i data-* concatenati e
 // invertiti (cid / base / rtype / keys). È lo script della pagina, non un anti-bot.
 function hiddenPlayerUrls(html) {
@@ -933,7 +958,10 @@ class DefaultExtension extends MProvider {
 
     // L'app della TV (Tizen) espone Mly. Sul telefono questo nome non c'è.
     onTv() {
-        try { return typeof Mly !== "undefined" && !!(Mly && Mly.runtime); } catch (e) { return false; }
+        try {
+            var g = typeof Mly !== "undefined" ? Mly : (typeof globalThis !== "undefined" ? globalThis.Mly : null);
+            return !!(g && g.runtime);
+        } catch (e) { return false; }
     }
 
     headers(referer) {
@@ -1304,6 +1332,14 @@ class DefaultExtension extends MProvider {
         var page = await this.fetchPage(frameUrl, referer);
         var html = page.body;
         var finalUrl = page.url || frameUrl;
+        if (/embed restricted for this domain/i.test(html)) return [];
+        var voe = voePayload(html);
+        if (voe && (voe.source || voe.direct_access_url)) {
+            var found = [];
+            if (voe.source) found.push(this.video(voe.source, "VOE", 0, finalUrl));
+            if (voe.direct_access_url && voe.direct_access_url !== voe.source) found.push(this.video(voe.direct_access_url, "VOE", 0, finalUrl));
+            return found;
+        }
         var extract = this.extractorFor(finalUrl, html) || this.extractorFor(frameUrl, html);
         if (extract) {
             var tries = [finalUrl];

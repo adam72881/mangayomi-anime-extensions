@@ -1,5 +1,9 @@
 # Novità
 
+## JAV Guru 1.1.6
+
+- **Sulla TV il player si apre senza WebView.** La TV non può mandare il Referer: il server principale risponde «embed restricted» e l'estensione non trovava il video. Il server VOE invece si legge anche senza Referer. La TV non ha l'estrattore VOE dell'app, quindi l'estensione decodifica da sola la pagina e consegna la playlist al lettore normale. Quella playlist risponde allo User-Agent della TV.
+
 ## JAV Guru 1.1.5
 
 - **Sulla TV resta il lettore normale.** hls.js non può mandare User-Agent né Referer. Se il video li chiedeva e la playlist non si apriva, l'app passava al lettore Samsung, che poi non preparava il flusso. Ora JAV Guru consegna solo le playlist che rispondono come le chiede il lettore normale, e non allega quegli header: l'app non passa più ad AVPlay.
