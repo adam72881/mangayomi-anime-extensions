@@ -1,5 +1,9 @@
 # Novità
 
+## JAV Guru 1.1.5
+
+- **Sulla TV resta il lettore normale.** hls.js non può mandare User-Agent né Referer. Se il video li chiedeva e la playlist non si apriva, l'app passava al lettore Samsung, che poi non preparava il flusso. Ora JAV Guru consegna solo le playlist che rispondono come le chiede il lettore normale, e non allega quegli header: l'app non passa più ad AVPlay.
+
 ## JAV Guru 1.1.4
 
 - **Riprendi apre prima il player.** I server si leggono insieme, non uno dopo l'altro. Appena il primo ha il video, gli altri hanno ancora due secondi e mezzo: un server lento non tiene più ferma l'apertura. Sul telefono una playlist che non risponde non viene richiesta una seconda volta.
