@@ -8,7 +8,7 @@ const mangayomiSources = [
         "typeSource": "single",
         "isNsfw": true,
         "itemType": 1,
-        "version": "1.1.2",
+        "version": "1.1.3",
         "dateFormat": "",
         "dateFormatLocale": "",
         "pkgPath": "anime/src/it/javguru.js",
@@ -25,6 +25,9 @@ const mangayomiSources = [
 // Il player è quello già letto da Link universale: iframe_url in base64 e i
 // pezzi data-* invertiti, come fa lo script della pagina. Non è un controllo
 // anti-bot e non si aggira Cloudflare, un paywall o la verifica dell'età.
+// Sulla TV il lettore riceve i link diretti di ogni server, senza WebView:
+// la richiesta della pagina può non rimandare User-Agent e Referer, il
+// download del video sì.
 const BASE = "https://jav.guru";
 const UA = "Mozilla/5.0 (iPhone; CPU iPhone OS 17_5 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.5 Mobile/15E148 Safari/604.1";
 const VIDEO_EXT = "m3u8|mp4|webm|mkv|mov|m4v";
@@ -928,6 +931,11 @@ class DefaultExtension extends MProvider {
         return { "User-Agent": UA };
     }
 
+    // L'app della TV (Tizen) espone Mly. Sul telefono questo nome non c'è.
+    onTv() {
+        try { return typeof Mly !== "undefined" && !!(Mly && Mly.runtime); } catch (e) { return false; }
+    }
+
     headers(referer) {
         return {
             "User-Agent": UA,
@@ -945,7 +953,13 @@ class DefaultExtension extends MProvider {
         };
     }
 
-    async fetchHtml(url, referer) {
+    pageUrlOf(res, fallback) {
+        var got = res && (res.url || res.finalUrl || (res.request && res.request.url));
+        got = String(got || "");
+        return /^https?:\/\//i.test(got) ? got : fallback;
+    }
+
+    async fetchPage(url, referer) {
         var res;
         try {
             res = await this.client.get(url, this.headers(referer));
@@ -955,13 +969,37 @@ class DefaultExtension extends MProvider {
         var body = String(res.body || "");
         var status = res.statusCode || 0;
         if (isGate(body, status)) {
-            throw new Error("JAV Guru chiede un controllo del browser. Tocca Webview, aspetta che il sito si apra, poi tocca Riprova.");
+            throw new Error(this.onTv()
+                ? "JAV Guru chiede un controllo del browser. Tocca Riprova."
+                : "JAV Guru chiede un controllo del browser. Tocca Webview, aspetta che il sito si apra, poi tocca Riprova.");
         }
         if (isAgeWall(body)) {
-            throw new Error("JAV Guru chiede la verifica dell'età. Tocca Webview, completala, poi tocca Riprova.");
+            throw new Error(this.onTv()
+                ? "JAV Guru chiede la verifica dell'età. Completala e tocca Riprova."
+                : "JAV Guru chiede la verifica dell'età. Tocca Webview, completala, poi tocca Riprova.");
         }
         if (status >= 400) throw new Error("JAV Guru ha risposto con errore " + status + ".");
-        return body;
+        return { body: body, url: this.pageUrlOf(res, url) };
+    }
+
+    async fetchHtml(url, referer) {
+        var page = await this.fetchPage(url, referer);
+        return page.body;
+    }
+
+    // Il server a volte reindirizza su VOE o su un altro host che Mangayomi
+    // sa già aprire. L'indirizzo di partenza è ancora jav.guru, quindi si
+    // guarda anche la pagina arrivata.
+    extractorFor(url, html) {
+        var host = hostOf(url);
+        var text = String(html || "");
+        for (var i = 0; i < KNOWN_HOSTS.length; i++) {
+            if (KNOWN_HOSTS[i][0].test(host)) return KNOWN_HOSTS[i][1];
+        }
+        if (/VOE \| Content Delivery|og:sitename" content="Video Hosting"/i.test(text)) {
+            return function (u) { return voeExtractor(u, "Voe "); };
+        }
+        return null;
     }
 
     async load(url) {
@@ -1142,6 +1180,13 @@ class DefaultExtension extends MProvider {
             seen[u] = true;
             out.push({ url: u, quality: qualityOf(u, objectAround(text, m.index, m.index + m[0].length)) });
         }
+        var rel = /["'](\/[^"']+\.m3u8(?:\?[^"']*)?)["']/gi;
+        while ((m = rel.exec(text)) !== null) {
+            var ru = resolveUrl(m[1].replace(/&amp;/g, "&"), pageUrl);
+            if (!ru || seen[ru] || NOT_THE_VIDEO.test(ru)) continue;
+            seen[ru] = true;
+            out.push({ url: ru, quality: qualityOf(ru, "") });
+        }
         var kvs = /\b(video_url|video_alt_url\d*)\s*:\s*'(?:function\/0\/)?(https?:\/\/[^']+)'/g;
         while ((m = kvs.exec(text)) !== null) {
             if (seen[m[2]] || NOT_THE_VIDEO.test(m[2])) continue;
@@ -1181,11 +1226,11 @@ class DefaultExtension extends MProvider {
                 add(f[1], lab ? parseInt(lab[1], 10) : 0);
             }
         }
-        var loose = /["'](?:file|src|videoUrl|video_url|contentUrl|hls2)["']\s*:\s*["']((?:https?:)?\/\/[^"']+)["']/gi, one;
+        var loose = /["'](?:file|src|videoUrl|video_url|contentUrl|hls2|hls3|hls4)["']\s*:\s*["']([^"']+)["']/gi, one;
         while ((one = loose.exec(text)) !== null) {
             if (NOT_VIDEO_KEY.test(keyBefore(text, one.index))) continue;
             if (AD_HOSTS.test(one[1])) continue;
-            if (!new RegExp("\\.(" + VIDEO_EXT + ")(\\?|$)", "i").test(one[1]) && !/\/(get_file|stream|media|playlist|videoplayback)\b/i.test(one[1])) continue;
+            if (!new RegExp("\\.(" + VIDEO_EXT + ")(\\?|$)", "i").test(one[1]) && !/\/(get_file|stream|media|playlist|videoplayback|hls\d)\b/i.test(one[1]) && !/master\.txt(\?|$)/i.test(one[1])) continue;
             add(one[1]);
         }
         return out;
@@ -1198,7 +1243,7 @@ class DefaultExtension extends MProvider {
         for (var i = 0; i < direct.length; i++) {
             videos.push(this.video(direct[i].url, hostOf(pageUrl).replace(/^www\./, ""), direct[i].quality, pageUrl));
         }
-        if (depth >= 2) return videos;
+        if (depth >= 3) return videos;
 
         var frames = [];
         hiddenPlayerUrls(html).forEach(function (u) {
@@ -1224,7 +1269,7 @@ class DefaultExtension extends MProvider {
         }
 
         var self = this;
-        var list = frames.slice(0, 6);
+        var list = frames.slice(0, 8);
         if (!list.length) return videos;
         // Si aspettano i server partiti insieme. Il primo indirizzo non basta:
         // alcuni rispondono 403, e il player buono arriva un attimo dopo.
@@ -1250,36 +1295,69 @@ class DefaultExtension extends MProvider {
     }
 
     async videosFromFrame(frameUrl, referer, depth) {
-        for (var i = 0; i < KNOWN_HOSTS.length; i++) {
-            if (!KNOWN_HOSTS[i][0].test(hostOf(frameUrl))) continue;
-            try {
-                var list = await KNOWN_HOSTS[i][1](frameUrl);
-                if (list && list.length) return list.map(function (v) { v._score = 5; return v; });
-            } catch (e) {}
-            break;
+        var page = await this.fetchPage(frameUrl, referer);
+        var html = page.body;
+        var finalUrl = page.url || frameUrl;
+        var extract = this.extractorFor(finalUrl, html) || this.extractorFor(frameUrl, html);
+        if (extract) {
+            var tries = [finalUrl];
+            if (frameUrl !== finalUrl) tries.push(frameUrl);
+            for (var t = 0; t < tries.length; t++) {
+                try {
+                    var list = await extract(tries[t]);
+                    if (list && list.length) return list.map(function (v) {
+                        v._score = (v._score || 0) + 5;
+                        if (!v.headers) v.headers = { "User-Agent": UA, "Referer": finalUrl };
+                        return v;
+                    });
+                } catch (e) {}
+            }
         }
-        var html = await this.fetchHtml(frameUrl, referer);
-        return this.videosFromHtml(html, frameUrl, depth + 1);
+        return this.videosFromHtml(html, finalUrl, depth + 1);
+    }
+
+    playlistBody(res) {
+        var body = String((res && res.body) || "");
+        var status = (res && res.statusCode) || 0;
+        if (status >= 400 || !/#EXTM3U/i.test(body) || /just a moment|cf-chl-/i.test(body.slice(0, 2000))) return "";
+        return body;
+    }
+
+    async readPlaylist(url, headers) {
+        try {
+            var headed = this.playlistBody(await this.client.get(url, headers));
+            if (headed) return { body: headed, headers: headers };
+        } catch (e) {}
+        // Sulla TV la richiesta dell'estensione può partire senza User-Agent e
+        // Referer. Se il CDN risponde lo stesso, il lettore userà quegli header
+        // oppure nessuno.
+        try {
+            var bare = this.playlistBody(await this.client.get(url, { "Accept": "*/*" }));
+            if (bare) return { body: bare, headers: { "Accept": "*/*" } };
+        } catch (e) {}
+        return null;
     }
 
     async expandHls(entry) {
-        if (!/\.m3u8(\?|$)/i.test(entry.url)) return [entry];
-        var res;
-        try {
-            res = await this.client.get(entry.url, entry.headers);
-        } catch (e) {
-            return [];
+        var looksHls = /\.m3u8(\?|$)/i.test(entry.url) || /master\.txt(\?|$)/i.test(entry.url) || /\/hls\d\//i.test(entry.url);
+        if (!looksHls) return [entry];
+        var read = await this.readPlaylist(entry.url, entry.headers);
+        // Il master non letto resta comunque un link: sulla TV il lettore lo
+        // apre da solo, come fa con PMVHaven. Non si scarta il server.
+        if (!read) {
+            entry._score = (entry._score || 0) - 50;
+            return [entry];
         }
-        var body = String(res.body || "");
-        var status = res.statusCode || 0;
-        // Un master che risponde 403 o con HTML non è il video. Si prova un altro server.
-        if (status >= 400 || !/#EXTM3U/i.test(body) || /just a moment|cf-chl-/i.test(body.slice(0, 2000))) return [];
+        var body = read.body;
+        var playHeaders = read.headers || entry.headers;
+        entry.headers = playHeaders;
         if (!/#EXT-X-STREAM-INF/i.test(body)) {
             return [{
                 url: entry.url,
                 originalUrl: entry.url,
                 quality: "Auto · " + hostOf(entry.url).replace(/^www\./, ""),
-                headers: entry.headers,
+                headers: playHeaders,
+                _score: (entry._score || 0) + 1000,
             }];
         }
         var lines = body.split(/\r?\n/);
@@ -1294,23 +1372,33 @@ class DefaultExtension extends MProvider {
             if (!url || variants.some(function (v) { return v.url === url; })) continue;
             variants.push({ h: h, url: url });
         }
-        if (!variants.length) return [entry];
+        if (!variants.length) {
+            entry._score = (entry._score || 0) + 1000;
+            return [entry];
+        }
         variants.sort(function (a, b) { return b.h - a.h; });
         var host = hostOf(entry.url).replace(/^www\./, "");
+        var baseScore = (entry._score || 0) + 1000;
         var out = variants.map(function (v) {
             return {
                 url: v.url,
                 originalUrl: v.url,
                 quality: (v.h ? v.h + "p" : "HLS") + " · " + host,
-                headers: entry.headers,
+                headers: playHeaders,
+                _score: baseScore + (v.h || 0),
             };
         });
-        out.push({
-            url: entry.url,
-            originalUrl: entry.url,
-            quality: "Auto · " + host,
-            headers: entry.headers,
-        });
+        // Il master .txt è una playlist vera, ma il lettore della TV cerca .m3u8.
+        // Le varianti bastano; il master resta solo se è già un .m3u8.
+        if (/\.m3u8(\?|$)/i.test(entry.url)) {
+            out.push({
+                url: entry.url,
+                originalUrl: entry.url,
+                quality: "Auto · " + host,
+                headers: playHeaders,
+                _score: baseScore,
+            });
+        }
         return out;
     }
 
@@ -1334,17 +1422,38 @@ class DefaultExtension extends MProvider {
             return true;
         });
         if (!videos.length) {
-            throw new Error("Nessun video in questa pagina. Se il sito ha chiesto un controllo, aprilo dalla Webview e tocca Riprova.");
+            throw new Error(this.onTv()
+                ? "Nessun video in questa pagina. Tocca Riprova."
+                : "Nessun video in questa pagina. Se il sito ha chiesto un controllo, aprilo dalla Webview e tocca Riprova.");
         }
+        // Tutti i server, non solo il primo che risponde. Sulla TV un CDN può
+        // rifiutare la richiesta dell'estensione e un altro no: il lettore
+        // riceve ogni link e lo apre senza passare dalla WebView.
         var expanded = [];
-        for (var i = 0; i < videos.length && !expanded.length; i++) {
-            expanded = await this.expandHls(videos[i]);
+        for (var i = 0; i < videos.length; i++) {
+            var got = await this.expandHls(videos[i]);
+            if (got && got.length) expanded = expanded.concat(got);
         }
-        expanded = expanded.filter(function (v) { return v && v.url && !NOT_THE_VIDEO.test(v.url); });
+        var seenUrl = {};
+        expanded = expanded.filter(function (v) {
+            if (!v || !v.url || NOT_THE_VIDEO.test(v.url) || seenUrl[v.url]) return false;
+            seenUrl[v.url] = true;
+            return true;
+        });
         if (!expanded.length) {
-            throw new Error("Il player non si apre da questa rete. Se il sito ha chiesto un controllo, aprilo dalla Webview e tocca Riprova.");
+            throw new Error(this.onTv()
+                ? "Il player non si apre da questa rete. Tocca Riprova."
+                : "Il player non si apre da questa rete. Se il sito ha chiesto un controllo, aprilo dalla Webview e tocca Riprova.");
         }
-        expanded.sort(function (a, b) { return (b._score || 0) - (a._score || 0); });
+        var tv = this.onTv();
+        expanded.sort(function (a, b) {
+            if (tv) {
+                var am = /\bAuto\b/.test(a.quality || "") ? 1 : 0;
+                var bm = /\bAuto\b/.test(b.quality || "") ? 1 : 0;
+                if (am !== bm) return bm - am;
+            }
+            return (b._score || 0) - (a._score || 0);
+        });
         expanded.forEach(function (v) { delete v._score; });
         return expanded;
     }
