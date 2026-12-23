@@ -8,7 +8,7 @@ const mangayomiSources = [
         "typeSource": "single",
         "isNsfw": true,
         "itemType": 1,
-        "version": "1.1.9",
+        "version": "1.1.10",
         "dateFormat": "",
         "dateFormatLocale": "",
         "pkgPath": "anime/src/it/javguru.js",
@@ -1006,6 +1006,7 @@ class DefaultExtension extends MProvider {
                 ? "JAV Guru chiede la verifica dell'età. Completala e tocca Riprova."
                 : "JAV Guru chiede la verifica dell'età. Tocca Webview, completala, poi tocca Riprova.");
         }
+        if (status === 429) throw new Error("JAV Guru: troppe richieste (HTTP 429). Riprova più tardi.");
         if (status >= 400) throw new Error("JAV Guru ha risposto con errore " + status + ".");
         return { body: body, url: this.pageUrlOf(res, url) };
     }
@@ -1045,24 +1046,11 @@ class DefaultExtension extends MProvider {
         return { list: got.list, hasNextPage: got.hasNextPage && got.list.length > 0 };
     }
 
-    // Il sito stampa 24 schede. Sui più visti parecchie hanno un tag escluso
-    // (schoolgirl, rape, abuse…), quindi una pagina sola resta più corta della
-    // vecchia classifica di oggi. Se ne leggono due per volta: la pagina dopo
-    // c'è finché la seconda pagina del sito ha un'altra pagina.
+    // Ogni pagina del sito corrisponde a una pagina dell'app. La pagina
+    // successiva si legge solo su richiesta, senza perdere quella già pronta.
     async sortedList(orderby, page) {
         var key = orderby === "comments" ? "comment_count" : (orderby === "likes" ? "likes" : "views");
-        var path = "/?orderby=" + key + "&order=DESC";
-        var first = (page - 1) * 2 + 1;
-        var a = await this.pageList(path, first);
-        var b = a.hasNextPage ? await this.pageList(path, first + 1) : { list: [], hasNextPage: false };
-        var seen = {};
-        var list = [];
-        a.list.concat(b.list).forEach(function (item) {
-            if (!item || !item.link || seen[item.link]) return;
-            seen[item.link] = true;
-            list.push(item);
-        });
-        return { list: list, hasNextPage: !!b.hasNextPage && list.length > 0 };
+        return this.pageList("/?orderby=" + key + "&order=DESC", page || 1);
     }
 
     async getPopular(page) {
@@ -1108,12 +1096,21 @@ class DefaultExtension extends MProvider {
 
     async openUrl(url, page) {
         var abs = cleanLink(url);
-        if (/\/\d+\//.test(pathOf(abs)) && page === 1 && !/\/page\/\d+\//.test(abs)) {
+        page = Math.max(1, parseInt(page, 10) || 1);
+        if (/^\/\d+\//.test(pathOf(abs))) {
+            if (page > 1) return { list: [], hasNextPage: false };
             var one = await this.detailCard(abs);
             return { list: one ? [one] : [], hasNextPage: false };
         }
-        if (page > 1 && !/\/page\/\d+\//.test(abs)) {
-            abs = abs.replace(/\/?(\?|$)/, function (_, q) { return "/page/" + page + "/" + q; });
+        if (page > 1) {
+            // Un link copiato dalla pagina 2 prosegue dalla 3, senza ripetere la 2.
+            var pos = abs.indexOf("?");
+            var path = pos < 0 ? abs : abs.slice(0, pos);
+            var query = pos < 0 ? "" : abs.slice(pos);
+            var current = path.match(/\/page\/(\d+)\/?$/);
+            var index = (current ? Number(current[1]) : 1) + page - 1;
+            path = path.replace(/\/page\/\d+\/?$/, "").replace(/\/+$/, "");
+            abs = path + "/page/" + index + "/" + query;
         }
         var got = await this.load(abs);
         return { list: got.list, hasNextPage: got.hasNextPage && got.list.length > 0 };
@@ -1179,7 +1176,7 @@ class DefaultExtension extends MProvider {
             author: actress || undefined,
             genre: genres,
             status: 1,
-            chapters: [{ name: "Video", url: path }],
+            chapters: [{ name: "Video", url: path, thumbnailUrl: image || undefined }],
         };
     }
 
@@ -1359,59 +1356,45 @@ class DefaultExtension extends MProvider {
     }
 
     playlistBody(res) {
-        var body = String((res && res.body) || "");
-        var status = (res && res.statusCode) || 0;
-        if (status >= 400 || !/#EXTM3U/i.test(body) || /just a moment|cf-chl-/i.test(body.slice(0, 2000))) return "";
+        var status = Number(res && (res.statusCode || res.status)) || 0;
+        var body = String(res && res.body || "").trim();
+        if (status >= 300 || !/^#EXTM3U(?:\s|$)/.test(body)) return "";
+        if (!/^#EXT-X-STREAM-INF:/m.test(body) && !/^#EXTINF:/m.test(body)) return "";
+        if (!/^[^#\s]/m.test(body)) return "";
         return body;
     }
 
     async getTimed(url, headers, ms) {
-        var self = this;
-        return await new Promise(function (resolve) {
-            var done = false;
-            var timer = null;
-            var finish = function (res) {
-                if (done) return;
-                done = true;
-                if (timer && typeof clearTimeout === "function") clearTimeout(timer);
-                resolve(res);
-            };
-            if (typeof setTimeout === "function") timer = setTimeout(function () { finish(null); }, ms);
-            self.client.get(url, headers).then(function (res) { finish(res); }, function () { finish(null); });
+        var pending = this.client.get(url, headers);
+        if (typeof setTimeout !== "function") return pending;
+        var timer;
+        var timeout = new Promise(function (resolve) {
+            try { timer = setTimeout(function () { resolve(null); }, ms); } catch (e) {}
         });
+        try {
+            return await Promise.race([pending, timeout]);
+        } finally {
+            if (timer && typeof clearTimeout === "function") clearTimeout(timer);
+        }
     }
 
     async readPlaylist(url, headers) {
-        var tv = this.onTv();
-        try {
-            var res = tv ? await this.getTimed(url, headers, 8000) : await this.client.get(url, headers);
-            var headed = this.playlistBody(res);
-            if (headed) return { body: headed, headers: headers };
-        } catch (e) {}
-        // Sulla TV la richiesta parte come quella del lettore: niente User-Agent
-        // né Referer impostati dall'estensione. Se questa lettura fallisce, il
-        // lettore prenderebbe lo stesso 403.
-        if (tv) {
-            try {
-                var bareRes = await this.getTimed(url, { "Accept": "*/*" }, 8000);
-                var bare = this.playlistBody(bareRes);
-                if (bare) return { body: bare, headers: { "Accept": "*/*" } };
-            } catch (e) {}
-        }
-        return null;
+        // La TV non imposta Referer e User-Agent nel lettore: verifichiamo
+        // direttamente in queste condizioni, una sola volta per indirizzo.
+        var options = this.onTv() ? { "Accept": "*/*" } : (headers || {});
+        var res = await this.getTimed(url, options, 8000);
+        var body = this.playlistBody(res);
+        if (!body) return null;
+        var base = this.pageUrlOf(res, url);
+        return { body: body, headers: options, base: base };
     }
 
     async expandHls(entry) {
         var looksHls = /\.m3u8(\?|$)/i.test(entry.url) || /master\.txt(\?|$)/i.test(entry.url) || /\/hls\d\//i.test(entry.url);
         if (!looksHls) return [entry];
         var read = await this.readPlaylist(entry.url, entry.headers);
-        // Il master non letto resta comunque un link: sulla TV il lettore lo
-        // apre da solo, come fa con PMVHaven. Non si scarta il server.
-        if (!read) {
-            entry._score = (entry._score || 0) - 50;
-            entry._tvSkip = true;
-            return [entry];
-        }
+        // Una risposta di errore non è una qualità da passare al lettore.
+        if (!read) return [];
         var body = read.body;
         var playHeaders = read.headers || entry.headers;
         entry.headers = playHeaders;
@@ -1425,20 +1408,23 @@ class DefaultExtension extends MProvider {
             }];
         }
         var lines = body.split(/\r?\n/);
-        // VOE tiene l'audio in una playlist a parte. La variante video da sola
-        // è muta. Il lettore della TV parte dalla qualità più alta, non da Auto,
-        // quindi l'audio va allegato a ogni variante.
-        var audios = [];
-        var audioSeen = {};
+        // A ogni qualità appartiene un gruppo audio. Non allegare le tracce
+        // di un gruppo diverso, né quelle esterne alle varianti con audio integrato.
+        var groups = {}, audioSeen = {};
         for (var a = 0; a < lines.length; a++) {
             if (lines[a].indexOf("#EXT-X-MEDIA:") !== 0 || !/TYPE=AUDIO/i.test(lines[a])) continue;
+            var group = (lines[a].match(/GROUP-ID="([^"]+)"/i) || [])[1];
             var audioUri = lines[a].match(/URI="([^"]+)"/i);
-            if (!audioUri) continue;
-            var audioUrl = resolveUrl(audioUri[1], entry.url);
-            if (!audioUrl || audioSeen[audioUrl]) continue;
-            audioSeen[audioUrl] = true;
+            if (!group || !audioUri) continue;
+            var audioUrl = resolveUrl(audioUri[1], read.base);
+            var key = "$" + group;
+            if (!audioUrl || audioSeen[key + "|" + audioUrl]) continue;
+            audioSeen[key + "|" + audioUrl] = true;
             var audioName = lines[a].match(/NAME="([^"]+)"/i);
-            audios.push({ file: audioUrl, label: audioName ? audioName[1] : "Audio" });
+            var track = { file: audioUrl, label: audioName ? audioName[1] : "Audio" };
+            if (!groups[key]) groups[key] = [];
+            if (/DEFAULT=YES/i.test(lines[a])) groups[key].unshift(track);
+            else groups[key].push(track);
         }
         var variants = [];
         for (var i = 0; i < lines.length; i++) {
@@ -1447,14 +1433,12 @@ class DefaultExtension extends MProvider {
             if (!next || next.charAt(0) === "#") continue;
             var resm = lines[i].match(/RESOLUTION=(\d+)x(\d+)/i);
             var h = resm ? parseInt(resm[2], 10) : 0;
-            var url = resolveUrl(next, entry.url);
+            var url = resolveUrl(next, read.base);
             if (!url || variants.some(function (v) { return v.url === url; })) continue;
-            variants.push({ h: h, url: url });
+            var audioGroup = (lines[i].match(/\bAUDIO="([^"]+)"/i) || [])[1];
+            variants.push({ h: h, url: url, audio: groups["$" + audioGroup] });
         }
-        if (!variants.length) {
-            entry._score = (entry._score || 0) + 1000;
-            return [entry];
-        }
+        if (!variants.length) return [];
         variants.sort(function (a, b) { return b.h - a.h; });
         var host = hostOf(entry.url).replace(/^www\./, "");
         var baseScore = (entry._score || 0) + 1000;
@@ -1466,7 +1450,7 @@ class DefaultExtension extends MProvider {
                 headers: playHeaders,
                 _score: baseScore + (v.h || 0),
             };
-            if (audios.length) item.audios = audios;
+            if (v.audio && v.audio.length) item.audios = v.audio;
             return item;
         });
         // Il master .txt è una playlist vera, ma il lettore della TV cerca .m3u8.
@@ -1479,7 +1463,6 @@ class DefaultExtension extends MProvider {
                 headers: playHeaders,
                 _score: baseScore,
             };
-            if (audios.length) master.audios = audios;
             out.push(master);
         }
         return out;
@@ -1499,7 +1482,9 @@ class DefaultExtension extends MProvider {
         videos.sort(function (a, b) { return (b._score || 0) - (a._score || 0); });
         var seen = {};
         videos = videos.filter(function (v) {
-            var k = String(v.url).split("?")[0].replace(/\/+$/, "");
+            // La query può distinguere due playlist diverse della stessa pagina.
+            var k = String(v.url || "").split("#")[0];
+            if (!k) return false;
             if (seen[k]) return false;
             seen[k] = true;
             return true;
@@ -1509,29 +1494,13 @@ class DefaultExtension extends MProvider {
                 ? "Nessun video in questa pagina. Tocca Riprova."
                 : "Nessun video in questa pagina. Se il sito ha chiesto un controllo, aprilo dalla Webview e tocca Riprova.");
         }
-        // Tutti i server, non solo il primo che risponde. Sulla TV un CDN può
-        // rifiutare la richiesta dell'estensione e un altro no: il lettore
-        // riceve ogni link e lo apre senza passare dalla WebView.
+        // Un singolo server non disponibile non deve far fallire gli altri.
         var self = this;
-        var expanded = await new Promise(function (resolve) {
-            var parts = [], left = videos.length, done = false;
-            var finish = function () {
-                if (done) return;
-                done = true;
-                var all = [];
-                for (var p = 0; p < parts.length; p++) {
-                    if (parts[p] && parts[p].length) all = all.concat(parts[p]);
-                }
-                resolve(all);
-            };
-            videos.forEach(function (video, idx) {
-                self.expandHls(video).catch(function () { return [video]; }).then(function (got) {
-                    parts[idx] = got || [];
-                    left -= 1;
-                    if (left === 0) finish();
-                });
-            });
-        });
+        var parts = await Promise.all(videos.map(function (video) {
+            return self.expandHls(video).catch(function () { return []; });
+        }));
+        var expanded = [];
+        for (var part of parts) expanded = expanded.concat(part);
         var seenUrl = {};
         expanded = expanded.filter(function (v) {
             if (!v || !v.url || NOT_THE_VIDEO.test(v.url) || seenUrl[v.url]) return false;
@@ -1545,13 +1514,6 @@ class DefaultExtension extends MProvider {
         }
         var tv = this.onTv();
         if (tv) {
-            // Il lettore normale (hls.js) non può mandare User-Agent né Referer.
-            // Se il video li chiede e la playlist non si apre, l'app passa al
-            // lettore Samsung. Sulla TV restano solo i flussi che rispondono
-            // come li chiede hls.js, e senza quegli header.
-            // Solo i master che la TV ha appena letto. Se nessuno risponde,
-            // non si consegna un link che il lettore aprirebbe con 403.
-            expanded = expanded.filter(function (v) { return !v._tvSkip; });
             // La variante video di VOE è muta. Il master contiene già l'audio.
             // Se si allega l'audio a parte, il lettore costruisce un master
             // locale e hls.js non lo apre (manifestLoadError). Sulla TV si
@@ -1564,19 +1526,20 @@ class DefaultExtension extends MProvider {
                 v.headers = {};
                 delete v.audios;
             });
-            if (!expanded.length) {
-                throw new Error("Questo video non si apre sulla TV. Tocca Riprova.");
-            }
         }
         expanded.sort(function (a, b) {
             if (tv) {
                 var am = /\bAuto\b/.test(a.quality || "") ? 1 : 0;
                 var bm = /\bAuto\b/.test(b.quality || "") ? 1 : 0;
                 if (am !== bm) return bm - am;
+            } else {
+                var ah = Number((String(a.quality || "").match(/\b(\d{3,4})p/i) || [])[1]) || 0;
+                var bh = Number((String(b.quality || "").match(/\b(\d{3,4})p/i) || [])[1]) || 0;
+                if (ah !== bh) return bh - ah;
             }
             return (b._score || 0) - (a._score || 0);
         });
-        expanded.forEach(function (v) { delete v._score; delete v._tvSkip; });
+        expanded.forEach(function (v) { delete v._score; });
         return expanded;
     }
 

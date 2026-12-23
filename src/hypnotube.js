@@ -8,7 +8,7 @@ const mangayomiSources = [
         "typeSource": "single",
         "isNsfw": true,
         "itemType": 1,
-        "version": "1.4.6",
+        "version": "1.4.7",
         "dateFormat": "",
         "dateFormatLocale": "",
         "pkgPath": "anime/src/it/hypnotube.js",
@@ -405,6 +405,12 @@ class DefaultExtension extends MProvider {
         return "";
     }
 
+    checkLimit(res) {
+        if (Number(res && (res.statusCode || res.status)) === 429) {
+            throw new Error("HypnoTube: troppe richieste (HTTP 429). Riprova più tardi.");
+        }
+    }
+
     async doc(path) {
         var url = path.indexOf("http") === 0 ? path : this.getBaseUrl() + path;
         return new Document(await this.getPage(url, this.headers()));
@@ -700,6 +706,7 @@ class DefaultExtension extends MProvider {
         var cookie = this.cookieHeader();
         if (cookie) h["Cookie"] = cookie;
         var res = await this.client.get(url, h);
+        this.checkLimit(res);
         this.rememberCookies(res);
         var html = res && res.body ? String(res.body) : "";
         var loc = this.headerOf(res, "location");
@@ -713,6 +720,7 @@ class DefaultExtension extends MProvider {
         await this.passGate(this.pathOf(url) || "/");
         h = this.headers();
         res = await this.client.get(url, h);
+        this.checkLimit(res);
         this.rememberCookies(res);
         html = res && res.body ? String(res.body) : "";
         if (this.isGate(html)) throw new Error("HypnoTube chiede un controllo del browser. Aprilo con Web, completalo nella pagina, poi Indietro e Riprova.");
@@ -740,12 +748,14 @@ class DefaultExtension extends MProvider {
     // GET della stessa ricerca: niente attesa. L'attesa sta solo prima di searchgate e della pagina N.
     async searchGet(url, headers) {
         var res = await this.client.get(url, headers);
+        this.checkLimit(res);
         this.rememberCookies(res);
         var html = res && res.body ? String(res.body) : "";
         if (/Search error/.test(html)) {
             await this.sleep(10000);
             this._lastSearchAt = Date.now();
             res = await this.client.get(url, headers);
+            this.checkLimit(res);
             this.rememberCookies(res);
             html = res && res.body ? String(res.body) : "";
         }

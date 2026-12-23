@@ -8,7 +8,7 @@ const mangayomiSources = [
         "typeSource": "single",
         "isNsfw": true,
         "itemType": 1,
-        "version": "2.9.0",
+        "version": "2.9.1",
         "dateFormat": "",
         "dateFormatLocale": "",
         "pkgPath": "anime/src/it/hentaiworld.js",
@@ -225,12 +225,21 @@ class DefaultExtension extends MProvider {
         return this.parseArchive(await this.doc("/archive?" + q));
     }
 
+    // Un errore del sito non è un elenco vuoto e non va interpretato come JSON.
+    checkedBody(res) {
+        var code = Number(res && (res.statusCode || res.status)) || 0;
+        if (code === 429) throw new Error("HentaiWorld: troppe richieste (HTTP 429). Riprova più tardi.");
+        if (code >= 400) throw new Error("HentaiWorld ha risposto con errore HTTP " + code + ".");
+        if (!res || res.body == null) throw new Error("HentaiWorld: risposta vuota.");
+        return res.body;
+    }
+
     async doc(path) {
         var url = path.indexOf("http") === 0 ? path : this.getBaseUrl() + path;
         var h = this.headers(this.getBaseUrl() + "/");
         h["Accept"] = "text/html,application/xhtml+xml";
         var res = await this.client.get(url, h);
-        return new Document(res.body);
+        return new Document(this.checkedBody(res));
     }
 
     async getPopular(page) {
@@ -249,7 +258,7 @@ class DefaultExtension extends MProvider {
             this.headers(this.getBaseUrl() + "/"),
         );
         // Ora /api/episodes risponde con l'HTML delle schede: a.card-ep[href="/watch/<serie>-episode-N"].
-        var data = JSON.parse(res.body) || {};
+        var data = JSON.parse(this.checkedBody(res)) || {};
         var cards = new Document("<div>" + (data.html || "") + "</div>").select("a.card-ep");
         var shown = page > 1 ? this.readStore(LATEST_SEEN).split(" ") : [];
         var seen = {};
@@ -409,8 +418,9 @@ class DefaultExtension extends MProvider {
                 this.getBaseUrl() + "/watch/" + slug,
                 this.headers(this.getBaseUrl() + "/"),
             );
-            var w = res.body.match(/videoUrl\s*=\s*['"]([^'"]+\.mp4[^'"]*)['"]/);
-            if (!w) w = res.body.match(/https?:\/\/[^\s'"]+\.mp4[^\s'"]*/);
+            var html = this.checkedBody(res);
+            var w = html.match(/videoUrl\s*=\s*['"]([^'"]+\.mp4[^'"]*)['"]/);
+            if (!w) w = html.match(/https?:\/\/[^\s'"]+\.mp4[^\s'"]*/);
             if (w) mp4 = w[1] || w[0];
         }
 

@@ -8,7 +8,7 @@ const mangayomiSources = [
         "typeSource": "single",
         "isNsfw": true,
         "itemType": 1,
-        "version": "1.0.2",
+        "version": "1.0.3",
         "dateFormat": "",
         "dateFormatLocale": "",
         "pkgPath": "anime/src/it/pervertium.js",
@@ -34,12 +34,15 @@ class DefaultExtension extends MProvider {
     async fetchText(url) {
         var res;
         try { res = await this.client.get(url, this.getHeaders()); } catch (e) {
+            var response = e && (e.response || e);
+            if (Number(response && (response.statusCode || response.status)) === 429) throw new Error("Pervertium: troppe richieste (HTTP 429). Riprova più tardi.");
             throw new Error("Pervertium non risponde: forse è bloccato dall'operatore");
         }
         var body = "";
         if (typeof res === "string") body = res;
         else if (res && res.body != null) body = String(res.body);
         var code = res && (res.statusCode || res.status);
+        if (Number(code) === 429) throw new Error("Pervertium: troppe richieste (HTTP 429). Riprova più tardi.");
         if (code != null && code !== "" && Number(code) >= 400 && body.indexOf("item") < 0) {
             throw new Error("Pervertium non risponde: forse è bloccato dall'operatore");
         }

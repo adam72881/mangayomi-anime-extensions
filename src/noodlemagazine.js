@@ -8,7 +8,7 @@ const mangayomiSources = [
         "typeSource": "single",
         "isNsfw": true,
         "itemType": 1,
-        "version": "1.0.4",
+        "version": "1.0.5",
         "dateFormat": "",
         "dateFormatLocale": "",
         "pkgPath": "anime/src/it/noodlemagazine.js",
@@ -40,6 +40,8 @@ class DefaultExtension extends MProvider {
             for (var h = 0; h < heads.length; h++) {
                 var res = null;
                 try { res = await this.client.get(urls[u], heads[h]); } catch (e) {
+                    var response = e && (e.response || e);
+                    if (Number(response && (response.statusCode || response.status)) === 429) throw new Error("NoodleMagazine: troppe richieste (HTTP 429). Riprova più tardi.");
                     last = (e && e.message) ? String(e.message) : "errore";
                     continue;
                 }
@@ -47,6 +49,7 @@ class DefaultExtension extends MProvider {
                 if (typeof res === "string") body = res;
                 else if (res && res.body != null) body = String(res.body);
                 var code = res && (res.statusCode || res.status);
+                if (Number(code) === 429) throw new Error("NoodleMagazine: troppe richieste (HTTP 429). Riprova più tardi.");
                 var ok = body.indexOf("item_link") >= 0 || body.indexOf("list_videos") >= 0;
                 if (ok) return body;
                 if (code != null && code !== "" && Number(code) >= 400) last = "HTTP " + code;

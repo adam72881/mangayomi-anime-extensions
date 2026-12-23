@@ -8,7 +8,7 @@ const mangayomiSources = [
         "typeSource": "single",
         "isNsfw": true,
         "itemType": 1,
-        "version": "2.3.0",
+        "version": "2.3.1",
         "dateFormat": "",
         "dateFormatLocale": "",
         "pkgPath": "anime/src/it/gofile.js",
@@ -66,7 +66,7 @@ const FILES_TTL = 6 * 3600000;
 const READ_V = 2;
 const VIDEO_EXT = /\.(mp4|mkv|webm|mov|m4v|avi|ts|m3u8)$/i;
 const UA = "Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.0 Mobile/15E148 Safari/604.1";
-const VERSION = "2.3.0";
+const VERSION = "2.3.1";
 
 // La lista di una cartella la disegna il JavaScript di Gofile: la pagina si apre
 // nella WebView nascosta di Mangayomi, come nel browser, e lo script legge le righe.
@@ -1317,6 +1317,7 @@ class DefaultExtension extends MProvider {
         if (this.isFilester(code)) return this.readFilester(code);
         if (this.isPixeldrain(code)) return this.readPixeldrain(code);
         if (this.isEmbed(code)) return this.readEmbed(code);
+        if (typeof evaluateJavascriptViaWebview !== "function") return { rows: [], text: "no-webview" };
         var data;
         try { data = await this.readFolder(code); } catch (e) {
             this.step("gf-catch:" + String((e && e.message) || e || "errore").replace(/\s+/g, " ").replace(/:/g, " ").slice(0, 40));
@@ -1829,7 +1830,7 @@ class DefaultExtension extends MProvider {
         var slots = [];
         var track = function (p) {
             var s = { done: false, r: null };
-            p.then(function (r) { s.r = r; s.done = true; }, function () { s.done = true; });
+            s.ready = p.then(function (r) { s.r = r; s.done = true; }, function () { s.done = true; });
             slots.push(s);
             return s;
         };
@@ -1849,14 +1850,20 @@ class DefaultExtension extends MProvider {
             }
             return { doneN: doneN, have: have, count: count };
         };
-        // Si esce appena due servizi hanno album. Se non ne arriva nessuno si aspetta
-        // ancora un po', al massimo sei secondi, poi si mostra quello che c'è.
+        // Sui dispositivi senza timer una pausa immediata esaurirebbe i tentativi
+        // prima della risposta HTTP. In quel caso si aspetta il prossimo servizio.
+        var timers = this.timerOk();
         for (var i = 0; i < 40; i++) {
             var st = tally();
             if (st.doneN === slots.length) break;
             if (st.have >= 2 && st.count >= 16) break;
             if (i >= 16 && st.have >= 1) break;
-            await this.sleep(150);
+            if (timers) await this.sleep(150);
+            else {
+                var waiting = slots.filter(function (s) { return !s.done; });
+                if (!waiting.length) break;
+                await Promise.race(waiting.map(function (s) { return s.ready; }));
+            }
         }
         var lists = [], next = false, any = false, pending = false;
         for (var k = 0; k < slots.length; k++) {
@@ -1959,7 +1966,9 @@ class DefaultExtension extends MProvider {
     prefetch(groups) {
         var fm = this.filesMap(), codes = [];
         groups.forEach(function (g) { codes = codes.concat(g.codes); });
-        var missing = codes.filter(function (c) { return !fm[c] || fm[c].v !== READ_V; });
+        // Non avviare una lettura per ogni link della lista condivisa: le altre
+        // schede vengono caricate solo quando si aprono o al prossimo aggiornamento.
+        var missing = codes.filter(function (c) { return !fm[c] || fm[c].v !== READ_V; }).slice(0, 3);
         if (!missing.length || this._prefetching) return;
         this._prefetching = true;
         var self = this;
@@ -1971,7 +1980,7 @@ class DefaultExtension extends MProvider {
     async search(query, page, filters) {
         try { await this.settleRemote(); } catch (e) {}
         var q = String(query == null ? "" : query).trim();
-        if (q && /gofile\.io|bunkr+\.|filester\.[a-z]{2,}|pixeldrain\.com|erome\.com|[?&]em=/i.test(q)) {
+        if (q && /gofile\.io|bunkr+\.|filester\.[a-z]{2,}|pixeldrain\.com|erome\.com|turbo\.cr|[?&]em=/i.test(q)) {
             var code = this.linkCode(q);
             if (code) return { list: [this.card(code)], hasNextPage: false };
         }
@@ -2161,9 +2170,10 @@ class DefaultExtension extends MProvider {
                                 if (rr.name && rr.type === "file" && !VIDEO_EXT.test(rr.name)) continue;
                                 mapped.push({ n: rr.name || rr.n || "video.mp4", img: rr.img || "", dl: rr.dl || "" });
                             }
-                            if (!mapped.length) mapped = rawRows;
                         }
-                        fresh[c] = { title: d.title || "", files: mapped, partial: !!d.partial, folders: d.folders || 0 };
+                        // Una cartella con sole foto o sottocartelle non contiene episodi.
+                        var folderCount = d.folders || rawRows.filter(function (r) { return r && r.type === "folder"; }).length;
+                        fresh[c] = { title: d.title || "", files: mapped, partial: !!d.partial, folders: folderCount };
                     }
                 }
             }
@@ -2174,7 +2184,7 @@ class DefaultExtension extends MProvider {
             var rc = need[ri];
             if (fresh[rc] || whyOf[rc + "#w"]) continue;
             var why0 = whyOf[rc] || "";
-            if (why0 === "not found" || /non trovata/.test(why0)) continue;
+            if (/^(not found|expired|closed|no-webview)$|password|non trovata/i.test(why0)) continue;
             retry.push(rc);
         }
         if (retry.length) {
@@ -2191,6 +2201,7 @@ class DefaultExtension extends MProvider {
         });
         var problem = "";
         var explain = function (why) {
+            if (why === "no-webview") return "Questa versione di Mangayomi non dispone della WebView necessaria per leggere le cartelle Gofile.";
             if (/^bunkr-blocked/.test(why)) return "Bunkr non risponde dal tuo telefono: forse i suoi domini sono bloccati dal tuo operatore. Provati: " + why.replace(/^bunkr-blocked\s*/, "") + ". Se si sblocca, trascina in basso la scheda.";
             if (/pd-unreachable/.test(why)) return "pixeldrain non risponde dal tuo telefono (ha dato una pagina di blocco, non i dati del file). Spesso in Italia pixeldrain.com è bloccato dall'operatore: prova a cambiare rete (dati mobili al posto del Wi-Fi o viceversa), oppure apri il link nel browser per controllare. Se si sblocca, trascina in basso la scheda.";
             if (/turbo-unreachable/.test(why)) return "turbo.cr non risponde in questo momento: riprova tra qualche secondo (trascina in basso la scheda).";
@@ -2221,7 +2232,6 @@ class DefaultExtension extends MProvider {
             folders += f.folders || 0;
             for (var j = 0; j < f.files.length; j++) {
                 var v = f.files[j];
-                videos++;
                 var epName = this.episodeLabel(chapters.length + 1, v.n);
                 var epUrl = "";
                 if (v.em) epUrl = "embed:" + v.em;
@@ -2242,6 +2252,7 @@ class DefaultExtension extends MProvider {
                 }
                 if (!epUrl || seenUrl[epUrl]) continue;
                 seenUrl[epUrl] = 1;
+                videos++;
                 var when = v.t > 0 ? v.t : Date.now() - chapters.length * 1000;
                 chapters.push(this.chapterFields(epName, epUrl, v.img, when));
             }
@@ -2263,7 +2274,7 @@ class DefaultExtension extends MProvider {
         for (var qp = 0; qp < codes.length; qp++) if (fm[codes[qp]] && fm[codes[qp]].partial) bunkrPartial = true;
         if (bunkrPartial) lines.push("Album grande: sono riuscito a leggere solo questi " + videos + " video. Le pagine successive dell'album non si scaricano dal tuo telefono (possibile blocco o limite di rete su Bunkr). Prova a cambiare rete, o trascina in basso per riprovare.");
         if (missingThumb) lines.push(missingThumb + " video senza anteprima non si possono aprire da qui.");
-        if (folders) lines.push(folders + " sottocartelle: aggiungile come link a parte.");
+        if (folders) lines.push(folders === 1 ? "1 sottocartella: aggiungila come link a parte." : folders + " sottocartelle: aggiungile come link a parte.");
         if (gone) lines.push(codes.length > 1 ? gone + " link non esistono più su Gofile." : "Questa cartella non esiste più su Gofile.");
         if (other && !videos) lines = ["Questo link non porta a un file Gofile ma a " + other + ", un sito di streaming con il video protetto. L'estensione apre solo i file Gofile (e gli album Bunkr), non lo streaming protetto di altri siti."];
         else if (other) lines.push("Un link porta a " + other + " (streaming protetto), non apribile qui.");
@@ -2503,6 +2514,7 @@ class DefaultExtension extends MProvider {
         if (file.indexOf("pixeldrain:") === 0) return this.pixeldrainVideo(file.slice(11));
         if (file.indexOf("erome:") === 0) return this.eromeVideo(file.slice(6));
         if (file.indexOf("turbo:") === 0) return this.turboVideo(file.slice(6));
+        if (!/^https:\/\/(?:[a-z0-9-]+\.)*gofile\.io\//i.test(file)) throw new Error("Gofile: indirizzo del file non valido.");
         var token = this.readStore(STORE_TOKEN);
         if (!token) throw new Error("Gofile: riapri la scheda della cartella (serve il permesso della visita).");
         var name = decodeURIComponent(file.split("/").pop() || "");
@@ -2519,7 +2531,7 @@ class DefaultExtension extends MProvider {
             {
                 type_name: "SelectFilter",
                 name: "Cosa cerco",
-                state: 4, // predefinito: «Tutti» (Bunkr + Erome + findr), non il solo Bunkr
+                state: 5, // predefinito: «Tutti» (Bunkr + Erome + findr), non il solo Bunkr
                 values: [
                     { type_name: "SelectOption", name: "Album su Bunkr (con video)", value: "album" },
                     { type_name: "SelectOption", name: "Titoli album Bunkr", value: "bunkr-title" },
@@ -3036,7 +3048,7 @@ class DefaultExtension extends MProvider {
         return added;
     }
 
-    // «Cosa cerco»: album (predefinito), video, erome, findr, all, douga.
+    // «Cosa cerco»: se non si sceglie il servizio si cerca su tutti.
     searchMode(filters) {
         var v = this.selectValue(filters, "Cosa cerco");
         if (v === "both") return "all";
@@ -3270,42 +3282,50 @@ class DefaultExtension extends MProvider {
         return { list: parsed.list, hasNextPage: parsed.raw >= 36 };
     }
 
-    // Prima la richiesta diretta. Sul telefono a volte non parte (l'errore è proprio
-    // questo): allora la stessa pagina si legge dal browser interno.
-    async dougaBody(url) {
-        var res = null;
+    // Il sito legge elenchi JSON pubblici: 200 voci per blocco di novità e
+    // un solo elenco per ciascuna classifica. Le pagine dell'app restano da 25.
+    async dougaSnapshot(key) {
+        var saved = this._douga;
+        if (saved && saved.key === key && Date.now() - saved.at < 120000) return saved.items;
+        if (this._dougaPending && this._dougaPending[key]) return this._dougaPending[key];
+        this._dougaPending = this._dougaPending || {};
+        var self = this;
+        var load = async function () {
+            var base = "https://www.gofile-douga.com";
+            var url = base + "/snapshot/" + key + ".json";
+            var headers = { "User-Agent": UA, "Accept": "application/json", "Referer": base + "/" };
+            var res = await self.withTimeout(self.client.get(url, headers), 12000);
+            var status = Number(res && (res.statusCode || res.status)) || 0;
+            if (status === 429) throw new Error("Gofile-douga: troppe richieste (HTTP 429). Riprova più tardi.");
+            if (status === 404 && /^new-[1-9]/.test(key)) return [];
+            if (!res || status >= 300) throw new Error("Gofile-douga: elenco non disponibile" + (status ? " (HTTP " + status + ")" : "") + ".");
+            var items = Array.isArray(res.body) ? res.body : null;
+            if (!items) {
+                try { items = JSON.parse(String(res.body || "")); } catch (e) {}
+            }
+            if (!Array.isArray(items)) throw new Error("Gofile-douga: elenco non valido.");
+            self._douga = { key: key, at: Date.now(), items: items };
+            return items;
+        };
+        var task = load();
+        this._dougaPending[key] = task;
         try {
-            res = await this.withTimeout(this.client.get(url, { "User-Agent": UA, "Accept": "application/json", "Referer": "https://gofile-douga.com/" }), 20000);
-        } catch (e) { res = null; }
-        if (res && res.statusCode === 200 && res.body && String(res.body).indexOf("{") !== -1) return String(res.body);
-        if (typeof evaluateJavascriptViaWebview !== "function") return "";
-        try {
-            var raw = await evaluateJavascriptViaWebview(url, { "User-Agent": UA }, ["(function(){var t='';try{t=(document.body&&(document.body.innerText||document.body.textContent))||'';}catch(e){}t=String(t||'').trim();if(t.charAt(0)!=='{'){var p=document.querySelector('pre');if(p)t=String(p.textContent||'').trim();}return t;})()"], 25);
-            raw = String(raw || "").trim();
-            if (raw.charAt(0) === '"') { try { raw = JSON.parse(raw); } catch (e2) {} }
-            return String(raw || "");
-        } catch (e3) { return ""; }
+            return await task;
+        } finally {
+            delete this._dougaPending[key];
+        }
     }
 
-    // gofile-douga.com: classifica/novità di video Gofile presi da X (Twitter).
-    // Ogni voce è già un codice Gofile, quindi si apre con il flusso Gofile normale.
-    // Il sito non ha ricerca per parola: si sfoglia e basta (paginazione per offset).
-    // order: «new» = novità (/api/new); «12h»/«24h»/«3d» = più visti (/api/rankings).
     async dougaHome(order, page) {
-        page = page || 1;
-        var ep = "new";
-        if (order === "12h") ep = "rankings?tab=12h";
-        else if (order === "24h") ep = "rankings?tab=24h";
-        else if (order === "3d") ep = "rankings?tab=3d";
-        var down = "gofile-douga non risponde: forse è bloccato dall'operatore";
-        var limit = 25, offset = (page - 1) * limit, self = this;
-        var sep = ep.indexOf("?") >= 0 ? "&" : "?";
-        var url = "https://gofile-douga.com/api/" + ep + sep + "offset=" + offset + "&limit=" + limit;
-        var body = await this.dougaBody(url);
-        var data = null;
-        try { data = JSON.parse(body || ""); } catch (e) { data = null; }
-        if (!data || !data.items) throw new Error(down);
-        var items = (data && data.items) || [];
+        page = Math.max(1, parseInt(page, 10) || 1);
+        var ranking = order === "12h" || order === "24h" || order === "3d";
+        var limit = 25, block = 200, offset = (page - 1) * limit;
+        var key = ranking ? "ranking-" + order : "new-" + Math.floor(offset / block);
+        var start = ranking ? offset : offset % block;
+        var snapshot = await this.dougaSnapshot(key);
+        var items = snapshot.slice(start, start + limit);
+        var next = start + limit < snapshot.length || (!ranking && snapshot.length === block);
+        var self = this;
         var info = this.infoMap(), dirty = false, list = [];
         items.forEach(function (it) {
             // Salto le voci che gofile-douga segna come rotte/scadute: la cartella
@@ -3324,7 +3344,7 @@ class DefaultExtension extends MProvider {
             list.push({ name: name, imageUrl: thumb, link: self.cardPath(code) });
         });
         if (dirty) this.writeStore(STORE_INFO, JSON.stringify(info));
-        return { list: list, hasNextPage: !!(data && data.hasMore) };
+        return { list: list, hasNextPage: !!next && items.length > 0 };
     }
 
     // Ultimi album Bunkr (novità vere), da freebunkr.com/api/index. A differenza
@@ -3489,21 +3509,29 @@ class DefaultExtension extends MProvider {
         var down = "findr.to non risponde: forse è bloccato dall'operatore";
         var self = this;
         this._findrAlbum = this._findrAlbum || {};
-        if (page === 1) { this._findrCursor = 0; this._findrSeen = {}; }
-        var seen = this._findrSeen || (this._findrSeen = {});
+        // La home veloce e la ricerca hanno passi diversi. Se Mangayomi crea
+        // una nuova istanza fra le pagine, riparti dalla pagina richiesta.
+        var field = quick ? "_findrQuick" : "_findrHome";
+        var state = this[field];
+        if (!state || state.page + 1 !== page) state = { cursor: page - 1, seen: {} };
+        var seen = state.seen;
         var info = this.infoMap(), dirty = false, list = [];
         var target = quick ? 24 : 18, fetched = 0, maxFetch = quick ? 1 : 6, moreOnSite = true, anyResponse = false;
         while (list.length < target && fetched < maxFetch && moreOnSite) {
-            this._findrCursor = (this._findrCursor || 0) + 1;
+            var requested = quick ? page : state.cursor + 1;
             fetched++;
             var res;
-            try { res = await this.client.get("https://findr.to/api/albums?page=" + this._findrCursor + "&limit=24&sort=latest", { "User-Agent": UA }); } catch (e) { break; }
+            try { res = await this.client.get("https://findr.to/api/albums?page=" + requested + "&limit=24&sort=latest", { "User-Agent": UA }); } catch (e) { break; }
             if (!res || res.statusCode !== 200) break;
             var data = null;
             try { data = JSON.parse(String(res.body || "")); } catch (e) { break; }
-            var albums = (data && data.albums) || [];
+            if (!data || !Array.isArray(data.albums)) break;
+            var albums = data.albums;
+            state.cursor = requested;
+            state.page = page;
+            this[field] = state;
             anyResponse = true;
-            if (albums.length < 24) moreOnSite = false;
+            if (albums.length < 24 || (data.total_pages && requested >= Number(data.total_pages))) moreOnSite = false;
             var need = [];
             albums.forEach(function (a) {
                 if (!a || !a.id || self.blockedTitle(a.name)) return;
@@ -3531,7 +3559,7 @@ class DefaultExtension extends MProvider {
             });
         }
         if (dirty) this.writeStore(STORE_INFO, JSON.stringify(info));
-        if (!anyResponse && page === 1) throw new Error(down);
+        if (!anyResponse) throw new Error(down);
         return { list: list, hasNextPage: moreOnSite };
     }
 

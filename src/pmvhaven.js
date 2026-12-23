@@ -8,7 +8,7 @@ const mangayomiSources = [
         "typeSource": "single",
         "isNsfw": true,
         "itemType": 1,
-        "version": "1.7.2",
+        "version": "1.7.3",
         "dateFormat": "",
         "dateFormatLocale": "",
         "pkgPath": "anime/src/it/pmvhaven.js",
@@ -482,7 +482,15 @@ class DefaultExtension extends MProvider {
 
     async api(path) {
         var res = await this.client.get(this.getBaseUrl() + path, this.headers());
-        return JSON.parse(res.body);
+        var code = Number(res && (res.statusCode || res.status)) || 0;
+        if (code === 429) throw new Error("PMVHaven: troppe richieste (HTTP 429). Riprova più tardi.");
+        if (code >= 400) throw new Error("PMVHaven ha risposto con errore HTTP " + code + ".");
+        if (res && res.body && typeof res.body === "object") return res.body;
+        try {
+            return JSON.parse(String(res && res.body || ""));
+        } catch (e) {
+            throw new Error("PMVHaven: risposta non valida. Riprova più tardi.");
+        }
     }
 
     toList(json, minSec) {

@@ -8,7 +8,7 @@ const mangayomiSources = [
         "typeSource": "single",
         "isNsfw": true,
         "itemType": 1,
-        "version": "1.3.6",
+        "version": "1.3.7",
         "dateFormat": "",
         "dateFormatLocale": "",
         "pkgPath": "anime/src/it/chaturbate.js",
@@ -20,6 +20,7 @@ const mangayomiSources = [
 //   diretta /api/chatvideocontext/<nome>/  → hls_source quando la stanza è pubblica
 const BASE = "https://chaturbate.com";
 const PER_PAGE = 60;
+const PAUSE_KEY = "chaturbate_retry_at";
 const UA = "Mozilla/5.0 (iPhone; CPU iPhone OS 17_5 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.5 Mobile/15E148 Safari/604.1";
 
 const GENDERS = [
@@ -81,14 +82,16 @@ class DefaultExtension extends MProvider {
     }
 
     headers(origin) {
-        return { "Referer": (origin || BASE) + "/", "Accept-Language": "it-IT,it;q=0.9,en;q=0.8" };
+        return {
+            "User-Agent": UA,
+            "Referer": (origin || BASE) + "/",
+            "Accept": "application/json",
+            "Accept-Language": "it-IT,it;q=0.9,en;q=0.8",
+        };
     }
 
-    // Il sito ha anche la versione italiana it.chaturbate.com, ed è lì che la
-    // Webview finisce dopo la verifica e il login. Mangayomi salva i cookie
-    // dell'ultimo indirizzo visitato e cancella quelli dell'altro: se la verifica
-    // o il login valgono solo su uno dei due, sull'altro il sito li chiede di
-    // nuovo. Si provano tutti e due e si ricorda quello che funziona.
+    // La sessione è gestita dall'app. Un controllo esplicito del sito o un
+    // limite di richieste interrompe la lettura, anche se esiste un altro dominio.
     hosts() {
         var first = this._host || BASE;
         var other = first === BASE ? "https://it.chaturbate.com" : BASE;
@@ -98,6 +101,11 @@ class DefaultExtension extends MProvider {
     // path = "/api/…". check(data) facoltativo: false = risposta non buona su
     // questo indirizzo (es. seguite senza login), si prova l'altro.
     async json(path, check) {
+        var until = this._pause || 0;
+        try {
+            until = Math.max(until, Number(new SharedPreferences().getString(PAUSE_KEY, "")) || 0);
+        } catch (e) {}
+        if (until > Date.now()) throw this.rateError(until);
         var hosts = this.hosts();
         var lastError = null, lastData;
         for (var i = 0; i < hosts.length; i++) {
@@ -108,6 +116,7 @@ class DefaultExtension extends MProvider {
                 this._host = hosts[i];
                 return data;
             } catch (e) {
+                if (!e.retryHost) throw e;
                 lastError = e;
             }
         }
@@ -115,30 +124,73 @@ class DefaultExtension extends MProvider {
         throw lastError;
     }
 
+    rateError(until) {
+        var seconds = Math.max(1, Math.ceil((until - Date.now()) / 1000));
+        return new Error("Chaturbate: troppe richieste (HTTP 429). Riprova tra " + seconds + " s.");
+    }
+
+    pause(res) {
+        var headers = (res && res.headers) || {};
+        var value = String(headers["retry-after"] || headers["Retry-After"] || "").trim();
+        var until = /^\d+$/.test(value) ? Date.now() + Number(value) * 1000 : Date.parse(value);
+        if (!isFinite(until) || until <= Date.now()) until = Date.now() + 60000;
+        this._pause = Math.max(this._pause || 0, until);
+        try { new SharedPreferences().setString(PAUSE_KEY, String(this._pause)); } catch (e) {}
+        return this.rateError(this._pause);
+    }
+
+    accessPage() {
+        return this.onTv() ? "Premi «Accesso»" : "Tocca Webview";
+    }
+
     async jsonFrom(url, origin) {
         var res;
         try {
             res = await this.client.get(url, this.headers(origin));
         } catch (e) {
-            throw new Error("Chaturbate non risponde (problema di connessione). Controlla la rete e tocca Riprova.");
+            res = e && (e.response || e);
+            if (!res || !(res.statusCode || res.status)) {
+                var code = String(e && e.message || "").match(/\b(?:HTTP(?:\/[\d.]+)?\s+|status(?:\s*code)?\s*[:=]?\s*)(401|403|404|429|451)\b/i);
+                if (code) res = { statusCode: Number(code[1]) };
+                else {
+                    var network = new Error("Chaturbate non risponde. Controlla la rete e tocca Riprova.");
+                    network.retryHost = true;
+                    throw network;
+                }
+            }
         }
-        var body = String(res.body || "");
-        // Verifica dell'età obbligatoria per legge (in Italia: Yoti, Face Scan,
-        // AgeKey). Non si aggira: la fa la persona nella Webview, poi l'app usa
-        // lo stesso accesso. Il sito la chiede di nuovo dopo un po' di inattività.
-        if ((res.statusCode === 401 || res.statusCode === 403 || res.statusCode === 451 || !/^\s*[\[{]/.test(body)) && /verify your age|age[ _-]?verif|ageverif|visitors in italy|yoti|agekey|face ?scan|age_gate|agegate/i.test(body.slice(0, 200000)) ||
-            /^\s*\{/.test(body) && /"(?:code|error|detail|status)"\s*:\s*"[^"]*age[ _-]?verif/i.test(body.slice(0, 2000))) {
+        var status = Number(res && (res.statusCode || res.status)) || 0;
+        if (status === 429) throw this.pause(res);
+        if (status === 404) return null;
+        var raw = typeof res === "string" ? res : res && res.body;
+        var body = typeof raw === "object" && raw ? JSON.stringify(raw) : String(raw || "");
+        var isJson = /^\s*[\[{]/.test(body);
+        // Le normali risposte JSON possono contenere titoli di stanze con
+        // parole simili: controlliamo gli errori del sito, non i titoli.
+        if ((!isJson && /verify your age|age[ _-]?verif|visitors in italy|yoti|agekey|face ?scan|age_gate|agegate/i.test(body.slice(0, 200000))) ||
+            (isJson && /"(?:code|error|detail|status)"\s*:\s*"[^"]*(?:age[ _-]?verif|verify your age|age_gate)|"user_age_gated"\s*:\s*true/i.test(body.slice(0, 2000)))) {
             throw new Error(this.erroreEta());
         }
-        if (res.statusCode === 403 || res.statusCode === 429 || /<title>\s*(just a moment|attention required)/i.test(body)) {
+        if (!isJson && /<title>\s*(just a moment|attention required)|cf-chl-|checking your browser/i.test(body)) {
             throw new Error(this.erroreControllo());
         }
-        if (res.statusCode === 404) return null;
-        if (res.statusCode >= 400) throw new Error("Chaturbate ha risposto con errore " + res.statusCode + ". Tocca Riprova.");
+        if (status === 301 || status === 302) {
+            var where = String(res.headers && (res.headers.location || res.headers.Location) || "");
+            if (/^(?:https:\/\/(?:it\.)?chaturbate\.com)?\/\?next=/.test(where)) {
+                throw new Error("Chaturbate chiede di continuare sul sito. " + this.accessPage() + " e completa la verifica richiesta.");
+            }
+        }
+        if (status === 401) throw new Error("Chaturbate richiede l'accesso. " + this.accessPage() + " e accedi sul sito.");
+        if (status === 403 || status === 451) throw new Error("Chaturbate: accesso negato dal sito (HTTP " + status + ").");
+        if (status >= 300) {
+            var problem = new Error("Chaturbate ha risposto con errore HTTP " + status + ". Tocca Riprova.");
+            problem.retryHost = status >= 500;
+            throw problem;
+        }
         try {
-            return JSON.parse(body);
+            return isJson && typeof raw === "object" ? raw : JSON.parse(body);
         } catch (e) {
-            throw new Error(this.errorePagina());
+            throw new Error("Chaturbate ha restituito una risposta non valida. Riprova più tardi.");
         }
     }
 
@@ -153,6 +205,7 @@ class DefaultExtension extends MProvider {
     }
 
     async rooms(page, opts) {
+        page = Math.max(1, parseInt(page, 10) || 1);
         var url = "/api/ts/roomlist/room-list/?limit=" + PER_PAGE + "&offset=" + ((page - 1) * PER_PAGE);
         if (opts.gender && !opts.follow) url += "&genders=" + opts.gender;
         if (opts.hashtag) url += "&hashtags=" + encodeURIComponent(opts.hashtag);
@@ -172,7 +225,7 @@ class DefaultExtension extends MProvider {
         var rooms = (data && data.rooms) || [];
         if (opts.follow && page === 1) {
             if (rooms.length && !rooms.some(function (r) { return r.is_following; })) {
-                throw new Error("Per vedere le stanze che segui devi accedere al tuo account: tocca Webview (si apre Chaturbate), fai il login, poi torna qui e tocca Riprova.");
+                throw new Error("Per vedere le stanze che segui serve l'accesso. " + this.accessPage() + ", accedi e riprova.");
             }
             if (!rooms.length) {
                 throw new Error(opts.offline ? "Non segui ancora nessuna stanza." : "Nessuna delle stanze che segui è in diretta adesso. Prova «Le mie seguite (offline)».");
@@ -180,7 +233,8 @@ class DefaultExtension extends MProvider {
         }
         // Solo le stanze che si aprono (diretta pubblica); le seguite offline restano tutte.
         var list = rooms.filter(function (r) {
-            return r && r.username && (opts.offline || !r.current_show || r.current_show === "public");
+            return r && r.username && (!opts.follow || r.is_following) &&
+                (opts.offline || !r.current_show || r.current_show === "public");
         }).map(function (r) {
             var viewers = r.num_users ? " · " + r.num_users + " spettatori" : "";
             return {
@@ -211,11 +265,6 @@ class DefaultExtension extends MProvider {
     erroreControllo() {
         if (this.onTv()) return "Chaturbate chiede un controllo del browser. Premi «Accesso», completalo nella pagina e premi Indietro. Resta salvato. Il controllo non si aggira.";
         return "Chaturbate chiede una verifica. Tocca Webview, superala e poi tocca Riprova.";
-    }
-
-    errorePagina() {
-        if (this.onTv()) return "Chaturbate ha risposto con una pagina invece che con i dati: chiede la verifica dell'età o un controllo. Premi «Accesso», completalo e premi Indietro. Resta salvato.";
-        return "Chaturbate ha risposto con una pagina invece che con l'elenco: probabilmente chiede una verifica (età o sicurezza). Tocca Webview, completala e poi tocca Riprova.";
     }
 
     // Popolari: le camgirl in diretta, prima quelle con più spettatori; oppure,
@@ -251,12 +300,13 @@ class DefaultExtension extends MProvider {
     }
 
     user(url) {
-        var raw = String(url || "").split("#")[0];
-        var m = raw.match(/(?:chaturbate\.com)?\/?([A-Za-z0-9_]+)\/?$/);
+        var raw = String(url || "").trim().split(/[?#]/)[0];
+        var m = raw.match(/^(?:(?:https?:\/\/)?(?:[a-z]+\.)?chaturbate\.com\/|\/?)([A-Za-z0-9_]+)\/?$/i);
         return m ? m[1] : "";
     }
 
     async context(user) {
+        if (!user) throw new Error("Link di Chaturbate non riconosciuto.");
         var ctx = await this.json("/api/chatvideocontext/" + user + "/");
         if (!ctx) throw new Error("La stanza «" + user + "» non esiste più su Chaturbate.");
         return ctx;
@@ -268,131 +318,113 @@ class DefaultExtension extends MProvider {
         var ctx = await this.context(user);
         var status = String(ctx.room_status || "offline");
         var live = status === "public" && !!ctx.hls_source;
+        // Un solo utilizzo, in memoria: aprendo subito la diretta non serve
+        // richiedere di nuovo il contesto appena ricevuto per la scheda.
+        this._firstPlay = live ? { user: user, time: Date.now(), src: String(ctx.hls_source) } : null;
         var statusText = STATUS_TEXT[status] || "Offline";
         var lines = [statusText];
         if (ctx.room_title) lines.push(String(ctx.room_title).replace(/<[^>]+>/g, "").trim());
         if (ctx.num_viewers) lines.push(ctx.num_viewers + " spettatori");
+        var image = "https://thumb.live.mmcdn.com/riw/" + user + ".jpg";
         return {
             name: user,
-            imageUrl: "https://thumb.live.mmcdn.com/riw/" + user + ".jpg",
+            imageUrl: image,
             link: "/" + user + "/",
             description: lines.join("\n\n"),
             genre: ["Diretta"],
             status: live ? 0 : 5,
-            chapters: [{ name: live ? "▶ Diretta" : "Diretta (" + statusText.toLowerCase() + ")", url: "/" + user + "/" }],
+            chapters: [{ name: live ? "▶ Diretta" : "Diretta (" + statusText.toLowerCase() + ")", url: "/" + user + "/", thumbnailUrl: image }],
         };
+    }
+
+    async liveSource(user) {
+        var ctx = await this.context(user);
+        if (ctx.room_status !== "public" || !ctx.hls_source) {
+            var st = STATUS_TEXT[ctx.room_status] || "offline";
+            throw new Error(user + " non è in diretta pubblica adesso (" + st.toLowerCase() + ").");
+        }
+        return String(ctx.hls_source);
     }
 
     async getVideoList(url) {
-        if (this.onTv()) return this.videoOnTv(url);
         var user = this.user(url);
-        var ctx = await this.context(user);
-        if (ctx.room_status !== "public" || !ctx.hls_source) {
-            var st = STATUS_TEXT[ctx.room_status] || "offline";
-            throw new Error(user + " non è in diretta pubblica adesso (" + st.toLowerCase() + "). Riprova più tardi o scegli un'altra stanza.");
-        }
-        var src = String(ctx.hls_source);
+        if (!user) throw new Error("Link di Chaturbate non riconosciuto.");
+        var first = this._firstPlay;
+        this._firstPlay = null;
+        var src = first && first.user === user && Date.now() - first.time < 6000
+            ? first.src : await this.liveSource(user);
         var headers = { "Referer": BASE + "/" + user + "/", "Origin": BASE, "User-Agent": UA };
-        // Il link principale (llhls.m3u8?token=…) vale UNA sola apertura. Si legge
-        // per conoscere le qualità; al player si danno le singole, che restano
-        // valide.
-        var auto = {
-            url: src,
-            originalUrl: src,
-            quality: "Auto",
-            headers: headers,
-        };
-        var variants = await this.readVariants(src, headers);
-        // Il file letto per le qualità non si può più usare: se non c'erano
-        // qualità, si prova una volta con un link nuovo. L'«Auto» (llhls.m3u8)
-        // sull'iPhone resta a girare, quindi è l'ultima risorsa.
-        if (!variants.length || !variants[0].audio) {
-            var again = await this.context(user);
-            if (!again.hls_source) throw new Error(user + " ha appena chiuso la diretta.");
-            variants = await this.readVariants(String(again.hls_source), headers);
-            if (!variants.length || !variants[0].audio) return [await this.freshAuto(user, auto)];
+        var response;
+        try {
+            response = await this.client.get(src, headers);
+        } catch (e) {
+            response = e && (e.response || e);
+            if (!response || !(response.statusCode || response.status)) {
+                throw new Error("Chaturbate: la playlist della diretta non risponde. Tocca Riprova.");
+            }
         }
-        // Si parte al massimo da 1080p: il 4K (2160p) e il 1440p sul telefono
-        // spesso non partono o si bloccano. Restano comunque sceglibili nel player.
-        var first = variants.filter(function (v) { return v.height <= 1080; })[0] || variants[variants.length - 1];
-        var ordered = [first].concat(variants.filter(function (v) { return v !== first; }));
-        // L'audio è un flusso a parte. L'app lo prende dal primo video e lo usa
-        // per tutte le qualità: stesso audio, e niente link «Auto» (audio doppio).
-        var audio = first.audio || variants[0].audio;
-        return ordered.map(function (v) {
-            return {
-                url: v.url,
-                originalUrl: v.url,
-                quality: v.height + "p" + (v.fps >= 50 ? "60" : ""),
-                headers: headers,
-                audios: [{ file: audio, label: "Audio" }],
-            };
+        var status = Number(response && (response.statusCode || response.status)) || 0;
+        if (status === 429) throw this.pause(response);
+        if (status >= 300) throw new Error("Chaturbate: playlist non disponibile (HTTP " + status + ").");
+        var master = String(response && response.body || "").trim();
+        if (!/^#EXTM3U(?:\s|$)/.test(master)) throw new Error("Chaturbate: playlist della diretta non valida.");
+        var base = response.url || response.finalUrl || (response.request && response.request.url) || src;
+        var variants = this.variants(master, String(base));
+        if (!variants.length) {
+            if (!/#EXTINF:/.test(master)) throw new Error("Chaturbate: nessuna qualità disponibile nella playlist.");
+            // Una playlist senza varianti è già il flusso. Il primo indirizzo
+            // è stato consumato: ne serve uno nuovo da aprire nel lettore.
+            var fresh = await this.liveSource(user);
+            return [{ url: fresh, originalUrl: fresh, quality: "Diretta", headers: headers }];
+        }
+        if (this.onTv()) {
+            variants = [variants[0]];
+        } else {
+            // Come nelle versioni precedenti il telefono parte al massimo da
+            // 1080p, con le qualità superiori comunque disponibili nel lettore.
+            var start = variants.filter(function (v) { return v.height > 0 && v.height <= 1080; })[0];
+            if (start) variants = [start].concat(variants.filter(function (v) { return v !== start; }));
+        }
+        return variants.map(function (v) {
+            var label = v.height ? v.height + "p" + (v.fps >= 50 ? Math.round(v.fps) : "") : "Diretta";
+            var item = { url: v.url, originalUrl: v.url, quality: label, headers: headers };
+            if (v.audio) item.audios = [{ file: v.audio, label: "Audio" }];
+            return item;
         });
     }
 
-    // Sulla TV una sola voce: la qualità più alta della stanza, audio compreso.
-    // Niente «Auto» e niente scelta. Il link principale si legge una volta;
-    // al lettore arriva la variante, che si può riaprire.
-    async videoOnTv(url) {
-        var user = this.user(url);
-        var ctx = await this.context(user);
-        if (ctx.room_status !== "public" || !ctx.hls_source) {
-            var st = STATUS_TEXT[ctx.room_status] || "offline";
-            throw new Error(user + " non è in diretta pubblica adesso (" + st.toLowerCase() + "). Riprova più tardi o scegli un'altra stanza.");
+    // I percorsi senza slash iniziale partono dalla cartella del master,
+    // non dalla radice del dominio. La query di ogni variante resta intatta.
+    playlistUrl(value, base) {
+        var link = String(value || "").trim();
+        if (!link || /[\s\\]/.test(link)) return "";
+        if (/^https?:\/\//i.test(link)) return link;
+        if (/^[a-z][\w+.-]*:/i.test(link)) return "";
+        var source = String(base || "").split(/[?#]/)[0];
+        var match = source.match(/^(https?:)\/\/([^/]+)(\/.*)?$/i);
+        if (!match) return "";
+        if (link.indexOf("//") === 0) return match[1] + link;
+        if (link.charAt(0) === "?") return source + link;
+        var path = link.split(/[?#]/)[0];
+        var query = link.slice(path.length);
+        if (path.charAt(0) !== "/") path = (match[3] || "/").replace(/[^/]*$/, "") + path;
+        var pieces = path.slice(1).split("/"), out = [];
+        for (var part of pieces) {
+            if (part === "..") out.pop();
+            else if (part !== ".") out.push(part);
         }
-        var headers = { "Referer": BASE + "/" + user + "/", "Origin": BASE, "User-Agent": UA };
-        var picked = await this.bestVariant(String(ctx.hls_source), headers);
-        if (!picked) {
-            var again = await this.context(user);
-            if (!again.hls_source) throw new Error(user + " ha appena chiuso la diretta.");
-            picked = await this.bestVariant(String(again.hls_source), headers);
-            if (!picked) {
-                var fresh = String(again.hls_source);
-                return [{ url: fresh, originalUrl: fresh, quality: "Massima", headers: headers }];
-            }
-        }
-        var label = picked.height ? (picked.height + "p" + (picked.fps >= 50 ? "60" : "")) : "Massima";
-        var item = { url: picked.url, originalUrl: picked.url, quality: label, headers: headers };
-        if (picked.audio) item.audios = [{ file: picked.audio, label: "Audio" }];
-        return [item];
-    }
-
-    async bestVariant(src, headers) {
-        var master = "";
-        try { master = String((await this.client.get(src, headers)).body || ""); } catch (e) {}
-        var list = this.variants(master, src);
-        if (!list.length) return null;
-        var withAudio = list.filter(function (v) { return v.audio; });
-        return (withAudio.length ? withAudio : list)[0];
-    }
-
-    async readVariants(src, headers) {
-        var master = "";
-        try {
-            master = String((await this.client.get(src, headers)).body || "");
-        } catch (e) {}
-        return this.variants(master, src);
-    }
-
-    // Il link letto per le qualità è ormai usato: per il player ne serve uno nuovo.
-    async freshAuto(user, auto) {
-        var ctx = await this.context(user);
-        if (!ctx.hls_source) throw new Error(user + " ha appena chiuso la diretta.");
-        auto.url = auto.originalUrl = String(ctx.hls_source);
-        return auto;
+        return match[1] + "//" + match[2] + "/" + out.join("/") + query;
     }
 
     // Le qualità del file principale della diretta, dalla più alta: indirizzo del
     // video e dell'audio (#EXT-X-MEDIA TYPE=AUDIO dello stesso gruppo).
     variants(master, src) {
-        var origin = (src.match(/^https?:\/\/[^\/]+/) || [""])[0];
-        var abs = function (u) { return /^https?:\/\//i.test(u) ? u : origin + (u.charAt(0) === "/" ? "" : "/") + u; };
-        var audios = {};
+        var audios = {}, seen = {};
         var am = /#EXT-X-MEDIA:([^\n]*TYPE=AUDIO[^\n]*)/g, a;
         while ((a = am.exec(master)) !== null) {
             var g = (a[1].match(/GROUP-ID="([^"]+)"/) || ["", ""])[1];
             var u = (a[1].match(/URI="([^"]+)"/) || ["", ""])[1];
-            if (g && u && !audios[g]) audios[g] = abs(u);
+            if (g && u && (!audios[g] || /DEFAULT=YES/.test(a[1]))) audios[g] = this.playlistUrl(u, src);
         }
         var lines = master.split(/\r?\n/);
         var out = [];
@@ -401,12 +433,15 @@ class DefaultExtension extends MProvider {
             var info = lines[i];
             var next = (lines[i + 1] || "").trim();
             if (!next || next.charAt(0) === "#") continue;
+            var media = this.playlistUrl(next, src);
+            if (!media || seen[media]) continue;
+            seen[media] = true;
             var res = info.match(/RESOLUTION=\d+x(\d+)/);
             out.push({
                 height: res ? parseInt(res[1], 10) : 0,
                 fps: parseFloat((info.match(/FRAME-RATE=([\d.]+)/) || ["", "0"])[1]) || 0,
                 bandwidth: parseInt((info.match(/BANDWIDTH=(\d+)/) || ["", "0"])[1], 10) || 0,
-                url: abs(next),
+                url: media,
                 audio: audios[(info.match(/AUDIO="([^"]+)"/) || ["", ""])[1]] || "",
             });
         }
@@ -421,7 +456,7 @@ class DefaultExtension extends MProvider {
         return [
             {
                 type_name: "HeaderFilter",
-                name: "Scrivi un nome o una parola, oppure incolla il link di una stanza. «Le mie seguite» vuole l'accesso: tocca Webview e fai il login su Chaturbate.",
+                name: "Cerca una stanza o incolla il link. Le dirette pubbliche si aprono nel lettore. Per «Le mie seguite» serve l'accesso al sito.",
             },
             { type_name: "SelectFilter", name: "Genere", state: 0, values: options(GENDERS) },
             { type_name: "SelectFilter", name: "Hashtag", state: 0, values: options(HASHTAGS) },
@@ -445,7 +480,7 @@ class DefaultExtension extends MProvider {
                 key: "cb_popular_follow",
                 switchPreferenceCompat: {
                     title: "Popolari = le stanze che segui",
-                    summary: "Serve l'accesso: apri la sorgente, tocca Webview (si apre Chaturbate), fai il login e torna indietro. Il login resta salvato nell'app.",
+                    summary: "Lascia disattivato per le dirette pubbliche. Per le seguite serve l'accesso al sito. " + this.accessPage() + " se richiesto.",
                     value: false,
                 },
             },

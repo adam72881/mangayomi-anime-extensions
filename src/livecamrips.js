@@ -8,7 +8,7 @@ const mangayomiSources = [
         "typeSource": "single",
         "isNsfw": true,
         "itemType": 1,
-        "version": "1.1.1",
+        "version": "1.2.0",
         "dateFormat": "",
         "dateFormatLocale": "",
         "pkgPath": "anime/src/it/livecamrips.js",
@@ -19,13 +19,14 @@ const BASE = "https://livecamrips.to";
 const IMAGES = "https://images.livecamrips.to";
 const UA = "Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.0 Mobile/15E148 Safari/604.1";
 const ORDER_KEY = "livecamrips_profile_order";
+const COVER_KEY = "livecamrips_profile_covers";
 const PROGRESS_KEY = "livecamrips_profile_pages";
 const PAUSE_KEY = "livecamrips_retry_at";
 const ORDERS = ["newest", "oldest", "views", "likes"];
 const SECTIONS = [
-    ["/category/Featured", "In evidenza"],
+    ["/category/Featured", "Video in evidenza"],
     ["/category/All", "Tutti i video"],
-    ["/models", "Profili in evidenza"],
+    ["/models", "Profili"],
     ["/category/Couple", "Coppie"],
     ["/category/Female", "Donne"],
     ["/category/Trans", "Trans"],
@@ -214,6 +215,7 @@ class DefaultExtension extends MProvider {
             seen[link] = true;
             rows.push({
                 id: video ? video[1] : "",
+                coverId: video ? "" : String(id || ""),
                 link: link,
                 name: name,
                 imageUrl: this.thumbnail(id) || (img && img.attr("src")) || "",
@@ -224,6 +226,48 @@ class DefaultExtension extends MProvider {
             });
         }
         return rows;
+    }
+
+    // La foto scelta dal sito per il profilo non è sempre quella del video
+    // più recente. Ricorda solo gli ID delle ultime copertine, anche fra due avvii.
+    covers(rows) {
+        var current = this._covers;
+        if (!current) {
+            try {
+                current = JSON.parse(this.readStore(COVER_KEY) || "[]");
+            } catch (e) {}
+        }
+        if (!Array.isArray(current)) current = [];
+        var map = {}, saved = [];
+        var add = function (id, photo) {
+            if (saved.length >= 128 || !/^\d+$/.test(id) || !/^\d+$/.test(photo) || map[id]) return;
+            map[id] = photo;
+            saved.push([id, photo]);
+        };
+        for (var row of rows || []) {
+            if (row.coverId) add(row.link.split("/")[2], row.coverId);
+        }
+        var changed = saved.length > 0;
+        for (var item of current) {
+            if (Array.isArray(item)) add(item[0], item[1]);
+        }
+        if (changed) {
+            this._covers = saved;
+            this.writeStore(COVER_KEY, JSON.stringify(saved));
+        }
+        return map;
+    }
+
+    profileCard(doc, path, id, first) {
+        return {
+            name: this.text(doc.selectFirst("h1")) || (first && first.name) || "",
+            link: BASE + path,
+            imageUrl: this.thumbnail(this.covers()[id]) || (first && first.imageUrl) || "",
+        };
+    }
+
+    modelPath(path) {
+        return /^(\/model\/(\d+)\/[^/?]+)(?:\/\d+)?$/.exec(path);
     }
 
     async listAt(path, page) {
@@ -241,6 +285,7 @@ class DefaultExtension extends MProvider {
             throw e;
         }
         var rows = this.rows(doc), list = [];
+        if (rows.some(function (r) { return !!r.coverId; })) this.covers(rows);
         for (var row of rows) {
             var name = row.name;
             if (row.id && row.date) name += " · " + row.date;
@@ -256,7 +301,7 @@ class DefaultExtension extends MProvider {
     }
 
     async getPopular(page) {
-        return this.listAt("/category/Featured", page);
+        return this.listAt("/models", page);
     }
 
     async getLatestUpdates(page) {
@@ -278,7 +323,15 @@ class DefaultExtension extends MProvider {
         var q = String(query == null ? "" : query).trim();
         if (q) {
             var path = this.local(q.split(/[?#]/)[0].replace(/\/$/, ""));
-            if (/^\/model\/\d+\/[^/?]+$/.test(path)) return this.listAt(path, page);
+            var model = this.modelPath(path);
+            if (model) {
+                // Anche incollando un link paginato si apre un solo profilo.
+                if (page > 1) return { list: [], hasNextPage: false };
+                var doc = await this.page(model[1]);
+                var first = this.rows(doc).filter(function (r) { return !!r.id; })[0];
+                var card = this.profileCard(doc, model[1], model[2], first);
+                return { list: [card], hasNextPage: false };
+            }
             if (/^\/video\/\d+$/.test(path)) {
                 var detail = await this.getDetail(path);
                 return { list: [{ name: detail.name, imageUrl: detail.imageUrl, link: detail.link }], hasNextPage: false };
@@ -337,19 +390,36 @@ class DefaultExtension extends MProvider {
         };
     }
 
-    // Solo l'ultimo profilo: ID, date e dati della lista. Niente cookie, pagine
-    // HTML o URL firmati. Se cambia la prima pagina, la lettura riparte da lì.
-    progress(key, first) {
-        var old = this._progress;
-        if (!old) {
-            try {
-                old = JSON.parse(this.readStore(PROGRESS_KEY) || "null");
-            } catch (e) {}
+    // Mantiene il punto di lettura di più profili senza salvare pagine, URL
+    // temporanei o cookie. Legge anche la singola scheda delle versioni precedenti.
+    history() {
+        if (this._history) return this._history;
+        var old;
+        try {
+            old = JSON.parse(this.readStore(PROGRESS_KEY) || "[]");
+        } catch (e) {}
+        return Array.isArray(old) ? old : old && old.key ? [old] : [];
+    }
+
+    saveProgress(state) {
+        var recent = [state];
+        for (var old of this.history()) {
+            if (old && old.key !== state.key && recent.length < 4) recent.push(old);
         }
-        if (!old || old.key !== key || old.first !== first || !Array.isArray(old.rows)) return null;
+        this._history = recent;
+        var saved = recent.slice();
+        while (saved.length && JSON.stringify(saved).length > 750000) saved.pop();
+        this.writeStore(PROGRESS_KEY, JSON.stringify(saved));
+    }
+
+    progress(key, first) {
+        var old = this.history().filter(function (v) { return v && v.key === key; })[0];
+        if (!old || old.first !== first || !Array.isArray(old.rows)) return null;
         if (old.next && !/^\/\d+(?:\?sort=(?:newest|oldest|views|likes))?$/.test(old.next)) return null;
+        // La pagina iniziale viene controllata a ogni apertura. Se è cambiato
+        // l'elenco si riparte dalla prima, altrimenti si prosegue su Aggiorna.
         var age = Date.now() - old.time;
-        if (!(age >= 0 && age < (old.next ? 1800000 : 120000))) return null;
+        if (!(age >= 0 && age < (old.next ? 86400000 : 21600000))) return null;
         return old;
     }
 
@@ -364,7 +434,6 @@ class DefaultExtension extends MProvider {
     async profile(path, id, order) {
         var key = id + ":" + order;
         var doc = await this.page(path + (order === "newest" ? "" : "?sort=" + order));
-        var name = this.text(doc.selectFirst("h1"));
         var first = this.rows(doc).filter(function (r) { return !!r.id; });
         var total = Number((this.text(doc.selectFirst("small")).match(/\d+\D+(\d+)/) || [])[1]) || 1;
         if (!first.length && doc.selectFirst("div.jc-caption")) {
@@ -415,11 +484,7 @@ class DefaultExtension extends MProvider {
                 break;
             }
         }
-        if (state.total > 1) {
-            this._progress = state;
-            var saved = JSON.stringify(state);
-            this.writeStore(PROGRESS_KEY, saved.length <= 750000 ? saved : "");
-        }
+        if (state.total > 1) this.saveProgress(state);
         var seen = {}, labels = [], chapters = [];
         for (var row of state.rows) {
             if (!row[0] || seen[row[0]]) continue;
@@ -440,9 +505,9 @@ class DefaultExtension extends MProvider {
         if (state.next) lines.push("Elenco parziale. Aggiorna la scheda per caricare le pagine successive.");
         if (state.end) lines.push(state.end);
         else if (state.page < total && !state.next) lines.push("Manca il collegamento alla pagina successiva.");
+        var card = this.profileCard(doc, path, id, first[0]);
         return {
-            name: name, link: BASE + path, author: name,
-            imageUrl: first.length ? first[0].imageUrl : "",
+            name: card.name, link: card.link, author: card.name, imageUrl: card.imageUrl,
             description: lines.join("\n"), genre: labels, status: 0, chapters: chapters,
         };
     }
@@ -451,7 +516,7 @@ class DefaultExtension extends MProvider {
         var path = this.local(String(url || "").split(/[?#]/)[0].replace(/\/$/, ""));
         var video = /^\/video\/(\d+)$/.exec(path);
         if (video) return this.singleVideo(path, video[1]);
-        var model = /^(\/model\/(\d+)\/[^/?]+)(?:\/1)?$/.exec(path);
+        var model = this.modelPath(path);
         if (!model) throw new Error("Indirizzo della scheda LiveCamRips non riconosciuto.");
         var order = this.order(), key = model[2] + ":" + order;
         if (this._profiles[key]) return this._profiles[key];
@@ -706,9 +771,9 @@ class DefaultExtension extends MProvider {
         return [
             {
                 type_name: "HeaderFilter",
-                name: "Cerca un profilo per nome oppure scrivi #tag. Senza testo scegli una sezione o l’iniziale del profilo. Popolari mostra i video in evidenza.",
+                name: "Popolari: una copertina per profilo. Aprila per vedere i video, aggiorna la scheda per caricarne altri. Cerca un nome o #tag, oppure scegli una sezione o un’iniziale.",
             },
-            { type_name: "SelectFilter", name: "Sezione", state: 0, values: options(SECTIONS) },
+            { type_name: "SelectFilter", name: "Sezione", state: 2, values: options(SECTIONS) },
             { type_name: "SelectFilter", name: "Iniziale del profilo", state: 0, values: options(initials) },
         ];
     }

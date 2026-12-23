@@ -8,7 +8,7 @@ const mangayomiSources = [
         "typeSource": "single",
         "isNsfw": false,
         "itemType": 1,
-        "version": "1.5.0",
+        "version": "1.5.1",
         "dateFormat": "",
         "dateFormatLocale": "",
         "pkgPath": "anime/src/it/animeworld.js",
@@ -82,10 +82,20 @@ class DefaultExtension extends MProvider {
         };
     }
 
+    // Un errore del sito non è un elenco vuoto e non va interpretato come JSON.
+    checkedBody(res) {
+        var code = Number(res && (res.statusCode || res.status)) || 0;
+        if (code === 429) throw new Error("AnimeWorld: troppe richieste (HTTP 429). Riprova più tardi.");
+        if (code >= 400) throw new Error("AnimeWorld ha risposto con errore HTTP " + code + ".");
+        if (!res || res.body == null) throw new Error("AnimeWorld: risposta vuota.");
+        return res.body;
+    }
+
     async doc(path) {
         var url = path.indexOf("http") === 0 ? path : this.getBaseUrl() + path;
         var res = await this.client.get(url, this.headers());
-        return { doc: new Document(res.body), html: res.body || "" };
+        var html = this.checkedBody(res);
+        return { doc: new Document(html), html: html };
     }
 
     filterValue(filters, name) {
@@ -324,7 +334,7 @@ class DefaultExtension extends MProvider {
             this.getBaseUrl() + "/api/episode/info?id=" + encodeURIComponent(code) + "&alt=0",
             h,
         );
-        var json = JSON.parse(res.body);
+        var json = JSON.parse(this.checkedBody(res));
 
         var grabber = json && json.grabber;
         var stream = "";

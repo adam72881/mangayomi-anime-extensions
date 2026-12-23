@@ -8,7 +8,7 @@ const mangayomiSources = [
         "typeSource": "single",
         "isNsfw": true,
         "itemType": 1,
-        "version": "1.3.20",
+        "version": "1.3.21",
         "dateFormat": "",
         "dateFormatLocale": "",
         "pkgPath": "anime/src/it/stripchat.js",
@@ -22,7 +22,7 @@ const mangayomiSources = [
 // Il primo file del video contiene righe «#EXT-X-MOUFLON» (indicazioni che il player
 // ignora); i pezzi del video sono mp4 normali, non cifrati (provato il 10/11/2026).
 const BASE = "https://stripchat.com";
-const VERSION = "1.3.20";
+const VERSION = "1.3.21";
 const API = "https://go.stripchat.com/api/models";
 const FRONT = "https://stripchat.com/api/front/models";
 const PER_PAGE = 60;
@@ -174,6 +174,7 @@ class DefaultExtension extends MProvider {
         if ((res.statusCode === 401 || res.statusCode === 403 || res.statusCode === 451 || !/^\s*[\[{]/.test(body)) && /verify your age|age[ _-]?verif|ageverif|visitors in italy|yoti|agekey|face ?scan|age_gate|agegate/i.test(body.slice(0, 200000))) {
             throw new Error("Stripchat chiede la verifica dell'età (obbligatoria in Italia). Tocca Webview, completala, poi torna qui e tocca Riprova.");
         }
+        if (res.statusCode === 429) throw new Error("Stripchat: troppe richieste (HTTP 429). Riprova più tardi.");
         if (res.statusCode >= 400) throw new Error("Stripchat ha risposto con errore " + res.statusCode + ". Tocca Riprova.");
         try {
             return JSON.parse(body);
@@ -278,7 +279,7 @@ class DefaultExtension extends MProvider {
                     "Accept": "application/json, text/plain, */*",
                     "Accept-Language": "it-IT,it;q=0.9,en;q=0.8",
                 });
-                if (res && res.data && res.status < 500) return res;
+                if (res && res.status < 500 && (res.data || res.status >= 400)) return res;
                 last = res;
             } catch (e) {}
         }
@@ -305,11 +306,11 @@ class DefaultExtension extends MProvider {
     async fillFront(page, opts, sort) {
         var key = [opts && opts.gender, opts && opts.category, opts && opts.country, opts && opts.isNew, sort].join("|");
         if (!this._buckets) this._buckets = {};
-        if (!this._buckets[key]) this._buckets[key] = { items: [], api: 0, more: true, miss: false };
+        if (page === 1 || !this._buckets[key]) this._buckets[key] = { items: [], api: 0, more: true, miss: false };
         var bucket = this._buckets[key];
         var need = page * PER_PAGE;
         var guard = 0;
-        while (bucket.items.length < need && bucket.more && bucket.api < 8 && guard < 8) {
+        while (bucket.items.length < need && bucket.more && guard < 8) {
             guard++;
             bucket.api++;
             var batch;
@@ -350,18 +351,25 @@ class DefaultExtension extends MProvider {
         var slice = bucket.items.slice((page - 1) * PER_PAGE, page * PER_PAGE);
         return {
             list: slice.map(function (m) { return this.card(m); }, this),
-            hasNextPage: bucket.items.length > page * PER_PAGE || bucket.more,
+            hasNextPage: bucket.items.length > page * PER_PAGE || (bucket.more && slice.length > 0),
         };
     }
 
     async page(page, opts) {
+        page = Math.max(1, parseInt(page, 10) || 1);
         var self = this;
-        var r;
+        var r, lastPage = page;
         // Ragazze senza Paese/Categoria: il sito mescola molte coppie. Due pagine del
         // sito per ogni pagina dell'app, così dopo averle tolte restano ~40 ragazze.
         if ((opts.gender || "girls") === "girls" && !opts.country && !opts.category) {
-            var both = await Promise.all([this.models(page * 2 - 1, opts), this.models(page * 2, opts)]);
-            r = { raw: both[0].raw.concat(both[1].raw), total: both[1].total || both[0].total, last: both[1].raw.length };
+            lastPage = page * 2 - 1;
+            r = await this.models(lastPage, opts);
+            r.last = r.raw.length;
+            if (r.last === PER_PAGE && (!r.total || lastPage * PER_PAGE < r.total)) {
+                lastPage++;
+                var more = await this.models(lastPage, opts);
+                r = { raw: r.raw.concat(more.raw), total: more.total || r.total, last: more.raw.length };
+            }
         } else {
             r = await this.models(page, opts);
             r.last = r.raw.length;
@@ -372,7 +380,7 @@ class DefaultExtension extends MProvider {
             seenIds[m.id] = true;
             return true;
         }).map(function (m) { return self.card(m); });
-        return { list: cards, hasNextPage: r.last >= PER_PAGE };
+        return { list: cards, hasNextPage: r.last >= PER_PAGE && (!r.total || lastPage * PER_PAGE < r.total) };
     }
 
     guestCard(session) {
@@ -409,7 +417,7 @@ class DefaultExtension extends MProvider {
         // sortBy=recommendedScore. Se non arriva, niente altro elenco.
         if (page === 1 && this._session && !this._session.user) this._session = null;
         var tips = await this.fillRecommended(page);
-        if (tips && (tips.list.length || page > 1)) return this.withDiag(tips, page);
+        if (tips && (tips.list.length || page > 1)) return tips;
         throw new Error(this.diagText(this._session, "Più recente") + " I consigli di oggi non sono arrivati. Non mostro un altro elenco.");
     }
 
@@ -501,7 +509,7 @@ class DefaultExtension extends MProvider {
         var session = await this.ensureSession();
         var key = "recommended";
         if (!this._buckets) this._buckets = {};
-        if (!this._buckets[key]) this._buckets[key] = { items: [], api: 0, more: true, miss: false };
+        if (page === 1 || !this._buckets[key]) this._buckets[key] = { items: [], api: 0, more: true, miss: false };
         var bucket = this._buckets[key];
         var need = page * PER_PAGE;
         var flags = "&userRole=user&nic=true&rcmGrp=A&rbCnGr=true&iem=true&decMb=true&dmv=false&ctryTop=true&mlfv=false&rectf=false&iig=true&sac=true";
@@ -511,7 +519,7 @@ class DefaultExtension extends MProvider {
             if (origins.indexOf(host) === -1) origins.push(host);
         });
         var guard = 0;
-        while (bucket.items.length < need && bucket.more && bucket.api < 8 && guard < 8) {
+        while (bucket.items.length < need && bucket.more && guard < 8) {
             guard++;
             bucket.api++;
             var offset = (bucket.api - 1) * PER_PAGE;
@@ -548,7 +556,7 @@ class DefaultExtension extends MProvider {
         var slice = bucket.items.slice((page - 1) * PER_PAGE, page * PER_PAGE);
         return {
             list: slice.map(function (m) { return this.card(m); }, this),
-            hasNextPage: bucket.items.length > page * PER_PAGE || bucket.more,
+            hasNextPage: bucket.items.length > page * PER_PAGE || (bucket.more && slice.length > 0),
         };
     }
 
@@ -566,8 +574,8 @@ class DefaultExtension extends MProvider {
         };
         if (!text) {
             var listed = await this.fillFront(page, opts, "stripRanking").catch(function () { return null; });
-            if (listed && listed.list.length) return this.withDiag(listed, page);
-            return this.withDiag(await this.page(page, opts), page);
+            if (listed && (listed.list.length || page > 1)) return listed;
+            return this.page(page, opts);
         }
         // Il sito cerca con /api/front/v4/models/search/suggestion?query=
         // (provato: DianaGlow_ è il primo risultato, status public).
@@ -610,7 +618,7 @@ class DefaultExtension extends MProvider {
             return c;
         }).filter(function (c) { return !!c; });
         if (!hits.length) throw new Error(this.diagText(session, "Ricerca") + " Nessun risultato per «" + text + "».");
-        return this.withDiag({ list: hits, hasNextPage: false }, 1);
+        return { list: hits, hasNextPage: false };
     }
 
     user(url) {
@@ -620,46 +628,31 @@ class DefaultExtension extends MProvider {
         return { name: name, id: id };
     }
 
-    // La modella: dalla lista vista da meno di 2 minuti (i link del video non
-    // cambiano), altrimenti la si cerca tra le dirette per avere lo stato fresco.
+    // Prima la scheda esatta. Le liste generiche non dicono se una stanza
+    // poco seguita è in diretta e non vanno scaricate per aprire il profilo.
     async model(u) {
+        if (!u.name) throw new Error("Link di Stripchat non riconosciuto.");
         var key = u.name.toLowerCase();
         var known = this.seen[key];
-        if (known && Date.now() - (known._at || 0) < 120000) return known;
-        var self = this;
-        var fresh = null;
-        var genders = ["girls", "couples", "trans", "men"];
-        for (var g = 0; g < genders.length && !fresh; g++) {
-            var pages = await Promise.all([1, 2, 3].map(function (p) {
-                return self.models(p, { gender: genders[g] }).catch(function () { return { raw: [] }; });
-            }));
-            pages.forEach(function (r) {
-                r.raw.forEach(function (m) {
-                    if (!fresh && m && (String(m.username).toLowerCase() === key || (u.id && String(m.id) === u.id))) fresh = m;
-                });
-            });
-        }
-        if (!fresh) fresh = await this.frontByName(u.name);
-        if (fresh) {
-            fresh._at = Date.now();
-            this.seen[key] = fresh;
-        }
-        return fresh || known || null;
+        if (known && (!u.id || String(known.id) === u.id) && Date.now() - (known._at || 0) < 120000) return known;
+        var fresh = await this.frontByName(u.name);
+        if (!fresh || (u.id && String(fresh.id) !== u.id)) return null;
+        fresh._at = Date.now();
+        this.seen[key] = fresh;
+        return fresh;
     }
 
-    // Stato vero della stanza quando non è tra le prime dell'API partner.
     async frontByName(name) {
         if (!name) return null;
-        var res;
-        try {
-            res = await this.apiFirst("/api/front/v4/models/search/group/username?query=" + encodeURIComponent(name) + "&primaryTag=girls&limit=8", "/");
-        } catch (e) {
-            return null;
+        var res = await this.apiFirst("/api/front/v4/models/search/group/username?query=" + encodeURIComponent(name) + "&primaryTag=girls&limit=8", "/");
+        if (res.status === 429) throw new Error("Stripchat: troppe richieste (HTTP 429). Riprova più tardi.");
+        if (res.status === 404) return null;
+        if (res.status >= 400 || !res.data || !Array.isArray(res.data.models)) {
+            throw new Error("Stripchat non ha restituito lo stato della stanza" + (res.status ? " (HTTP " + res.status + ")" : "") + ".");
         }
-        var models = (res.data && res.data.models) || [];
         var key = String(name).toLowerCase();
-        for (var i = 0; i < models.length; i++) {
-            if (models[i] && String(models[i].username).toLowerCase() === key) return this.withStream(models[i]);
+        for (var m of res.data.models) {
+            if (m && String(m.username).toLowerCase() === key) return this.withStream(m);
         }
         return null;
     }
@@ -1306,23 +1299,6 @@ class DefaultExtension extends MProvider {
         }
     }
 
-    // Video da numero della modella, quando non è tra le dirette dell'elenco
-    // (es. una preferita poco vista): gli indirizzi che usa il sito.
-    async streamById(id) {
-        var tries = [
-            "https://edge-hls.saawsedge.com/hls/" + id + "/master/" + id + "_auto.m3u8",
-            "https://edge-hls.saawsedge.com/hls/" + id + "/master/" + id + "_480p.m3u8",
-            "https://edge-hls.doppiocdn.com/hls/" + id + "/master/" + id + "_auto.m3u8",
-        ];
-        for (var i = 0; i < tries.length; i++) {
-            try {
-                var res = await this.client.get(tries[i], { "Referer": BASE + "/", "Origin": BASE, "User-Agent": UA });
-                if (res.statusCode < 400 && String(res.body || "").indexOf("#EXTM3U") !== -1) return tries[i];
-            } catch (e) {}
-        }
-        return "";
-    }
-
     async getDetail(url) {
         var u = this.user(url);
         if (!u.name) {
@@ -1332,88 +1308,78 @@ class DefaultExtension extends MProvider {
             throw new Error("Link di Stripchat non riconosciuto.");
         }
         var m = await this.model(u);
+        var live = this.isPublicLive(m);
         var status = m ? String(m.status || "off") : "off";
-        var live = !!(m && status === "public" && m.stream && m.stream.url);
+        if (status === "public" && !live) status = "off";
         var statusText = STATUS_TEXT[status] || (m ? "Non in diretta pubblica" : "Offline (o non tra le dirette più viste)");
         var lines = [statusText];
         if (m && m.viewersCount) lines.push(m.viewersCount + " spettatori");
         if (m && m.languages && m.languages.length) lines.push("Lingue: " + m.languages.join(", "));
+        var image = m ? this.thumb(m) : undefined;
+        var link = "/" + u.name + (m && m.id ? "#id=" + m.id : "");
         return {
             name: u.name,
-            imageUrl: m ? this.thumb(m) : undefined,
-            link: "/" + u.name + (m && m.id ? "#id=" + m.id : ""),
+            imageUrl: image,
+            link: link,
             description: lines.join("\n\n"),
             genre: ["Diretta"],
             status: live ? 0 : 5,
-            chapters: [{ name: live ? "▶ Diretta" : "Diretta (" + statusText.toLowerCase() + ")", url: "/" + u.name + (m && m.id ? "#id=" + m.id : "") }],
+            chapters: [{ name: live ? "▶ Diretta" : "Diretta (" + statusText.toLowerCase() + ")", url: link, thumbnailUrl: image }],
         };
     }
 
     async getVideoList(url) {
         var u = this.user(url);
         var m = await this.model(u);
-        if ((!m || !m.stream) && (u.id || (m && m.id))) {
-            var hid = u.id || m.id;
-            var earlyHeaders = this.playerHeaders(u.name);
-            var earlyNote = "";
-            try {
-                var early = await this.publicVideos(hid, u.name, earlyHeaders, m && m.gender);
-                earlyNote = early.note;
-                if (early.videos.length) return early.videos;
-            } catch (e) {}
-            var direct = await this.streamById(hid);
-            if (direct) return [{ url: direct, originalUrl: direct, quality: this.withNote("Diretta", earlyNote), headers: earlyHeaders }];
+        if (!this.isPublicLive(m)) {
+            var status = m && m.status !== "public" ? STATUS_TEXT[m.status] : "";
+            throw new Error(u.name + ": " + (status || "non in diretta pubblica").toLowerCase() + ".");
         }
-        if (!m || m.status !== "public" || !m.stream) {
-            var st = m ? (STATUS_TEXT[m.status] || "non in diretta pubblica") : "offline";
-            throw new Error(u.name + ": " + st.toLowerCase() + ". Riprova più tardi o scegli un'altra stanza.");
-        }
-        var headers = this.playerHeaders(u.name);
-        var id = (m && m.id) || u.id;
-        // L'API partner elenca solo 240p e 480p. La pagina pubblica della stanza
-        // elenca anche 720p e 1080p quando il sito le offre a tutti: si usano
-        // solo quelle, e solo se il pezzo video risponde. Il file «source»
-        // indovinato (_160p) punta a una playlist che risponde 404: non si usa
-        // e non si decifra.
-        var out = [];
-        var note = "";
-        if (id) {
+        var headers = this.playerHeaders(m.username);
+        var stream = m.stream || {};
+        // La ricerca esatta fornisce lo stato ma spesso non il video. Solo al
+        // momento di riprodurre si controlla anche l'elenco pubblico pertinente.
+        if (!stream.urls && m.id) {
+            var gender = m.gender === "male" ? "men" : (m.gender === "maleFemale" || m.gender === "females") ? "couples" : m.gender === "tranny" ? "trans" : "girls";
             try {
-                var offered = await this.publicVideos(id, u.name, headers, m && m.gender);
-                out = offered.videos;
-                note = offered.note;
+                var batch = await this.models(1, { gender: gender, sort: "viewersCount" });
+                for (var other of batch.raw) {
+                    if (other && String(other.id) === String(m.id) && this.isPublicLive(other) && other.stream && other.stream.url) {
+                        stream = other.stream;
+                        m.stream = stream;
+                        break;
+                    }
+                }
             } catch (e) {
-                out = [];
-                note = "preset della stanza non letti";
+                if (/429|verifica dell'età/.test(String(e.message || ""))) throw e;
             }
         }
-        if (!out.length) {
-            var urls = m.stream.urls || {};
-            var seen = {};
-            var add = function (u2, label) {
-                if (!u2 || seen[u2]) return;
-                seen[u2] = true;
-                out.push({ url: u2, originalUrl: u2, quality: label, headers: headers });
-            };
-            var keys = Object.keys(urls).filter(function (k) { return k !== "original"; }).sort(function (a, b) {
-                return (parseInt(b, 10) || 0) - (parseInt(a, 10) || 0);
-            });
-            var origLabel = "Originale";
-            Object.keys(urls).forEach(function (k) {
-                if (k !== "original" && urls[k] === urls.original) origLabel = "Originale · " + k;
-            });
-            add(urls.original, origLabel);
-            keys.forEach(function (k) { add(urls[k], k); });
-            add(m.stream.url, "Diretta");
-            if (out.length) out[0].quality = this.withNote(out[0].quality, note);
+        var candidates = [], seen = {};
+        var add = function (href, quality) {
+            if (!/^https:\/\/[^/\s]+\//i.test(href || "") || seen[href]) return;
+            seen[href] = true;
+            var match = String(quality || "").match(/^(\d+)p(\d+)?$/);
+            var score = match ? Number(match[1]) * 1000 + Number(match[2] || 0) : 0;
+            candidates.push({ url: href, quality: quality || "Diretta", score: score });
+        };
+        var choices = stream.urls || {};
+        var labels = this.cleanPresets(Object.keys(choices));
+        for (var label of labels) add(choices[label], label);
+        add(choices.original, "Originale");
+        add(stream.url, (String(stream.url || "").match(/_(\d+p\d*)\.m3u8(?:\?|$)/i) || [])[1]);
+        var info = await this.presetInfo(m);
+        for (var item of info) {
+            // A parità di qualità si preferisce il link già fornito dall'API.
+            if (!choices[item.quality]) add(item.url, item.quality);
         }
-        if (!out.length) throw new Error("Non trovo il video della diretta di " + u.name + ". Prova dalla Webview.");
+        candidates.sort(function (a, b) { return b.score - a.score; });
+        var out = [];
+        for (var candidate of candidates.slice(0, 6)) {
+            if (!await this.playable(candidate.url, headers)) continue;
+            out.push({ url: candidate.url, originalUrl: candidate.url, quality: candidate.quality, headers: headers });
+        }
+        if (!out.length) throw new Error("Stripchat non ha fornito una playlist pubblica riproducibile per questa stanza.");
         return out;
-    }
-
-    withNote(label, note) {
-        if (!note) return label;
-        return label + " (" + note + ")";
     }
 
     cleanPresets(list) {
@@ -1430,80 +1396,56 @@ class DefaultExtension extends MProvider {
         return names;
     }
 
-    // Preset pubblici: prima l'API /api/front/models (presets + hlsPlaylist),
-    // poi la pagina della stanza se la modella non è tra le prime. Il cam
-    // /v2/models/username/…/cam da qui risponde 418, non si usa.
-    async presetInfo(name, gender) {
-        var want = String(name || "").toLowerCase();
-        var tag = gender === "male" ? "men" : (gender === "maleFemale" || gender === "females") ? "couples" : gender === "tranny" ? "trans" : "girls";
-        var tags = tag === "girls" ? ["girls"] : [tag, "girls"];
-        for (var t = 0; t < tags.length; t++) {
-            var pages = await Promise.all([0, 60, 120].map(function (offset) {
-                return this.apiFirst("/api/front/models?limit=60&offset=" + offset + "&primaryTag=" + tags[t], "/").catch(function () { return { data: null }; });
-            }, this));
-            for (var p = 0; p < pages.length; p++) {
-                var models = (pages[p].data && pages[p].data.models) || [];
-                for (var i = 0; i < models.length; i++) {
-                    if (!models[i] || String(models[i].username).toLowerCase() !== want) continue;
-                    var presets = models[i].presets || (models[i].broadcastSettings && models[i].broadcastSettings.presets) || [];
-                    return { presets: this.cleanPresets(presets), hls: models[i].hlsPlaylist || "", source: "api" };
-                }
-            }
-        }
-        var page;
-        try {
-            page = await this.client.get(BASE + "/" + encodeURIComponent(name), {
-                "Referer": BASE + "/",
-                "Accept": "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
-                "Accept-Language": "it-IT,it;q=0.9,en;q=0.8",
-                "User-Agent": UA,
+    // Legge esclusivamente i preset pubblicati per questa diretta. La pagina
+    // dichiara il modello dell'indirizzo, il dominio e il nome del flusso.
+    async presetInfo(m) {
+        var id = String(m.id || "");
+        if (!/^\d+$/.test(id) || !this.isPublicLive(m)) return [];
+        var names = this.cleanPresets(m.presets || (m.broadcastSettings && m.broadcastSettings.presets) || []);
+        var hls = String(m.hlsPlaylist || "");
+        if (names.length && hls.indexOf("/hls/" + id + "/master/" + id + "_") >= 0 && /_\d+p\d*\.m3u8$/.test(hls)) {
+            return names.map(function (label) {
+                return { quality: label, url: hls.replace(/_\d+p\d*\.m3u8$/, "_" + label + ".m3u8") };
             });
-            if (!page || page.statusCode >= 400) {
-                page = await this.client.get("https://ita.stripchat.com/" + encodeURIComponent(name), {
-                    "Referer": "https://ita.stripchat.com/",
+        }
+        var path = "/" + encodeURIComponent(m.username);
+        var url = BASE + path;
+        var page;
+        for (var i = 0; i < 3; i++) {
+            try {
+                page = await this.client.get(url, {
+                    "Referer": BASE + "/", "User-Agent": UA,
                     "Accept": "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
                     "Accept-Language": "it-IT,it;q=0.9,en;q=0.8",
-                    "User-Agent": UA,
                 });
+            } catch (e) {
+                return [];
             }
-        } catch (e) {
-            return { presets: [], hls: "", source: "" };
+            if (!page) return [];
+            if (page.statusCode === 429) throw new Error("Stripchat: troppe richieste (HTTP 429). Riprova più tardi.");
+            if (page.statusCode === 401 || page.statusCode === 403 || page.statusCode === 451) {
+                throw new Error("Stripchat: accesso alla stanza non consentito (HTTP " + page.statusCode + ").");
+            }
+            if (page.statusCode !== 301 && page.statusCode !== 302) break;
+            var next = String(page.headers && (page.headers.location || page.headers.Location) || "");
+            if (next === url || (next !== "https://it.stripchat.com" + path && next !== "https://ita.stripchat.com" + path)) return [];
+            url = next;
         }
-        var text = String((page && page.body) || "").replace(/\\u0022/g, '"').replace(/\\\//g, "/");
-        if (!page || page.statusCode >= 400 || text.indexOf("broadcastSettings") === -1) return { presets: [], hls: "", source: "" };
+        if (!page || page.statusCode >= 300) return [];
+        var text = String(page.body || "").replace(/\\u0022/g, '"').replace(/\\u002f|\\\//gi, "/");
         var found = text.match(/"broadcastSettings"\s*:\s*\{[\s\S]{0,900}?"presets"\s*:\s*\[([^\]]*)\]/);
-        var names = [];
-        if (found) {
-            var re = /"(\d+p\d*)"/g, mm;
-            while ((mm = re.exec(found[1])) !== null) {
-                if (names.indexOf(mm[1]) === -1) names.push(mm[1]);
-            }
-        }
-        var hls = (text.match(/https:\/\/edge-hls\.[^"'\s]+\/master\/\d+_\d+p\d*\.m3u8/) || [""])[0];
-        return { presets: this.cleanPresets(names), hls: hls, source: names.length ? "page" : "" };
-    }
-
-    // Qualità pubbliche. L'API /api/front/models dà presets e hlsPlaylist senza
-    // aprire l'HTML. Si tiene una qualità solo se playable() trova pezzi video
-    // veri. Niente suffisso _160p e niente decifratura. Se l'HD non si apre, il
-    // ripiego a 480p dice il motivo.
-    async publicVideos(id, name, headers, gender) {
-        var info = await this.presetInfo(name, gender);
-        var names = info.presets;
-        if (!names.length) return { videos: [], note: "preset della stanza non letti" };
-        var best = parseInt(names[0], 10) || 0;
-        if (best <= 480) return { videos: [], note: "la stanza trasmette solo " + names[0] };
-        var out = [];
-        for (var i = 0; i < names.length && i < 6; i++) {
-            var url = info.hls && /_\d+p\d*\.m3u8/.test(info.hls)
-                ? info.hls.replace(/_\d+p\d*\.m3u8/, "_" + names[i] + ".m3u8")
-                : "https://edge-hls.doppiocdn.media/hls/" + id + "/master/" + id + "_" + names[i] + ".m3u8";
-            if (await this.playable(url, headers)) {
-                out.push({ url: url, originalUrl: url, quality: names[i], headers: headers });
-            }
-        }
-        if (out.length && (parseInt(out[0].quality, 10) || 0) > 480) return { videos: out, note: "" };
-        return { videos: [], note: "HD protetto dal sito: disponibile solo nel player di Stripchat" };
+        var stream = (text.match(/"streamName"\s*:\s*"?(\d+)"?/) || [])[1];
+        var host = (text.match(/"hlsStreamHost"\s*:\s*"([a-z0-9.-]+)"/i) || [])[1];
+        var template = (text.match(/"hlsStreamUrlTemplate"\s*:\s*"([^"]+)"/) || [])[1];
+        if (!found || !host || stream !== id || !template) return [];
+        if (template !== "https://edge-hls.{cdnHost}/hls/{streamName}/master/{streamName}{suffix}.m3u8") return [];
+        var base = template.replace("{cdnHost}", host).replace(/\{streamName\}/g, stream);
+        var presets;
+        try { presets = JSON.parse("[" + found[1] + "]"); } catch (e) { return []; }
+        if (!Array.isArray(presets)) return [];
+        return this.cleanPresets(presets).map(function (label) {
+            return { quality: label, url: base.replace("{suffix}", "_" + label) };
+        });
     }
 
     // Il sito può dare all'account una diretta con i nomi dei pezzi nascosti
@@ -1519,31 +1461,67 @@ class DefaultExtension extends MProvider {
         return false;
     }
 
-    // Segue la variante (il client segue anche il 302). Scarta lo spot:
-    // MOUFLON-ADVERT, /cpa/, VOD, ENDLIST, o pezzi che non sono della stanza.
+    // I percorsi senza slash iniziale partono dalla cartella del master,
+    // non dalla radice del dominio. La query di ogni variante resta intatta.
+    playlistUrl(value, base) {
+        var link = String(value || "").trim();
+        if (!link || /[\s\\]/.test(link)) return "";
+        if (/^https?:\/\//i.test(link)) return link;
+        if (/^[a-z][\w+.-]*:/i.test(link)) return "";
+        var source = String(base || "").split(/[?#]/)[0];
+        var match = source.match(/^(https?:)\/\/([^/]+)(\/.*)?$/i);
+        if (!match) return "";
+        if (link.indexOf("//") === 0) return match[1] + link;
+        if (link.charAt(0) === "?") return source + link;
+        var path = link.split(/[?#]/)[0];
+        var query = link.slice(path.length);
+        if (path.charAt(0) !== "/") path = (match[3] || "/").replace(/[^/]*$/, "") + path;
+        var pieces = path.slice(1).split("/"), out = [];
+        for (var part of pieces) {
+            if (part === "..") out.pop();
+            else if (part !== ".") out.push(part);
+        }
+        return match[1] + "//" + match[2] + "/" + out.join("/") + query;
+    }
+
+    // Una risposta HTTP valida non basta: il master deve portare a una
+    // playlist in diretta con segmenti reali. Non si aprono chiavi o file protetti.
     async playable(url, headers) {
-        try {
-            var res = await this.client.get(url, headers);
-            var body = String((res && res.body) || "");
-            var finalUrl = (res && res.request && res.request.url) || url;
-            if (body.indexOf("#EXT-X-STREAM-INF") !== -1) {
-                var next = body.split(/\r?\n/).filter(function (l) { return l && l.charAt(0) !== "#"; })[0];
-                if (!next) return false;
-                url = /^https?:/i.test(next) ? next : url.replace(/[^\/]*$/, "") + next;
+        for (var depth = 0; depth < 2; depth++) {
+            var res;
+            try {
                 res = await this.client.get(url, headers);
-                body = String((res && res.body) || "");
-                finalUrl = (res && res.request && res.request.url) || url;
+            } catch (e) {
+                var response = e && (e.response || e);
+                if (response && Number(response.statusCode || response.status) === 429) {
+                    throw new Error("Stripchat: troppe richieste (HTTP 429). Riprova più tardi.");
+                }
+                return false;
             }
+            var status = Number(res && (res.statusCode || res.status)) || 0;
+            if (status === 429) throw new Error("Stripchat: troppe richieste (HTTP 429). Riprova più tardi.");
+            if (!res || status >= 300) return false;
+            var body = String(res.body || "").trim();
+            var finalUrl = String(res.url || res.finalUrl || (res.request && res.request.url) || url);
+            if (!/^#EXTM3U(?:\s|$)/.test(body)) return false;
             if (this.adPlaylist(body, finalUrl) || this.adPlaylist(body, url)) return false;
-            if (/#EXT-X-MOUFLON:(FILE|URI)/.test(body)) return false;
-            var segs = body.split(/\r?\n/).filter(function (l) { return l && l.charAt(0) !== "#"; });
+            if (/#EXT-X-MOUFLON:(FILE|URI)/i.test(body)) return false;
+            var rows = body.split(/\r?\n/).map(function (r) { return r.trim(); });
+            var next = rows.findIndex(function (r) { return r.indexOf("#EXT-X-STREAM-INF:") === 0; });
+            if (next >= 0) {
+                if (depth || !rows[next + 1] || rows[next + 1].charAt(0) === "#") return false;
+                url = this.playlistUrl(rows[next + 1], finalUrl);
+                if (!/^https:\/\//i.test(url)) return false;
+                continue;
+            }
+            if (!/#EXTINF:/.test(body)) return false;
+            var segs = rows.filter(function (l) { return l && l.charAt(0) !== "#"; });
             if (!segs.length || segs.some(function (l) { return /(^|\/)media\.mp4(\?|$)/.test(l); })) return false;
             var id = (String(url).match(/\/(\d{5,})/) || [])[1];
             if (id && !segs.some(function (l) { return l.indexOf(id) !== -1; })) return false;
             return true;
-        } catch (e) {
-            return false;
         }
+        return false;
     }
 
     getFilterList() {
