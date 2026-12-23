@@ -9,8 +9,10 @@ import vm from "node:vm";
 const leggi = percorso => readFileSync(new URL("../" + percorso, import.meta.url), "utf8");
 const indice = JSON.parse(leggi("anime_index.json"));
 
-function carica(nome, tv = false, memoria = new Map()) {
-    class MProvider {}
+function carica(nome, tv = false, memoria = new Map(), origine = null) {
+    class MProvider {
+        get source() { return origine || {}; }
+    }
     class Client {
         async get() {
             throw new Error("Richiesta non prevista nella prova locale");
@@ -31,21 +33,35 @@ function carica(nome, tv = false, memoria = new Map()) {
     if (tv) motore.Mly = { runtime: {} };
     vm.createContext(motore, { codeGeneration: { strings: false, wasm: false } });
     const sorgente = leggi("src/" + nome + ".js");
-    const avvio = "\nthis.meta = mangayomiSources[0]; this.est = new DefaultExtension();";
+    const avvio = "\nthis.pacchetto = mangayomiSources; this.est = new DefaultExtension();";
     vm.runInContext(sorgente + avvio, motore, { timeout: 1500 });
+    motore.meta = origine
+        ? motore.pacchetto.find(meta => meta.name === origine.name && meta.lang === origine.lang)
+        : motore.pacchetto[0];
     return motore;
 }
 
 test("Indice: sorgenti, versioni, metodi e opzioni iniziali", async () => {
     const id = new Set();
-    const url = new Set();
+    const nomi = new Set();
     for (const voce of indice) {
-        assert.ok(!id.has(voce.id) && !url.has(voce.sourceCodeUrl), voce.name);
+        const nomeLingua = `${voce.name}:${voce.lang}`;
+        assert.ok(!id.has(voce.id) && !nomi.has(nomeLingua), voce.name);
         id.add(voce.id);
-        url.add(voce.sourceCodeUrl);
+        nomi.add(nomeLingua);
         const nome = voce.sourceCodeUrl.match(/\/main\/src\/([a-z0-9]+)\.js$/i)?.[1];
         assert.ok(nome, voce.name);
-        const { est, meta } = carica(nome);
+        const { est, meta, pacchetto } = carica(nome, false, new Map(), voce);
+        assert.ok(meta, `Manca la dichiarazione della sorgente ${voce.name}`);
+        // La condivisione dello script è valida solo per le voci che il pacchetto
+        // dichiara esplicitamente con ID e modalità di riproduzione distinti.
+        const origini = indice.filter(v => v.sourceCodeUrl === voce.sourceCodeUrl);
+        if (origini.length > 1 || pacchetto.length > 1) {
+            assert.equal(pacchetto.length, origini.length, voce.name);
+            assert.equal(meta.id, voce.id, voce.name);
+            assert.equal(meta.typeSource, voce.typeSource, voce.name);
+            assert.equal(meta.apiUrl, voce.apiUrl, voce.name);
+        }
         for (const chiave of ["name", "baseUrl", "lang", "version", "itemType", "isNsfw"]) {
             assert.equal(meta[chiave], voce[chiave], voce.name + ": " + chiave);
         }

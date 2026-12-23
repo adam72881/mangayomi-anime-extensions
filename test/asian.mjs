@@ -9,8 +9,12 @@ const codice = readFileSync(new URL("../src/asian.js", import.meta.url), "utf8")
 const indice = JSON.parse(readFileSync(new URL("../anime_index.json", import.meta.url), "utf8"));
 const voce = indice.find(v => v.name === "Asian");
 
-function avvia(tv = false, memoria = new Map()) {
-    class MProvider {}
+function avvia(tv = false, memoria = new Map(), nome = "Asian") {
+    const origine = indice.find(v => v.name === nome);
+    assert.ok(origine, nome);
+    class MProvider {
+        get source() { return tv ? this.__source || {} : origine; }
+    }
     class Client {
         async get() {
             throw new Error("Rete disabilitata nelle prove");
@@ -32,6 +36,7 @@ function avvia(tv = false, memoria = new Map()) {
         this.siti = DIRECT;
         this.forum = FORUM;`;
     vm.runInContext(codice + esponi, ambiente, { timeout: 1200 });
+    if (tv) ambiente.est.__source = origine;
     return ambiente;
 }
 
@@ -39,6 +44,14 @@ function filtro(est, nome) {
     const filtri = est.getFilterList();
     const scelta = filtri.find(f => f.name === "Fonte");
     scelta.state = scelta.values.findIndex(v => v.value === nome);
+    assert.notEqual(scelta.state, -1);
+    return filtri;
+}
+
+function sezioneKorz(est, valore) {
+    const filtri = est.originMode === "korz" ? est.getFilterList() : filtro(est, "korz");
+    const scelta = filtri.find(f => f.name === "Korz · Sezione");
+    scelta.state = scelta.values.findIndex(v => v.value === valore);
     assert.notEqual(scelta.state, -1);
     return filtri;
 }
@@ -315,7 +328,7 @@ test("Korz: solo post gratuiti accessibili, non anteprime, elementi bloccati o J
         assert.deepEqual(parametro, { type: 5, page: 1, limit: 12, media_filter: 2 });
         return feedKorz(parametro, dati, dati.length);
     };
-    const pagina = await est.search("", 1, filtro(est, "korz"));
+    const pagina = await est.search("", 1, sezioneKorz(est, "free"));
     assert.equal(pagina.list.length, 1);
     assert.equal(pagina.hasNextPage, false);
     assert.equal(pagina.list[0].link, "https://korz.one/post_detail.php?id=1");
@@ -333,7 +346,7 @@ test("Korz: la bacheca predefinita di tipo 1 non passa per la 5 né finisce in c
             if (post === 1) return feedKorz({ ...dati, type: 1 }, [pubblicoKorz(10)], 1);
             return feedKorz(dati, [pubblicoKorz(11)], 1);
         };
-        const filtri = filtro(est, "korz");
+        const filtri = sezioneKorz(est, "free");
         await assert.rejects(est.search("", 1, filtri), /bacheca/);
         const seconda = await est.search("", 1, filtri);
         assert.equal(seconda.list.length, 1);
@@ -370,7 +383,7 @@ test("Korz: ricerca anche nella seconda pagina, massimo due letture e riuso dell
         const items = Array.from({ length: 12 }, (_, i) => pubblicoKorz(i + 1 + 12 * (richiesta.page - 1)));
         return feedKorz(richiesta, items, 36);
     };
-    const filtri = filtro(est, "korz");
+    const filtri = sezioneKorz(est, "free");
     const primo = await est.search("autore 23", 1, filtri);
     assert.equal(primo.list.length, 1);
     assert.equal(primo.hasNextPage, true);
@@ -735,5 +748,200 @@ test("Korean BJ: episodio solo per il lettore supportato, nessun tentativo sugli
             await assert.rejects(est.getVideoList(esempio), /lettore non compatibile/i);
             assert.deepEqual(richieste, [esempio]);
         }
+    }
+});
+
+function anteprimaKorz(id, parametri = {}) {
+    return pubblicoKorz(id, {
+        visibility: 5, price: 50, is_unlocked: false,
+        content: "Testo privato non utilizzabile",
+        content_preview: "Anteprima di prova " + id,
+        creator_avatar: "https://media.myfans.one/prova/avatar.jpg",
+        media: [
+            { media_type: 1, is_cover: 1, is_public: 1, file_path: "https://media.myfans.one/prova/pubblica.jpg" },
+            videoKorz("a"),
+        ],
+        ...parametri,
+    });
+}
+
+test("Korz: bacheca intera sia autonoma sia filtrata in Asian, senza fermarsi dopo 17 post", async () => {
+    for (const nome of ["Asian", "Korz"]) {
+        const { est } = avvia(false, new Map(), nome);
+        const chiamate = [];
+        est.client.post = async (url, headers, corpo) => {
+            assert.equal(url, "https://korz.one/api/post/feed.php");
+            const q = corpoJson(headers, corpo);
+            assert.equal(q.type, 1);
+            assert.equal(q.media_filter, 0);
+            chiamate.push(q.page);
+            const inizio = (q.page - 1) * q.limit;
+            const posts = Array.from({ length: Math.min(184 - inizio, q.limit) }, (_, i) => {
+                const id = inizio + i + 1;
+                return id > 167 ? pubblicoKorz(id) : anteprimaKorz(id);
+            });
+            return feedKorz(q, posts, 184);
+        };
+        const filtri = nome === "Korz" ? est.getFilterList() : filtro(est, "korz");
+        const risultati = [];
+        for (let p = 1; p <= 4; p++) {
+            const blocco = await est.search("", p, filtri);
+            assert.equal(blocco.hasNextPage, p < 4);
+            risultati.push(...blocco.list);
+        }
+        assert.equal(risultati.length, 184);
+        assert.equal(new Set(risultati.map(s => s.link)).size, 184);
+        assert.equal(risultati.filter(s => !s.name.startsWith("[Riservato]")).length, 17);
+        assert.ok(risultati.every(s => s.imageUrl && !s.name.includes("Testo privato")));
+        const ricercati = await est.search("autore 184", 1, filtri);
+        assert.deepEqual(Array.from(ricercati.list, s => s.link), [risultati[183].link]);
+        assert.deepEqual(chiamate, [1, 2, 3, 4]);
+    }
+});
+
+test("Korz: tutti, video, album, popolari e gratuiti non condividono la fine pagina né la cache", async () => {
+    for (const tv of [false, true]) {
+        const { est } = avvia(tv, new Map(), "Korz");
+        assert.equal(est.originMode, "korz");
+        assert.equal(est.getSourcePreferences().length, 0);
+        assert.equal(est.getFilterList().some(f => f.name === "Fonte"), false);
+        const letture = [];
+        est.client.post = async (url, headers, corpo) => {
+            const q = corpoJson(headers, corpo);
+            letture.push([q.type, q.media_filter, q.page]);
+            if (q.media_filter === 1) {
+                const img = { media_type: 1, file_path: "https://media.myfans.one/prova/album.jpg" };
+                return feedKorz(q, [pubblicoKorz(2, { media: [img] })], 1);
+            }
+            if (q.type === 5) return feedKorz(q, [anteprimaKorz(1), pubblicoKorz(31)], 2);
+            return feedKorz(q, [anteprimaKorz(100 * q.type + q.media_filter)], 1);
+        };
+        const album = await est.search("", 1, sezioneKorz(est, "albums"));
+        assert.match(album.list[0].name, /^\[Album\]/);
+        assert.ok(album.list[0].imageUrl.endsWith("album.jpg"));
+        await est.search("", 1, sezioneKorz(est, "videos"));
+        await est.getPopular(1);
+        await est.getLatestUpdates(1);
+        const gratis = await est.search("", 1, sezioneKorz(est, "free"));
+        assert.equal(gratis.list.length, 1);
+        assert.ok(gratis.list[0].link.endsWith("id=31"));
+        assert.deepEqual(letture, [[1, 1, 1], [1, 2, 1], [6, 0, 1], [1, 0, 1], [5, 2, 1]]);
+        await assert.rejects(est.getDetail("https://koreanpornmovie.com/prova/"), /Korz/);
+        await assert.rejects(est.getVideoList("https://koreanpornmovie.com/prova/"), /Korz/);
+    }
+});
+
+test("Korz: niente titoli riservati, immagini private o episodi fittizi nelle anteprime", async () => {
+    const { est } = avvia(false, new Map(), "Korz");
+    const blur = "https://media.myfans.one/prova/sfocata.jpg";
+    const immagine = { media_type: 1, is_cover: 1, is_public: 0, file_path: "https://media.myfans.one/prova/privata.jpg" };
+    const articoli = [
+        anteprimaKorz(1),
+        anteprimaKorz(2, { media: [{ ...immagine, blur_path: blur }, videoKorz("a")] }),
+        anteprimaKorz(3, { media: [immagine] }),
+        anteprimaKorz(4, { media: [{ ...immagine, is_public: 1, file_path: "https://example.invalid/esterna.jpg" }] }),
+        anteprimaKorz(5, { media: [] }),
+        anteprimaKorz(6, { status: 0 }),
+        anteprimaKorz(7, { content_preview: "JAV" }),
+    ];
+    est.client.post = async (url, headers, corpo) => {
+        const q = corpoJson(headers, corpo);
+        if (url.endsWith("/feed.php")) return feedKorz(q, articoli, articoli.length);
+        return risposta({ status: true, data: articoli[q.id - 1] });
+    };
+    const elenco = await est.getLatestUpdates(1);
+    assert.equal(elenco.list.length, 5);
+    assert.ok(elenco.list[0].imageUrl.endsWith("pubblica.jpg"));
+    assert.equal(elenco.list[1].imageUrl, blur);
+    assert.ok(elenco.list.slice(2).every(s => s.imageUrl.endsWith("avatar.jpg")));
+    assert.doesNotMatch(JSON.stringify(est._korz), /privata|Testo privato|playlist\.m3u8/);
+    const info = await est.getDetail("/post_detail.php?id=1");
+    assert.equal(info.chapters.length, 0);
+    assert.match(info.description, /Solo anteprima/);
+    assert.doesNotMatch(JSON.stringify(info), /Testo privato|playlist\.m3u8/);
+    await assert.rejects(est.getVideoList(info.link + "#video=" + videoKorz("a").stream_guid), /gratuitamente/);
+});
+
+test("Asian: gli elenchi misti non includono le anteprime riservate di Korz", async () => {
+    const { est } = avvia();
+    const vuota = async () => ({ list: [], hasNextPage: false });
+    est.directList = vuota;
+    est.sifangList = vuota;
+    est.client.post = async (url, headers, corpo) => {
+        const q = corpoJson(headers, corpo);
+        return feedKorz(q, [anteprimaKorz(1), pubblicoKorz(2)], 2);
+    };
+    const tutto = await est.search("", 1, filtro(est, "korz"));
+    assert.equal(tutto.list.length, 2);
+    for (const misto of [await est.getLatestUpdates(1), await est.getPopular(1)]) {
+        assert.equal(misto.list.length, 1);
+        assert.ok(misto.list[0].link.endsWith("id=2"));
+    }
+});
+
+test("98T P2P: la voce torrent usa solo il proprio catalogo e passa il magnet al lettore, senza Stremio", async () => {
+    const { est } = avvia(false, new Map(), "98T P2P");
+    const sorgente = indice.find(v => v.name === "98T P2P");
+    assert.equal(sorgente.typeSource, "torrent");
+    assert.equal(est.originMode, "98t");
+    assert.equal(est.getSourcePreferences().length, 0);
+    assert.equal(est.supportsLatest, false);
+    const esempio = riga(11);
+    const richieste = [];
+    const infoHash = "a".repeat(40);
+    const annuncio = "udp://tracker.example.invalid:6969/announce";
+    const sorgenti = [
+        "tracker:" + annuncio, "tracker:" + annuncio,
+        "tracker:udp://tracker.example.invalid:70000/announce",
+        "tracker:udp://host.local:6969/announce",
+        "tracker:udp://127.0.0.1:6969/announce",
+        "tracker:udp://esempio.invalid:80/announce?token=non-valido",
+        "dht:" + infoHash,
+    ];
+    est.serverSetting = () => { throw new Error("Non deve leggere il server di Asian"); };
+    est.client.get = async url => {
+        richieste.push(url);
+        assert.ok(url.startsWith(sorgente.baseUrl + "/"));
+        if (url.includes("/catalog/")) return risposta({ metas: [esempio] });
+        if (url.includes("/meta/")) return risposta({ meta: { ...esempio, description: "10 MB | via 98tang" } });
+        if (url.includes("/stream/")) return risposta({ streams: [{ infoHash, sources: sorgenti }] });
+        assert.fail("Richiesta inattesa");
+    };
+    const risultato = await est.getPopular(1);
+    assert.equal(risultato.list.length, 1);
+    const scheda = await est.getDetail(risultato.list[0].link.slice(sorgente.baseUrl.length));
+    assert.equal(scheda.chapters.length, 1);
+    assert.match(scheda.description, /BitTorrent/);
+    assert.match(scheda.description, /IP/);
+    assert.match(scheda.chapters[0].name, /Mangayomi P2P/);
+    assert.equal(richieste.length, 2);
+    assert.ok(!richieste.some(u => u.includes("/stream/")));
+    const video = await est.getVideoList(scheda.chapters[0].url.slice(sorgente.baseUrl.length));
+    assert.equal(richieste.length, 3);
+    assert.equal(video.length, 1);
+    assert.equal(video[0].url, "magnet:?xt=urn:btih:" + infoHash + "&tr=" + encodeURIComponent(annuncio));
+    assert.equal(video[0].originalUrl, video[0].url);
+    assert.match(richieste[2], /\/stream\/Porn\/jstrm%3Aprova_11\.json$/);
+    await assert.rejects(est.getDetail("https://korz.one/post_detail.php?id=1"), /98T/);
+    await assert.rejects(est.getVideoList("https://koreanpornmovie.com/prova/"), /98T/);
+    assert.equal(richieste.length, 3);
+});
+
+test("98T P2P: su TV solo catalogo, nessun magnet per un torrent assente o non valido", async () => {
+    const demo = riga(5);
+    for (const tv of [false, true]) {
+        const { est } = avvia(tv, new Map(), "98T P2P");
+        const url = est.forumPath("stream", demo.id);
+        let flussi = 0;
+        est.client.get = async link => {
+            if (link.includes("/meta/")) return risposta({ meta: { ...demo, description: "via 98tang" } });
+            flussi++;
+            return risposta({ streams: [{ infoHash: "invalido" }] });
+        };
+        const scheda = await est.getDetail(est.forumPath("meta", demo.id));
+        assert.equal(scheda.chapters.length, tv ? 0 : 1);
+        if (tv) assert.match(scheda.description, /su TV|Su TV/);
+        await assert.rejects(est.getVideoList(url), tv ? /su TV/ : /torrent non disponibile/);
+        assert.equal(flussi, tv ? 0 : 1);
     }
 });

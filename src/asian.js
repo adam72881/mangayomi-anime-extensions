@@ -1,6 +1,7 @@
 const mangayomiSources = [
     {
         "name": "Asian",
+        "id": 9284011654,
         "lang": "it",
         "baseUrl": "https://koreanpornmovie.com",
         "apiUrl": "https://tpb-adult-addon.click",
@@ -8,11 +9,41 @@ const mangayomiSources = [
         "typeSource": "single",
         "isNsfw": true,
         "itemType": 1,
-        "version": "1.3.1",
+        "version": "1.4.0",
         "dateFormat": "",
         "dateFormatLocale": "",
-        "pkgPath": "anime/src/it/asian.js",
+        "pkgPath": "anime/src/it/asian.js"
     },
+    {
+        "name": "Korz",
+        "id": 9284011655,
+        "lang": "it",
+        "baseUrl": "https://korz.one",
+        "apiUrl": "https://korz.one",
+        "iconUrl": "https://korz.one/public/img/icon2-192.png",
+        "typeSource": "single",
+        "isNsfw": true,
+        "itemType": 1,
+        "version": "1.0.0",
+        "dateFormat": "",
+        "dateFormatLocale": "",
+        "pkgPath": "anime/src/it/asian.js"
+    },
+    {
+        "name": "98T P2P",
+        "id": 9284011656,
+        "lang": "it",
+        "baseUrl": "https://tpb-adult-addon.click",
+        "apiUrl": "https://tpb-adult-addon.click",
+        "iconUrl": "https://tpb-adult-addon.click/icon.svg",
+        "typeSource": "torrent",
+        "isNsfw": true,
+        "itemType": 1,
+        "version": "1.0.0",
+        "dateFormat": "",
+        "dateFormatLocale": "",
+        "pkgPath": "anime/src/it/asian.js"
+    }
 ];
 
 const UA = "Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.0 Mobile/15E148 Safari/604.1";
@@ -32,6 +63,15 @@ const SIFANG = { key: "sifang", name: "SifangKTV · Cina", base: "https://sfktv6
 const SIFANG_POST = /^https:\/\/sfktv66\.com\/archives\/([1-9]\d{0,14})\/$/;
 const SIFANG_HLS = /^https:\/\/op\.orwebn\.cn\/[^\s\\?#]+\.m3u8(?:\?[^\s\\#]*)?$/i;
 const KORZ_PAGE = 12;
+const KORZ_CATALOG_PAGE = 48;
+const KORZ_SECTIONS = [
+    { name: "Tutto il sito", value: "all", type: 1, media: 0 },
+    { name: "Tutti i video", value: "videos", type: 1, media: 2 },
+    { name: "Album fotografici", value: "albums", type: 1, media: 1 },
+    { name: "Popolari", value: "popular", type: 6, media: 0 },
+    { name: "Solo video gratuiti", value: "free", type: 5, media: 2 },
+];
+const KORZ_SECTION_FILTER = "Korz · Sezione";
 const FORUM_PAGE = 20;
 
 class DefaultExtension extends MProvider {
@@ -47,13 +87,28 @@ class DefaultExtension extends MProvider {
         this._last = null;
     }
 
+    // Lo stesso pacchetto è installabile con tre ID. Il tipo "torrent" è una
+    // proprietà dell'intera origine: non va applicato alle sorgenti HTTP.
+    // Su TV i metadati sono assegnati dopo la costruzione dell'estensione.
+    get originMode() {
+        var current = this.source || {};
+        if (String(current.id) === String(mangayomiSources[1].id) || current.name === "Korz") return "korz";
+        if (String(current.id) === String(mangayomiSources[2].id) || current.name === "98T P2P") return "98t";
+        return "asian";
+    }
+
+    get isTV() {
+        return typeof Mly !== "undefined" && !!(Mly && Mly.runtime);
+    }
+
     get supportsLatest() {
-        return true;
+        // L'add-on di 98T ha un singolo catalogo, non una seconda classifica.
+        return this.originMode !== "98t";
     }
 
     getHeaders(referer) {
         // Il browser della TV imposta da sé User-Agent e Referer.
-        if (typeof Mly !== "undefined" && Mly && Mly.runtime) return {};
+        if (this.isTV) return {};
         var headers = { "User-Agent": UA };
         if (referer) headers["Referer"] = referer;
         return headers;
@@ -197,7 +252,12 @@ class DefaultExtension extends MProvider {
     originOf(input) {
         var url = String(input || "").trim();
         // Mangayomi può togliere il dominio della fonte principale dalla scheda.
-        if (/^\/(?!\/)/.test(url)) url = mangayomiSources[0].baseUrl + url;
+        if (/^\/(?!\/)/.test(url)) {
+            var mode = this.originMode;
+            if (mode === "korz" || (mode === "asian" && /^\/post_detail\.php\?id=/.test(url))) return KORZ.base + url;
+            if (mode === "98t" || /^\/(?:meta|stream)\/Porn\//.test(url)) return FORUM.base + url;
+            url = mangayomiSources[0].baseUrl + url;
+        }
         return url;
     }
 
@@ -265,83 +325,130 @@ class DefaultExtension extends MProvider {
         return { list: list, hasNextPage: !!list.length && more };
     }
 
-    // Solo la sezione video visibile agli ospiti. Il campo is_public dei singoli
-    // media indica l'anteprima: non è un'autorizzazione a leggere il post intero.
-    korzPost(row) {
-        if (!row || !Number.isInteger(row.id) || row.id < 1 || row.visibility !== 1 ||
-            row.price !== 0 || row.is_unlocked !== true || !Array.isArray(row.media)) return null;
-        if (row.status != null && row.status !== 2) return null;
-        var text = String(row.content || "").trim();
-        var author = String(row.creator_name || "").trim();
-        if (this.jav(author + " " + text)) return null;
+    korzImage(value) {
+        // Gli URL delle immagini pubbliche del sito possono essere temporanei.
+        // Non alterare la query e non usare il percorso di un video come immagine.
+        var url = String(value || "");
+        if (!/^https:\/\/(?:media\.myfans\.one|3f91e21f4afd12ae5fff5068ecddb569\.r2\.cloudflarestorage\.com)\/[^\s\\?#]+\.(?:png|jpe?g|webp)(?:\?[^\s\\#]*)?$/i.test(url)) return "";
+        return url;
+    }
+
+    korzCover(row, free) {
+        // Usa la stessa immagine di copertina della griglia web, non una foto
+        // scelta arbitrariamente tra gli allegati di un post riservato.
+        var item = row.media.find(function (m) { return m && m.is_cover === 1; }) || row.media[0];
+        var image = "";
+        if (item) {
+            if (free || item.is_public === 1) {
+                if (item.media_type === 1) image = this.korzImage(item.file_path);
+                if (item.media_type === 2) image = this.korzImage(item.thumbnail_path);
+            }
+            if (!image) image = this.korzImage(item.blur_path);
+        }
+        // Se manca anche l'anteprima offuscata il sito mostra solo il profilo.
+        return image || this.korzImage(row.creator_avatar) || mangayomiSources[1].iconUrl;
+    }
+
+    korzFiles(media) {
         var files = [], seen = {};
-        for (var item of row.media) {
+        for (var item of media) {
             if (!item || item.media_type !== 2 || item.source !== 2 || item.is_adult !== 0) continue;
             var id = String(item.stream_guid || "");
             if (!/^[a-f0-9-]{36}$/i.test(id) || seen[id]) continue;
             var master = String(item.file_path || "");
             if (!KORZ_HLS.test(master) || master.indexOf("/" + id + "/playlist.m3u8") < 0) continue;
-            var image = String(item.thumbnail_path || "");
-            if (!/^https:\/\/media\.myfans\.one\/[^\s\\?#]+\.(?:png|jpe?g|webp)$/i.test(image)) {
-                // Stessa miniatura usata dal lettore di Korz in assenza di thumbnail_path.
-                image = master.replace(/\/playlist\.m3u8$/, "/thumbnail.jpg");
-            }
+            var image = this.korzImage(item.thumbnail_path) || master.replace(/\/playlist\.m3u8$/, "/thumbnail.jpg");
             seen[id] = true;
             files.push({ id: id, url: master, image: image });
         }
-        if (!files.length) return null;
+        return files;
+    }
+
+    korzPost(row, catalog) {
+        if (!row || !Number.isSafeInteger(row.id) || row.id < 1 || row.id > 999999999999999 || !Array.isArray(row.media)) return null;
+        if (row.status != null && row.status !== 2) return null;
+        var free = row.visibility === 1 && row.price === 0 && row.is_unlocked === true;
+        var reserved = [2, 3, 4, 5, 6].indexOf(row.visibility) >= 0;
+        // is_public riguarda soltanto la copertina, mai il diritto a riprodurre.
+        if (!free && (!catalog || !reserved)) return null;
+        var text = String((free ? row.content : row.content_preview) || "").trim();
+        var author = String(row.creator_name || "").trim();
+        if (this.jav(author + " " + text)) return null;
+        var files = free ? this.korzFiles(row.media) : [];
+        if (!files.length && !catalog) return null;
+        var album = row.media.length > 0 && row.media.every(function (m) {
+            return m && m.media_type === 1;
+        });
+        var note = "", tag = "";
+        if (reserved) {
+            tag = album ? "Album riservato" : "Riservato";
+            note = "Solo anteprima. Questo post richiede l'accesso previsto dal creatore su Korz.";
+        } else if (album) {
+            tag = "Album";
+            note = "Album fotografico. Non contiene episodi video.";
+        } else if (!files.length) {
+            tag = "Scheda";
+            note = "Nessun video pubblico riproducibile nell'app per questo post.";
+        }
         var line = text.split(/[\r\n]+/)[0].replace(/\s+/g, " ").trim();
         var chars = Array.from(line);
         if (chars.length > 82) line = chars.slice(0, 81).join("") + "…";
         var label = author || "Korz";
         if (line && line !== author) label += " · " + line;
+        if (tag) label = "[" + tag + "] " + label;
         var day = String(row.created_at || "");
         var when = /^\d{4}-\d\d-\d\d \d\d:\d\d:\d\d$/.test(day)
             ? Date.parse(day.replace(" ", "T") + "+08:00") : NaN;
+        var cover = files.length ? files[0].image : this.korzCover(row, free);
         return {
             card: {
-                name: label, link: KORZ.base + "/post_detail.php?id=" + row.id, imageUrl: files[0].image,
+                name: label, link: KORZ.base + "/post_detail.php?id=" + row.id, imageUrl: cover,
                 author: author, published: when > 0 ? this.catalogDate(day.slice(0, 10)) : "",
             },
             author: author || KORZ.name, text: text, files: files, date: when > 0 ? String(when) : "",
+            note: note, tag: tag,
         };
     }
 
-    async korzPage(type, page) {
-        var key = type + ":" + page;
+    async korzPage(type, page, section) {
+        var catalog = !!section && section.value !== "free";
+        var media = section ? section.media : 2;
+        var limit = catalog ? KORZ_CATALOG_PAGE : KORZ_PAGE;
+        var key = [type, media, limit, page].join(":");
         var cached = this._korz[key];
         if (cached && cached.until > Date.now()) return cached;
-        var payload = { type: type, page: page, limit: KORZ_PAGE, media_filter: 2 };
+        var payload = { type: type, page: page, limit: limit, media_filter: media };
         var result = await this.json(KORZ, KORZ.base + "/api/post/feed.php", payload);
         var data = result && result.status && result.data;
         if (!data || !Array.isArray(data.posts)) throw new Error("Korz: pagina della bacheca non disponibile.");
-        // Korz risponde 200 anche se non riconosce il corpo, ma restituisce il tipo 1.
         if (data.page !== page || data.type !== type) {
             throw new Error("Korz: il sito ha restituito una bacheca o una pagina diversa da quella richiesta.");
         }
         var entries = [], seen = {};
         for (var row of data.posts) {
-            var post = this.korzPost(row);
+            var post = this.korzPost(row, catalog);
             if (!post || seen[post.card.link]) continue;
             seen[post.card.link] = true;
             entries.push({ card: post.card, terms: (post.author + " " + post.text).toLowerCase() });
         }
-        var next = data.posts.length === KORZ_PAGE && page * KORZ_PAGE < Number(data.total);
-        // Cache breve e limitata alla bacheca, senza URL di riproduzione.
-        if (Object.keys(this._korz).length >= 6) this._korz = {};
+        var total = data.total == null ? NaN : Number(data.total);
+        var next = data.posts.length >= limit && (!Number.isFinite(total) || page * limit < total);
+        // Cache breve in memoria: nessun media privato e nessuna playlist.
+        if (Object.keys(this._korz).length >= 12) this._korz = {};
         this._korz[key] = { entries: entries, more: next, until: Date.now() + 45000 };
         return this._korz[key];
     }
 
-    async korzList(page, query, popular) {
-        // Il sito cerca i creator, non i testi dei post. Per il testo si usano
-        // al massimo due pagine consecutive della bacheca gratuita per richiesta.
-        var count = query ? 2 : 1;
+    async korzList(page, query, popular, section) {
+        // La ricerca testuale è locale. Sfogliando basta una richiesta per pagina.
+        // Nella vista dedicata la ricerca legge fino a quattro blocchi alla volta.
+        var type = section ? section.type : (popular ? 6 : 5);
+        var count = query ? (section && section.value !== "free" ? 4 : 2) : 1;
         var first = (page - 1) * count + 1;
         var needle = query.toLowerCase();
         var list = [], more = false;
         for (var i = 0; i < count; i++) {
-            var block = await this.korzPage(popular ? 6 : 5, first + i);
+            var block = await this.korzPage(type, first + i, section);
             for (var entry of block.entries) {
                 if (!needle || entry.terms.indexOf(needle) >= 0) list.push(entry.card);
             }
@@ -357,7 +464,7 @@ class DefaultExtension extends MProvider {
         var payload = { id: Number(id) };
         var result = await this.json(KORZ, KORZ.base + "/api/post/detail.php", payload);
         var row = result && result.status && result.data;
-        var post = row && row.id === Number(id) && this.korzPost(row);
+        var post = row && row.id === Number(id) && this.korzPost(row, true);
         if (!post || post.card.link !== link) throw new Error("Korz: il post non offre video pubblici gratuiti riproducibili.");
         var chapters = [];
         for (var file of post.files) {
@@ -371,8 +478,8 @@ class DefaultExtension extends MProvider {
         }
         var detail = {
             name: post.card.name, link: link, imageUrl: post.card.imageUrl,
-            author: post.author, description: post.text || post.author,
-            genre: ["Korz", "Taiwan"], status: 1, chapters: chapters,
+            author: post.author, description: [post.note, post.text || post.author].filter(Boolean).join("\n\n"),
+            genre: ["Korz", "Taiwan", post.tag].filter(Boolean), status: 1, chapters: chapters,
         };
         this._last = { url: link, until: Date.now() + 45000, detail: detail, files: post.files };
         return this._last;
@@ -383,11 +490,11 @@ class DefaultExtension extends MProvider {
         var file = info.files.find(function (item) {
             return item.id === videoId;
         });
-        if (!file) throw new Error("Korz: video non più disponibile in questo post.");
+        if (!file) throw new Error("Korz: questo video non è più disponibile gratuitamente.");
         var headers = { "User-Agent": UA, "Referer": KORZ.base + "/" };
         // Il browser Tizen non può impostare Referer. L'app gestisce la master
         // e passa le intestazioni del video ad AVPlay quando è necessario.
-        if (typeof Mly !== "undefined" && Mly && Mly.runtime) {
+        if (this.isTV) {
             return [this.video(file.url, "HLS · Korz", headers)];
         }
         return this.hlsPlayer(KORZ, file.url, headers);
@@ -535,7 +642,7 @@ class DefaultExtension extends MProvider {
         });
         if (!file) throw new Error("SifangKTV: video non più presente nel post.");
         var headers = { "User-Agent": UA, "Referer": SIFANG.base + "/" };
-        if (typeof Mly !== "undefined" && Mly && Mly.runtime) {
+        if (this.isTV) {
             return [this.video(file.url, "HLS · SifangKTV", headers)];
         }
         return this.hlsPlayer(SIFANG, file.url, headers);
@@ -587,15 +694,26 @@ class DefaultExtension extends MProvider {
         }
     }
 
-    async browse(page, query, selected, popular) {
+    async browse(page, query, selected, popular, sectionValue) {
         page = Math.max(1, Math.floor(Number(page) || 1));
+        var mode = this.originMode;
+        if (mode === "98t") return this.forumList(page, query);
+        if (mode === "korz") selected = KORZ.key;
+        // Nella griglia mista entrano solo i video gratuiti. Le sezioni del
+        // catalogo sono attive nella fonte dedicata e scegliendo Korz da Asian.
+        var section = null;
+        if (selected === KORZ.key) {
+            section = KORZ_SECTIONS.find(function (entry) {
+                return entry.value === (popular ? "popular" : sectionValue);
+            }) || KORZ_SECTIONS[0];
+        }
         var sites = DIRECT.concat([KORZ, SIFANG]);
         if (selected === FORUM.key || (!selected && !popular && this.serverState().url)) sites.push(FORUM);
         var groups = [], failed = [], more = false;
         for (var site of sites) {
             if (selected && selected !== site.key) continue;
             if (popular && !site.popular) continue;
-            var key = site.key + ":" + (popular ? "pop" : "new") + ":" + query;
+            var key = site.key + ":" + (section ? section.value : popular ? "pop" : "new") + ":" + query;
             if (page === 1) delete this._ends[key];
             if (page > (this._ends[key] || Infinity)) continue;
             try {
@@ -603,7 +721,7 @@ class DefaultExtension extends MProvider {
                 if (site === FORUM) {
                     rows = await this.forumList(page, query);
                 } else if (site === KORZ) {
-                    rows = await this.korzList(page, query, popular);
+                    rows = await this.korzList(page, query, popular, section);
                 } else if (site === SIFANG) {
                     rows = await this.sifangList(page, query, popular);
                 } else {
@@ -647,14 +765,15 @@ class DefaultExtension extends MProvider {
     }
 
     async search(query, page, filters) {
-        var source = "";
+        var source = "", section = "all";
         for (var filter of filters || []) {
-            if (filter && filter.type_name === "SelectFilter" && filter.name === "Fonte") {
-                var choice = filter.values && filter.values[filter.state];
-                if (choice) source = choice.value || "";
-            }
+            if (!filter || filter.type_name !== "SelectFilter") continue;
+            var choice = filter.values && filter.values[filter.state];
+            if (!choice) continue;
+            if (filter.name === "Fonte") source = choice.value || "";
+            if (filter.name === KORZ_SECTION_FILTER) section = choice.value || "all";
         }
-        return this.browse(page, String(query || "").trim(), source, false);
+        return this.browse(page, String(query || "").trim(), source, false, section);
     }
 
     async directInfo(site, url) {
@@ -721,14 +840,21 @@ class DefaultExtension extends MProvider {
         var image = this.forumPoster(row.poster);
         var size = /(?:^|\|)\s*([\d.]+\s*[KMGT]B?)\s*\|/i.exec(row.description);
         var description = "98T · Cina · 国产原创" + (size ? " · " + size[1] : "");
-        // La consultazione non contatta il server e non avvia la rete P2P.
-        var server = this.serverState();
+        // Il catalogo non avvia il P2P e non chiede al server di aprire file.
+        var native = this.originMode === "98t";
+        var server = native ? null : this.serverState();
         var chapters = [];
-        if (server.url) {
-            description += "\nRiproduzione P2P tramite il tuo server Stremio. Non è un MP4 diretto.";
-            chapters.push({ name: "Guarda · Stremio P2P", url: this.forumPath("stream", id), thumbnailUrl: image });
+        if (native && this.isTV) {
+            description = "Solo catalogo. Su TV usa 98T dentro Asian con il server Stremio.\n" + description;
+        } else if (native || server.url) {
+            var player = native ? "Mangayomi P2P" : "Stremio P2P";
+            description += native ? "\nServe il motore BitTorrent integrato di Mangayomi. La disponibilità dipende dai peer." :
+                "\nRiproduzione P2P tramite il tuo server Stremio. Non è un MP4 diretto.";
+            description += "\nIl P2P può condividere dati e mostrare il tuo IP agli altri partecipanti. Usa solo contenuti autorizzati.";
+            chapters.push({ name: "Guarda · " + player, url: this.forumPath("stream", id), thumbnailUrl: image });
         } else {
-            description = "Solo catalogo. " + server.message + " Poi aggiorna questa scheda.\n" + description;
+            var alt = this.isTV ? "" : " In alternativa, se Mangayomi supporta i torrent, installa la fonte separata 98T P2P.";
+            description = "Solo catalogo. " + server.message + " Poi aggiorna questa scheda." + alt + "\n" + description;
         }
         return {
             name: "98T · " + row.name, link: url, imageUrl: image,
@@ -739,6 +865,11 @@ class DefaultExtension extends MProvider {
 
     async getDetail(url) {
         var full = this.originOf(url);
+        var mode = this.originMode;
+        if (mode === "98t" && !this.forumId(full, "meta")) throw new Error("98T: scheda non riconosciuta.");
+        if (mode === "korz" && full.indexOf(KORZ.base + "/post_detail.php?") !== 0) {
+            throw new Error("Korz: scheda non riconosciuta.");
+        }
         var post = /^https:\/\/korz\.one\/post_detail\.php\?id=([1-9]\d{0,14})$/.exec(full);
         if (post) return (await this.korzInfo(post[1])).detail;
         var sf = SIFANG_POST.exec(full);
@@ -845,10 +976,12 @@ class DefaultExtension extends MProvider {
         return state.url;
     }
 
-    // Il catalogo è pubblico. Solo il comando di riproduzione di 98T contatta
-    // il server personale; non inviamo a TPB il suo indirizzo o dati di accesso.
+    // Il motore nativo viene scelto da Mangayomi tramite typeSource nell'indice.
+    // Non restituire magnet dalle origini HTTP e non inviarli a servizi esterni.
     async forumPlayer(id) {
-        var server = this.localServer();
+        var native = this.originMode === "98t";
+        if (native && this.isTV) throw new Error("98T: su TV usa Asian con il tuo server Stremio.");
+        var server = native ? "" : this.localServer();
         var data = await this.json(FORUM, this.forumPath("stream", id));
         var rows = data && data.streams;
         if (!Array.isArray(rows)) throw new Error("98T: elenco delle sorgenti non valido.");
@@ -858,11 +991,23 @@ class DefaultExtension extends MProvider {
         if (!stream) throw new Error("98T: torrent non disponibile per questa scheda.");
         var hash = stream.infoHash.toLowerCase();
         var sources = ["dht:" + hash];
-        for (var value of stream.sources || []) {
+        for (var value of Array.isArray(stream.sources) ? stream.sources : []) {
             if (typeof value !== "string" || sources.indexOf(value) >= 0) continue;
             if (!/^tracker:udp:\/\/[a-z0-9.-]+\.[a-z]{2,24}:\d{1,5}\/announce$/i.test(value)) continue;
             if (/\.(?:local|internal|localhost):/i.test(value)) continue;
+            var port = Number(value.match(/:(\d+)\/announce$/i)[1]);
+            if (port < 1 || port > 65535) continue;
             sources.push(value);
+        }
+        if (native) {
+            // Il motore locale elenca i file video del torrent, senza bisogno
+            // di indovinare un indice o di aprire un server Stremio sul PC.
+            var magnet = "magnet:?xt=urn:btih:" + hash;
+            for (var source of sources) {
+                if (source.indexOf("tracker:") !== 0) continue;
+                magnet += "&tr=" + encodeURIComponent(source.slice(8));
+            }
+            return [this.video(magnet, "98T · Mangayomi P2P", {})];
         }
         // Protocollo del lettore Stremio: se l'addon non dà un indice, si chiede
         // al motore di individuare il file principale. Non si inventa un MP4.
@@ -892,6 +1037,11 @@ class DefaultExtension extends MProvider {
 
     async getVideoList(url) {
         var full = this.originOf(url);
+        var mode = this.originMode;
+        if (mode === "98t" && !this.forumId(full, "stream")) throw new Error("98T: episodio non riconosciuto.");
+        if (mode === "korz" && full.indexOf(KORZ.base + "/post_detail.php?") !== 0) {
+            throw new Error("Korz: episodio non riconosciuto.");
+        }
         var post = /^https:\/\/korz\.one\/post_detail\.php\?id=([1-9]\d{0,14})#video=([0-9a-f-]{36})$/i.exec(full);
         if (post) return this.korzPlayer(post[1], post[2]);
         var sf = /^https:\/\/sfktv66\.com\/archives\/([1-9]\d{0,14})\/#video=(\d{1,20})$/.exec(full);
@@ -910,6 +1060,26 @@ class DefaultExtension extends MProvider {
     }
 
     getFilterList() {
+        if (this.originMode === "98t") {
+            return [{
+                type_name: "HeaderFilter",
+                name: this.isTV ? "Su TV usa Asian con il tuo server Stremio." :
+                    "Cerca anche in cinese. Il lettore P2P di Mangayomi condivide dati e rende visibile il tuo IP ai peer.",
+            }];
+        }
+        var sections = {
+            type_name: "SelectFilter", name: KORZ_SECTION_FILTER, state: 0,
+            values: KORZ_SECTIONS.map(function (item) {
+                return { type_name: "SelectOption", name: item.name, value: item.value };
+            }),
+        };
+        if (this.originMode === "korz") return [
+            {
+                type_name: "HeaderFilter",
+                name: "Cerca un autore o un testo pubblico. Per vedere solo i video riproducibili scegli Solo video gratuiti.",
+            },
+            sections,
+        ];
         var options = [{ type_name: "SelectOption", name: "Tutte le fonti attive", value: "" }];
         for (var site of DIRECT) {
             options.push({ type_name: "SelectOption", name: site.name, value: site.key });
@@ -921,18 +1091,20 @@ class DefaultExtension extends MProvider {
         return [
             {
                 type_name: "HeaderFilter",
-                name: "Scegli una fonte e lascia vuota la ricerca per sfogliarla. Korz: cerca un autore o un testo tra i post gratuiti. Per 98T cerca anche in cinese. Solo 98T richiede Stremio per la riproduzione.",
+                name: "Seleziona Korz in Fonte per usare la sezione qui sotto. Nelle liste miste compaiono solo i video gratuiti di Korz.",
             },
             { type_name: "SelectFilter", name: "Fonte", state: 0, values: options },
+            sections,
         ];
     }
 
     getSourcePreferences() {
+        if (this.originMode !== "asian") return [];
         return [{
             key: SERVER_KEY,
             editTextPreference: {
                 title: "98T · Server Stremio per la riproduzione",
-                summary: "Senza server puoi sfogliare 98T solo dal filtro Fonte. Per riprodurre, configura il server e aggiorna la scheda.",
+                summary: "Configura il server e aggiorna la scheda. Su Mangayomi con motore torrent puoi invece installare la fonte separata 98T P2P.",
                 value: "",
                 dialogTitle: "Indirizzo del tuo server Stremio",
                 dialogMessage: "Inserisci protocollo, indirizzo locale e porta del server, non il link dell’add-on. Tieni acceso il PC sulla stessa rete. Il P2P può condividere dati e rendere visibile il tuo IP ai partecipanti. Non inserire chiavi o link di installazione.",
