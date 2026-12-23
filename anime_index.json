@@ -416,5 +416,27 @@
     "additionalParams": "",
     "sourceCodeLanguage": 1,
     "notes": ""
+  },
+  {
+    "name": "SimpCity",
+    "id": 9284011652,
+    "baseUrl": "https://simpcity.cr",
+    "lang": "en",
+    "typeSource": "single",
+    "iconUrl": "https://simpcity.cr/data/assets/logo/favicon.png",
+    "dateFormat": "",
+    "dateFormatLocale": "",
+    "isNsfw": true,
+    "hasCloudflare": false,
+    "sourceCodeUrl": "https://raw.githubusercontent.com/adam72881/mangayomi-anime-extensions/main/src/simpcity.js",
+    "apiUrl": "",
+    "version": "1.2.0",
+    "isManga": false,
+    "itemType": 1,
+    "isFullData": false,
+    "appMinVerReq": "0.5.0",
+    "additionalParams": "",
+    "sourceCodeLanguage": 1,
+    "notes": ""
   }
 ]
