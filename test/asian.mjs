@@ -47,6 +47,14 @@ function risposta(dati) {
     return { statusCode: 200, body: JSON.stringify(dati) };
 }
 
+// Simula il confine tra l'estensione e il client che codifica il corpo JSON.
+// Accettare una stringa qui nasconderebbe la doppia codifica su mobile.
+function corpoJson(headers, corpo) {
+    assert.equal(headers["Content-Type"], "application/json");
+    assert.ok(corpo && typeof corpo === "object" && !Array.isArray(corpo));
+    return JSON.parse(JSON.stringify(corpo));
+}
+
 function riga(n) {
     return { id: "jstrm:prova_" + n, type: "Porn", name: "Titolo " + n, description: "825M · 国产原创" };
 }
@@ -124,18 +132,60 @@ test("98T: ricerca cinese paginata, esclusa la sezione mista, nessuna richiesta 
     assert.equal((await est.search("主播", 3, filtro(est, "98t"))).hasNextPage, false);
 });
 
-test("98T: la scheda non avvia un torrent. Senza server non si inventa un MP4", async () => {
-    const { est } = avvia(true);
-    const meta = { ...riga(0), description: "Unknown | 825M | via 98tang" };
-    let letture = 0;
-    est.client.get = async () => {
-        letture++;
-        return risposta({ meta });
+test("98T: senza server la scheda spiega la configurazione, senza proporre un episodio non riproducibile", async () => {
+    for (const tv of [false, true]) {
+        const memoria = new Map();
+        const { est } = avvia(tv, memoria);
+        const chiave = est.getSourcePreferences()[0].key;
+        const meta = { ...riga(0), description: "Unknown | 825M | via 98tang" };
+        const link = est.forumPath("meta", meta.id);
+        const episodio = est.forumPath("stream", meta.id);
+        const richieste = [];
+        est.client.get = async url => {
+            richieste.push(url);
+            assert.equal(url, link);
+            return risposta({ meta });
+        };
+        for (const valore of ["", "https://example.invalid/addon/manifest.json"]) {
+            memoria.set(chiave, valore);
+            const scheda = await est.getDetail(link);
+            assert.equal(scheda.chapters.length, 0);
+            assert.match(scheda.description, /Stremio/);
+            assert.match(scheda.description, /preferenze di Asian/i);
+            assert.equal(scheda.link, link);
+            // Anche il pulsante di una vecchia scheda salvata resta protetto.
+            await assert.rejects(est.getVideoList(episodio), /preferenze di Asian/i);
+        }
+        memoria.set(chiave, "http://192.168.5.2:11470");
+        const attiva = await est.getDetail(link);
+        assert.equal(attiva.chapters.length, 1);
+        assert.equal(attiva.chapters[0].url, episodio);
+        assert.deepEqual(richieste, [link, link, link]);
+    }
+});
+
+test("98T: un indirizzo non valido non attiva la fonte negli elenchi misti", async () => {
+    const memoria = new Map();
+    const { est } = avvia(false, memoria);
+    const chiave = est.getSourcePreferences()[0].key;
+    const vuoto = async () => ({ list: [], hasNextPage: false });
+    est.directList = vuoto;
+    est.korzList = vuoto;
+    est.sifangList = vuoto;
+    let accessi = 0;
+    est.forumList = async () => {
+        accessi++;
+        return vuoto();
     };
-    const scheda = await est.getDetail(est.forumPath("meta", meta.id));
-    assert.equal(scheda.chapters.length, 1);
-    await assert.rejects(est.getVideoList(scheda.chapters[0].url), /preferenze di Asian/);
-    assert.equal(letture, 1);
+    memoria.set(chiave, "https://example.invalid/manifest.json");
+    await est.getLatestUpdates(1);
+    await est.search("test", 1, []);
+    assert.equal(accessi, 0);
+    await est.search("", 1, filtro(est, "98t"));
+    assert.equal(accessi, 1);
+    memoria.set(chiave, "http://192.168.5.2:11470");
+    await est.getLatestUpdates(1);
+    assert.equal(accessi, 2);
 });
 
 test("Server locale: niente URL di installazione, parametri, indirizzi pubblici o porte non valide", () => {
@@ -157,8 +207,8 @@ test("Stremio simulato: l'indice del file proviene dal server o esplicitamente d
     const stream = { infoHash, sources: ["dht:" + infoHash] };
     const richieste = [];
     est.client.get = async () => risposta({ streams: [stream] });
-    est.client.post = async (url, headers, testo) => {
-        richieste.push({ url, headers, corpo: JSON.parse(testo) });
+    est.client.post = async (url, headers, corpo) => {
+        richieste.push({ url, headers, corpo: corpoJson(headers, corpo) });
         return risposta({ guessedFileIdx: 3 });
     };
     const percorso = est.forumPath("stream", riga(1).id);
@@ -261,8 +311,7 @@ test("Korz: solo post gratuiti accessibili, non anteprime, elementi bloccati o J
     est.client.post = async (url, headers, corpo) => {
         richieste++;
         assert.equal(url, "https://korz.one/api/post/feed.php");
-        assert.equal(headers["Content-Type"], "application/json");
-        const parametro = JSON.parse(corpo);
+        const parametro = corpoJson(headers, corpo);
         assert.deepEqual(parametro, { type: 5, page: 1, limit: 12, media_filter: 2 });
         return feedKorz(parametro, dati, dati.length);
     };
@@ -273,11 +322,31 @@ test("Korz: solo post gratuiti accessibili, non anteprime, elementi bloccati o J
     assert.equal(richieste, 1);
 });
 
+test("Korz: la bacheca predefinita di tipo 1 non passa per la 5 né finisce in cache", async () => {
+    for (const tv of [false, true]) {
+        const { est } = avvia(tv);
+        let post = 0;
+        est.client.post = async (url, headers, corpo) => {
+            const dati = corpoJson(headers, corpo);
+            post++;
+            assert.equal(dati.type, 5);
+            if (post === 1) return feedKorz({ ...dati, type: 1 }, [pubblicoKorz(10)], 1);
+            return feedKorz(dati, [pubblicoKorz(11)], 1);
+        };
+        const filtri = filtro(est, "korz");
+        await assert.rejects(est.search("", 1, filtri), /bacheca/);
+        const seconda = await est.search("", 1, filtri);
+        assert.equal(seconda.list.length, 1);
+        assert.ok(seconda.list[0].link.endsWith("id=11"));
+        assert.equal(post, 2);
+    }
+});
+
 test("Korz: classifica e recenti concorrenti non si scambiano i risultati POST", async () => {
     const { est } = avvia();
     const tipi = [];
     est.client.post = async (url, headers, corpo) => {
-        const richiesta = JSON.parse(corpo);
+        const richiesta = corpoJson(headers, corpo);
         tipi.push(richiesta.type);
         return feedKorz(richiesta, [pubblicoKorz(richiesta.type)], 1);
     };
@@ -296,7 +365,7 @@ test("Korz: ricerca anche nella seconda pagina, massimo due letture e riuso dell
     const { est } = avvia();
     const pagine = [];
     est.client.post = async (url, headers, corpo) => {
-        const richiesta = JSON.parse(corpo);
+        const richiesta = corpoJson(headers, corpo);
         pagine.push(richiesta.page);
         const items = Array.from({ length: 12 }, (_, i) => pubblicoKorz(i + 1 + 12 * (richiesta.page - 1)));
         return feedKorz(richiesta, items, 36);
@@ -319,7 +388,7 @@ test("Korz: più video nella stessa scheda, master soltanto al tocco, qualità v
         est.client.post = async (url, headers, corpo) => {
             letture++;
             assert.equal(url, "https://korz.one/api/post/detail.php");
-            assert.deepEqual(JSON.parse(corpo), { id: 7 });
+            assert.deepEqual(corpoJson(headers, corpo), { id: 7 });
             return risposta({ status: true, data: pubblicoKorz(7, { status: 2, media }) });
         };
         est.client.get = async (url, headers) => {
@@ -414,10 +483,11 @@ test("SifangKTV: classifica unica, aggiornamenti e ricerca negli articoli con pa
                 ".rank-card-content-content-name": [nodoSifang({}, "Titolo in classifica")],
             });
             const errata = nodoSifang({ href: "https://example.invalid/archives/123456/", title: "Esterna" });
+            const elemento = indirizzo => nodoSifang({}, "", { ".xqbj-list-rows-image a[href]": [indirizzo] });
             const seguenti = ["/order/today/page/2/", ricerca + "2/"].map(href => nodoSifang({ href }));
             return nodoSifang({}, "", {
                 "a.rank-card-two[href]": [scheda],
-                ".meritvideo-list .xqbj-list-rows-image a[href]": [scheda, scheda, errata],
+                ".meritvideo-list .xqbj-list-rows": [elemento(scheda), elemento(scheda), elemento(errata), nodoSifang()],
                 ".van-pagination1 a[href]": seguenti,
             });
         }
@@ -506,4 +576,164 @@ test("SifangKTV: niente episodi fittizi quando sono presenti solo immagini", asy
     await assert.rejects(est.getDetail(postSifang + "?altro=1"), /non riconosciuto/);
     await assert.rejects(est.getVideoList(hlsSifang), /non riconosciuto/);
     assert.deepEqual(richieste, [postSifang]);
+});
+
+test("Elenchi misti: nomi delle sei fonti, cache invariata e titoli puliti col filtro", async () => {
+    for (const tv of [false, true]) {
+        const { est } = avvia(tv);
+        est.serverSetting = () => "http://127.0.0.1:11470";
+        const dati = new Map();
+        function bacheca(key) {
+            if (!dati.has(key)) {
+                const item = Object.freeze({ name: "Titolo", link: key, imageUrl: "" });
+                dati.set(key, { list: [item], hasNextPage: false });
+            }
+            return dati.get(key);
+        }
+        est.directList = async sito => bacheca(sito.key);
+        est.sifangList = async () => bacheca("sifang");
+        est.korzList = async () => bacheca("korz");
+        est.forumList = async () => bacheca("98t");
+        const nomi = esito => Array.from(esito.list, item => item.name);
+        const completi = ["Korean BJ", "Asian Cams", "Film coreani", "Korz", "SifangKTV", "98T"];
+        const titoli = elenco => elenco.map(sito => "[" + sito + "] Titolo");
+        assert.deepEqual(nomi(await est.getLatestUpdates(1)), titoli(completi));
+        assert.deepEqual(nomi(await est.getPopular(1)), titoli(["Korean BJ", "Asian Cams", "Korz", "SifangKTV"]));
+        assert.deepEqual(nomi(await est.search("", 1, filtro(est, "sifang"))), ["Titolo"]);
+        assert.deepEqual(nomi(await est.search("", 1, filtro(est, "korz"))), ["Titolo"]);
+        assert.deepEqual(nomi(await est.search("", 1, filtro(est, "98t"))), ["98T · Titolo"]);
+        assert.deepEqual(nomi(await est.search("prova", 1, [])), titoli(completi));
+        assert.deepEqual(nomi(await est.getLatestUpdates(1)), titoli(completi));
+    }
+});
+
+test("SifangKTV: autore e data dalla stessa riga, anche su mobile, senza aprire il post", async () => {
+    const ambiente = avvia();
+    const { est } = ambiente;
+    const richieste = [];
+    est.client.get = async url => {
+        richieste.push(url);
+        return { statusCode: 200, body: "elenco" };
+    };
+    function rigaPost(n, titolo, autore, giorno) {
+        const testo = valore => nodoSifang({}, valore);
+        const cella = (valore, extra, attr) => nodoSifang(attr, "", {
+            ".xqbj-list-rows-bottom-tags-text": [testo(valore)], ...extra,
+        });
+        const link = nodoSifang({ href: "/archives/" + n + "/", title: titolo }, "", { ".is-video": [nodoSifang()] });
+        return nodoSifang({}, "", {
+            ".xqbj-list-rows-image a[href]": [link],
+            ".xqbj-list-rows-bottom-tags-tag": [
+                cella("12500", { ".xqbj-icon-view": [nodoSifang()] }),
+                cella(autore, {}, { href: "/author/451/" }),
+                cella("27", { ".xqbj-icon-comm": [nodoSifang()] }),
+                cella(giorno, { ".xqbj-icon-time": [nodoSifang()] }),
+            ],
+        });
+    }
+    ambiente.Document = class {
+        constructor() {
+            return nodoSifang({}, "", {
+                ".meritvideo-list .xqbj-list-rows": [
+                    rigaPost(1, "Prima", "Canale A", "2026-01-02"),
+                    rigaPost(2, "Canale B · Seconda", "Canale B", "2024年2月29日"),
+                    rigaPost(3, "Terza", "", "2025-02-29"),
+                ],
+            });
+        }
+    };
+    const risultati = await est.search("", 1, filtro(est, "sifang"));
+    assert.deepEqual(Array.from(risultati.list, x => x.name), [
+        "Prima · Canale A · 02/01/2026", "Canale B · Seconda · 29/02/2024", "Terza",
+    ]);
+    assert.equal(risultati.list[0].author, "Canale A");
+    assert.equal(risultati.list[0].link, baseSifang + "/archives/1/");
+    assert.deepEqual(richieste, [baseSifang + "/order/today/"]);
+});
+
+test("Korz: data locale del post anche dopo mezzanotte, senza duplicare autore o titolo in libreria", async () => {
+    const { est } = avvia();
+    const post = pubblicoKorz(42, { created_at: "2026-01-01 00:10:00" });
+    const richieste = [];
+    est.client.post = async (url, headers, corpo) => {
+        richieste.push(url);
+        if (url.endsWith("/feed.php")) return feedKorz(corpoJson(headers, corpo), [post], 1);
+        return risposta({ status: true, data: post });
+    };
+    const esito = await est.search("", 1, filtro(est, "korz"));
+    assert.equal(esito.list[0].name, "Autore 42 · Titolo di prova 42 · 01/01/2026");
+    assert.equal(esito.list[0].author, "Autore 42");
+    assert.equal(richieste.length, 1);
+    const info = await est.getDetail(esito.list[0].link);
+    assert.equal(info.name, "Autore 42 · Titolo di prova 42");
+    assert.equal(info.chapters[0].dateUpload, String(Date.parse("2025-12-31T16:10:00Z")));
+    assert.equal(richieste.length, 2);
+});
+
+test("Ricerca diretta: i video casuali della pagina senza risultati non sono corrispondenze", async () => {
+    const ambiente = avvia();
+    const { est } = ambiente;
+    const nodo = nodoSifang;
+    const filtri = filtro(est, "cams");
+    est.client.get = async url => ({ statusCode: 200, body: "<main>" + url + "</main>" });
+    ambiente.Document = class {
+        constructor(html) {
+            const suggeriti = html.includes("?s=assente");
+            const link = nodo({ href: "/video/esempio/", title: "Esempio" });
+            const scheda = nodo({}, "", { "a[href]": [link] });
+            return nodo({}, "", {
+                ".notfound-videos": suggeriti ? [scheda] : [],
+                "article.loop-video": [scheda],
+                ".pagination a[href]": [nodo({ href: "/page/2/" })],
+            });
+        }
+    };
+    const vuota = await est.search("assente", 1, filtri);
+    assert.equal(vuota.list.length, 0);
+    assert.equal(vuota.hasNextPage, false);
+    const valida = await est.search("esempio", 1, filtri);
+    assert.equal(valida.list.length, 1);
+    assert.equal(valida.list[0].name, "Esempio");
+    assert.equal(valida.hasNextPage, true);
+});
+
+test("Korean BJ: episodio solo per il lettore supportato, nessun tentativo sugli altri", async () => {
+    const nodo = nodoSifang;
+    const valido = "https://31cek.xyz/embed/kbj.php?v=prova";
+    const esempio = "https://kbjclub.club/video/esempio/";
+    for (const src of ["", "/embed/splay.php?v=prova", "https://example.invalid/embed/kbj.php?v=prova", valido]) {
+        const ambiente = avvia();
+        const { est } = ambiente;
+        const richieste = [];
+        est.client.get = async url => {
+            richieste.push(url);
+            if (url === valido) {
+                return { statusCode: 200, body: 'source.src = "https://kbj.31cek.xyz/prova.mp4"' };
+            }
+            return { statusCode: 200, body: "<main></main>" };
+        };
+        ambiente.Document = class {
+            constructor() {
+                return nodo({}, "", {
+                    ".entry-title": [nodo({}, "Esempio")],
+                    ".video-player iframe": src ? [nodo({ src })] : [],
+                    'meta[property="og:image"]': [nodo({ content: "/prova.webp" })],
+                });
+            }
+        };
+        const scheda = await est.getDetail(esempio);
+        assert.deepEqual(richieste, [esempio]);
+        assert.equal(scheda.imageUrl, "https://kbjclub.club/prova.webp");
+        if (src === valido) {
+            assert.equal(scheda.chapters.length, 1);
+            const video = await est.getVideoList(scheda.chapters[0].url);
+            assert.equal(video[0].url, "https://kbj.31cek.xyz/prova.mp4");
+            assert.deepEqual(richieste, [esempio, valido]);
+        } else {
+            assert.equal(scheda.chapters.length, 0);
+            assert.match(scheda.description, /lettore non compatibile/i);
+            await assert.rejects(est.getVideoList(esempio), /lettore non compatibile/i);
+            assert.deepEqual(richieste, [esempio]);
+        }
+    }
 });

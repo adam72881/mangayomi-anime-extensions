@@ -8,7 +8,7 @@ const mangayomiSources = [
         "typeSource": "single",
         "isNsfw": true,
         "itemType": 1,
-        "version": "1.2.0",
+        "version": "1.3.1",
         "dateFormat": "",
         "dateFormatLocale": "",
         "pkgPath": "anime/src/it/asian.js",
@@ -24,6 +24,8 @@ const DIRECT = [
     { key: "cams", name: "Asian Cams", base: "https://tubeasiancams.com", popular: "popular" },
     { key: "kpm", name: "Film coreani", base: "https://koreanpornmovie.com" },
 ];
+const KBJ_EMBED = /^https:\/\/31cek\.xyz\/embed\/kbj\.php\?[^\s#]+$/i;
+const KBJ_NON_COMPATIBILE = "Korean BJ: il sito usa un lettore non compatibile con Mangayomi per questa scheda.";
 const KORZ = { key: "korz", name: "Korz · Taiwan", base: "https://korz.one", popular: true };
 const KORZ_HLS = /^https:\/\/vz-959f8e2a-389\.b-cdn\.net\/[a-f0-9-]{36}\/(?:\d+p\/)?[^\s\\/?#]+\.m3u8$/i;
 const SIFANG = { key: "sifang", name: "SifangKTV · Cina", base: "https://sfktv66.com", popular: true };
@@ -128,8 +130,9 @@ class DefaultExtension extends MProvider {
 
     // Richieste sequenziali. Una scheda aperta due volte non raddoppia il traffico.
     async request(site, url, headers, payload) {
-        // Due pagine diverse possono usare lo stesso endpoint POST.
-        var key = payload == null ? "GET " + url : "POST " + url + "\n" + payload;
+        // Il client codifica il corpo JSON. Qui lo serializziamo solo per distinguere
+        // le richieste dirette allo stesso indirizzo con pagine o filtri diversi.
+        var key = payload == null ? "GET " + url : "POST " + url + "\n" + JSON.stringify(payload);
         if (this._pending[key]) return this._pending[key];
         var self = this;
         var task = this._queue.then(function () {
@@ -198,11 +201,44 @@ class DefaultExtension extends MProvider {
         return url;
     }
 
+    catalogDate(value) {
+        // Usa il giorno pubblicato dal sito, non il fuso orario del dispositivo.
+        var match = /^(\d{4})-(\d\d)-(\d\d)$/.exec(value) || /^(\d{4})年(\d{1,2})月(\d{1,2})日$/.exec(value);
+        if (!match) return "";
+        var year = Number(match[1]), month = Number(match[2]), day = Number(match[3]);
+        var date = new Date(Date.UTC(year, month - 1, day));
+        if (date.getUTCFullYear() !== year || date.getUTCMonth() !== month - 1 || date.getUTCDate() !== day) return "";
+        return ("0" + day).slice(-2) + "/" + ("0" + month).slice(-2) + "/" + year;
+    }
+
+    catalogCard(site, item, mixed) {
+        // Le griglie mostrano il nome, ma non il dominio. Non modificare l'oggetto
+        // in cache: la stessa voce può riapparire nel filtro di una sola fonte.
+        var name = item.name || "";
+        if (mixed) {
+            var tag = "[" + site.name.split(" · ")[0] + "]";
+            if (name.indexOf(tag) !== 0) name = tag + " " + name;
+        } else if (site === FORUM) {
+            name = "98T · " + name;
+        }
+        // Korz include già il nome dell'autore all'inizio del titolo.
+        if (item.author && site === SIFANG && item.name.toLowerCase().indexOf(item.author.toLowerCase()) < 0) {
+            name += " · " + item.author;
+        }
+        if (item.published) name += " · " + item.published;
+        var card = { name: name, link: item.link, imageUrl: item.imageUrl || "" };
+        if (item.author) card.author = item.author;
+        return card;
+    }
+
     async directList(site, page, query, popular) {
         var path = page === 1 ? "/" : "/page/" + page + "/";
         path += query ? "?s=" + encodeURIComponent(query) : "?filter=" + (popular ? site.popular : "latest");
         var body = await this.html(site, site.base + path);
         var doc = new Document(this.main(body, site));
+        // In assenza di risultati il sito mostra video casuali con le stesse
+        // classi delle schede normali. Non inserirli nella ricerca, anche mista.
+        if (query && doc.select(".notfound-videos").length) return { list: [], hasNextPage: false };
         var list = [], seen = {};
         var cards = doc.select("article.loop-video");
         for (var card of cards) {
@@ -263,7 +299,10 @@ class DefaultExtension extends MProvider {
         var when = /^\d{4}-\d\d-\d\d \d\d:\d\d:\d\d$/.test(day)
             ? Date.parse(day.replace(" ", "T") + "+08:00") : NaN;
         return {
-            card: { name: label, link: KORZ.base + "/post_detail.php?id=" + row.id, imageUrl: files[0].image },
+            card: {
+                name: label, link: KORZ.base + "/post_detail.php?id=" + row.id, imageUrl: files[0].image,
+                author: author, published: when > 0 ? this.catalogDate(day.slice(0, 10)) : "",
+            },
             author: author || KORZ.name, text: text, files: files, date: when > 0 ? String(when) : "",
         };
     }
@@ -272,11 +311,13 @@ class DefaultExtension extends MProvider {
         var key = type + ":" + page;
         var cached = this._korz[key];
         if (cached && cached.until > Date.now()) return cached;
-        var payload = JSON.stringify({ type: type, page: page, limit: KORZ_PAGE, media_filter: 2 });
+        var payload = { type: type, page: page, limit: KORZ_PAGE, media_filter: 2 };
         var result = await this.json(KORZ, KORZ.base + "/api/post/feed.php", payload);
         var data = result && result.status && result.data;
-        if (!data || data.page !== page || data.type !== type || !Array.isArray(data.posts)) {
-            throw new Error("Korz: pagina della bacheca non disponibile.");
+        if (!data || !Array.isArray(data.posts)) throw new Error("Korz: pagina della bacheca non disponibile.");
+        // Korz risponde 200 anche se non riconosce il corpo, ma restituisce il tipo 1.
+        if (data.page !== page || data.type !== type) {
+            throw new Error("Korz: il sito ha restituito una bacheca o una pagina diversa da quella richiesta.");
         }
         var entries = [], seen = {};
         for (var row of data.posts) {
@@ -313,7 +354,7 @@ class DefaultExtension extends MProvider {
     async korzInfo(id) {
         var link = KORZ.base + "/post_detail.php?id=" + id;
         if (this._last && this._last.url === link && this._last.until > Date.now()) return this._last;
-        var payload = JSON.stringify({ id: Number(id) });
+        var payload = { id: Number(id) };
         var result = await this.json(KORZ, KORZ.base + "/api/post/detail.php", payload);
         var row = result && result.status && result.data;
         var post = row && row.id === Number(id) && this.korzPost(row);
@@ -368,6 +409,25 @@ class DefaultExtension extends MProvider {
         return this.absolute(SIFANG, image);
     }
 
+    sifangByline(row, card) {
+        // Autore e data sono nella riga del post, fuori dal link dell'immagine.
+        // Le altre celle hanno le stesse classi, ma contengono visite e commenti.
+        for (var cell of row.select(".xqbj-list-rows-bottom-tags-tag")) {
+            if (/^\/author\/\d+\/$/.test(this.attr(cell, "href"))) {
+                card.author = this.text(cell.selectFirst(".xqbj-list-rows-bottom-tags-text"));
+            } else if (cell.select(".xqbj-icon-time").length) {
+                for (var value of cell.select(".xqbj-list-rows-bottom-tags-text")) {
+                    var date = this.catalogDate(this.text(value));
+                    if (date) {
+                        card.published = date;
+                        break;
+                    }
+                }
+            }
+            if (card.author && card.published) break;
+        }
+    }
+
     async sifangList(page, query, popular) {
         // La classifica dei post nella home è unica, non va ripetuta a ogni pagina.
         if (popular && page > 1) return { list: [], hasNextPage: false };
@@ -376,11 +436,12 @@ class DefaultExtension extends MProvider {
         var html = await this.html(SIFANG, url);
         var doc = new Document(html);
         var cover = this.sifangImage(doc);
-        var selector = popular ? "a.rank-card-two[href]" : ".meritvideo-list .xqbj-list-rows-image a[href]";
+        var selector = popular ? "a.rank-card-two[href]" : ".meritvideo-list .xqbj-list-rows";
         var cards = doc.select(selector);
         if (!cards.length && !query && page === 1) throw new Error("SifangKTV: elenco non disponibile.");
         var list = [], seen = {};
-        for (var a of cards) {
+        for (var row of cards) {
+            var a = popular ? row : row.selectFirst(".xqbj-list-rows-image a[href]");
             var link = this.absolute(SIFANG, this.attr(a, "href"));
             if (!SIFANG_POST.test(link) || seen[link]) continue;
             // L'indicatore video è presente nei recenti ma non nella ricerca.
@@ -388,7 +449,9 @@ class DefaultExtension extends MProvider {
             var name = popular ? this.text(a.selectFirst(".rank-card-content-content-name")) : this.attr(a, "title");
             if (!name || this.jav(name)) continue;
             seen[link] = true;
-            list.push({ name: name, link: link, imageUrl: cover });
+            var card = { name: name, link: link, imageUrl: cover };
+            if (!popular) this.sifangByline(row, card);
+            list.push(card);
         }
         var more = false;
         if (!popular && list.length) {
@@ -508,7 +571,7 @@ class DefaultExtension extends MProvider {
             if (!/(?:^|·)\s*国产原创\s*$/.test(row.description || "") || this.jav(row.name)) continue;
             seen[row.id] = true;
             list.push({
-                name: "98T · " + row.name,
+                name: row.name,
                 link: this.forumPath("meta", row.id),
                 imageUrl: this.forumPoster(row.poster),
             });
@@ -527,7 +590,7 @@ class DefaultExtension extends MProvider {
     async browse(page, query, selected, popular) {
         page = Math.max(1, Math.floor(Number(page) || 1));
         var sites = DIRECT.concat([KORZ, SIFANG]);
-        if (selected === FORUM.key || this.serverSetting()) sites.push(FORUM);
+        if (selected === FORUM.key || (!selected && !popular && this.serverState().url)) sites.push(FORUM);
         var groups = [], failed = [], more = false;
         for (var site of sites) {
             if (selected && selected !== site.key) continue;
@@ -546,7 +609,7 @@ class DefaultExtension extends MProvider {
                 } else {
                     rows = await this.directList(site, page, query, popular);
                 }
-                groups.push(rows.list);
+                groups.push({ site: site, items: rows.list });
                 more = more || rows.hasNextPage;
                 if (!rows.hasNextPage) this._ends[key] = page;
             } catch (e) {
@@ -560,13 +623,13 @@ class DefaultExtension extends MProvider {
         // Alterna le fonti rispettando la classifica o l'ordine di ciascun sito.
         var list = [], seen = {};
         var longest = groups.reduce(function (max, group) {
-            return Math.max(max, group.length);
+            return Math.max(max, group.items.length);
         }, 0);
         for (var i = 0; i < longest; i++) {
             for (var group of groups) {
-                var item = group[i];
+                var item = group.items[i];
                 if (item && !seen[item.link]) {
-                    list.push(item);
+                    list.push(this.catalogCard(group.site, item, !selected));
                     seen[item.link] = true;
                 }
             }
@@ -637,6 +700,11 @@ class DefaultExtension extends MProvider {
             description: site.name + (authors.length ? " · " + authors.join(", ") : ""),
             genre: labels, status: 1, chapters: [chapter],
         };
+        // Non proporre un episodio se la scheda usa un altro lettore.
+        if (site.key === "kbj" && !KBJ_EMBED.test(media)) {
+            detail.chapters = [];
+            detail.description = KBJ_NON_COMPATIBILE + "\n" + detail.description;
+        }
         // Non conservare né il documento né la dichiarazione del player su disco.
         this._last = { url: url, until: Date.now() + 90000, detail: detail, media: media };
         return this._last;
@@ -653,13 +721,19 @@ class DefaultExtension extends MProvider {
         var image = this.forumPoster(row.poster);
         var size = /(?:^|\|)\s*([\d.]+\s*[KMGT]B?)\s*\|/i.exec(row.description);
         var description = "98T · Cina · 国产原创" + (size ? " · " + size[1] : "");
-        description += "\nRiproduzione P2P tramite il tuo server Stremio. Non è un MP4 diretto.";
-        if (!this.serverSetting()) description += " Imposta il server nelle preferenze della fonte.";
+        // La consultazione non contatta il server e non avvia la rete P2P.
+        var server = this.serverState();
+        var chapters = [];
+        if (server.url) {
+            description += "\nRiproduzione P2P tramite il tuo server Stremio. Non è un MP4 diretto.";
+            chapters.push({ name: "Guarda · Stremio P2P", url: this.forumPath("stream", id), thumbnailUrl: image });
+        } else {
+            description = "Solo catalogo. " + server.message + " Poi aggiorna questa scheda.\n" + description;
+        }
         return {
             name: "98T · " + row.name, link: url, imageUrl: image,
             author: FORUM.name, description: description,
-            genre: ["98T", "Cina", "国产原创"], status: 1,
-            chapters: [{ name: "Guarda · Stremio P2P", url: this.forumPath("stream", id), thumbnailUrl: image }],
+            genre: ["98T", "Cina", "国产原创"], status: 1, chapters: chapters,
         };
     }
 
@@ -682,9 +756,7 @@ class DefaultExtension extends MProvider {
     }
 
     async koreanPlayer(site, frame) {
-        if (!/^https:\/\/31cek\.xyz\/embed\/kbj\.php\?[^\s#]+$/i.test(frame)) {
-            throw new Error("Korean BJ: lettore non riconosciuto.");
-        }
+        if (!KBJ_EMBED.test(frame)) throw new Error(KBJ_NON_COMPATIBILE);
         var html = await this.html(site, frame);
         var match = /\bsource\.src\s*=\s*["']([^"'\r\n]+)["']/.exec(html);
         var file = match ? match[1].replace(/\\\//g, "/") : "";
@@ -741,9 +813,12 @@ class DefaultExtension extends MProvider {
         return videos;
     }
 
-    localServer() {
+    serverState() {
         var value = this.serverSetting();
-        if (!value) throw new Error("98T richiede il server gratuito di Stremio. Inserisci il suo indirizzo nelle preferenze di Asian.");
+        if (!value) return {
+            url: "",
+            message: "Per guardare 98T inserisci l'indirizzo del tuo server Stremio nelle preferenze di Asian.",
+        };
         var match = /^(https?):\/\/([a-z0-9.-]+):(\d{1,5})\/?$/i.exec(value);
         if (match && Number(match[3]) > 0 && Number(match[3]) <= 65535) {
             var host = match[2].toLowerCase();
@@ -755,9 +830,19 @@ class DefaultExtension extends MProvider {
                 });
             }
             var secure = match[1].toLowerCase() === "https" && /^[a-z0-9.-]+\.stremio\.rocks$/.test(host);
-            if (lan || secure) return value.replace(/\/$/, "");
+            if (lan || secure) return { url: value.replace(/\/$/, "") };
         }
-        throw new Error("Usa l'indirizzo del server locale Stremio con protocollo e porta, non il link di un addon o un link con credenziali.");
+        return {
+            url: "",
+            message: "Nelle preferenze di Asian correggi l'indirizzo del server Stremio: servono protocollo, indirizzo locale e porta, non il link di un add-on.",
+        };
+    }
+
+    localServer() {
+        // Ricontrolla la preferenza anche per gli episodi già salvati in libreria.
+        var state = this.serverState();
+        if (!state.url) throw new Error(state.message);
+        return state.url;
     }
 
     // Il catalogo è pubblico. Solo il comando di riproduzione di 98T contatta
@@ -782,11 +867,11 @@ class DefaultExtension extends MProvider {
         // Protocollo del lettore Stremio: se l'addon non dà un indice, si chiede
         // al motore di individuare il file principale. Non si inventa un MP4.
         var fixed = Number.isInteger(stream.fileIdx) && stream.fileIdx >= 0;
-        var payload = JSON.stringify({
+        var payload = {
             torrent: { infoHash: hash },
             peerSearch: { min: 40, max: 200, sources: sources },
             guessFileIdx: fixed ? false : {},
-        });
+        };
         var local = { key: "server", name: "Server Stremio" };
         var info = await this.json(local, server + "/" + hash + "/create", payload);
         var returned = info && info.torrent && info.torrent.infoHash;
@@ -829,7 +914,8 @@ class DefaultExtension extends MProvider {
         for (var site of DIRECT) {
             options.push({ type_name: "SelectOption", name: site.name, value: site.key });
         }
-        options.push({ type_name: "SelectOption", name: "98T · Cina (Stremio P2P)", value: FORUM.key });
+        var forumLabel = this.serverState().url ? "98T · Cina (Stremio P2P)" : "98T · Cina (solo catalogo)";
+        options.push({ type_name: "SelectOption", name: forumLabel, value: FORUM.key });
         options.push({ type_name: "SelectOption", name: KORZ.name, value: KORZ.key });
         options.push({ type_name: "SelectOption", name: SIFANG.name, value: SIFANG.key });
         return [
@@ -845,11 +931,11 @@ class DefaultExtension extends MProvider {
         return [{
             key: SERVER_KEY,
             editTextPreference: {
-                title: "98T · Server Stremio facoltativo",
-                summary: "Abilita 98T nei recenti, nella ricerca generale e in riproduzione. Senza server puoi sfogliarlo scegliendo la fonte 98T.",
+                title: "98T · Server Stremio per la riproduzione",
+                summary: "Senza server puoi sfogliare 98T solo dal filtro Fonte. Per riprodurre, configura il server e aggiorna la scheda.",
                 value: "",
                 dialogTitle: "Indirizzo del tuo server Stremio",
-                dialogMessage: "Solo protocollo, indirizzo locale e porta. Lascia acceso il dispositivo con Stremio durante la visione. Il P2P può condividere dati e rendere visibile il tuo IP ai partecipanti. Non inserire chiavi o link di installazione.",
+                dialogMessage: "Inserisci protocollo, indirizzo locale e porta del server, non il link dell’add-on. Tieni acceso il PC sulla stessa rete. Il P2P può condividere dati e rendere visibile il tuo IP ai partecipanti. Non inserire chiavi o link di installazione.",
             },
         }];
     }
