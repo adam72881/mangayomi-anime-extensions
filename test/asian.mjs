@@ -9,8 +9,15 @@ const codice = readFileSync(new URL("../src/asian.js", import.meta.url), "utf8")
 const indice = JSON.parse(readFileSync(new URL("../anime_index.json", import.meta.url), "utf8"));
 const voce = indice.find(v => v.name === "Asian");
 
+// Metadati conservati dalle app che avevano già installato le due vecchie
+// voci. Non devono ricomparire nell'indice né essere necessari per Asian.
+const installazioniPrecedenti = {
+    Korz: { name: "Korz", id: 9284011655, typeSource: "single", baseUrl: "https://korz.one" },
+    "98T P2P": { name: "98T P2P", id: 9284011656, typeSource: "torrent", baseUrl: voce.apiUrl },
+};
+
 function avvia(tv = false, memoria = new Map(), nome = "Asian") {
-    const origine = indice.find(v => v.name === nome);
+    const origine = nome === "Asian" ? voce : installazioniPrecedenti[nome];
     assert.ok(origine, nome);
     class MProvider {
         get source() { return tv ? this.__source || {} : origine; }
@@ -32,6 +39,7 @@ function avvia(tv = false, memoria = new Map(), nome = "Asian") {
     if (tv) ambiente.Mly = { runtime: {} };
     vm.createContext(ambiente, { codeGeneration: { strings: false, wasm: false } });
     const esponi = `\nthis.meta = mangayomiSources[0];
+        this.origini = mangayomiSources;
         this.est = new DefaultExtension();
         this.siti = DIRECT;
         this.forum = FORUM;`;
@@ -74,8 +82,16 @@ function riga(n) {
 
 test("Asian: una sola voce, sorgenti previste e intestazioni compatibili con la TV", () => {
     assert.equal(indice.filter(v => v.name === "Asian").length, 1);
+    assert.equal(voce.id, 9284011654);
+    assert.equal(indice.filter(v => v.sourceCodeUrl === voce.sourceCodeUrl).length, 1);
+    for (const precedente of Object.values(installazioniPrecedenti)) {
+        assert.ok(!indice.some(v => v.id === precedente.id || v.name === precedente.name));
+    }
     for (const tv of [false, true]) {
-        const { est, meta } = avvia(tv);
+        const { est, meta, origini } = avvia(tv);
+        assert.equal(origini.length, 1);
+        assert.equal(meta.id, voce.id);
+        assert.equal(est.originMode, "asian");
         for (const k of ["name", "lang", "baseUrl", "apiUrl", "iconUrl", "version", "typeSource", "isNsfw"]) {
             assert.equal(meta[k], voce[k]);
         }
@@ -107,6 +123,7 @@ test("Popolari: soltanto classifiche vere. Recenti: alternanza, fine pagina e ni
         return { list: [prima, prima, { link: sito.key + pagina + "b" }], hasNextPage: sito.key !== "cams" };
     };
     est.korzList = async pagina => est.directList({ key: "korz" }, pagina);
+    est.forumList = async pagina => est.directList({ key: "98t" }, pagina);
     est.sifangList = async (pagina, query, popolari) => {
         const risultati = await est.directList({ key: "sifang" }, pagina);
         return { ...risultati, hasNextPage: !popolari };
@@ -122,8 +139,8 @@ test("Popolari: soltanto classifiche vere. Recenti: alternanza, fine pagina e ni
     assert.deepEqual(lette, ["kbj", "korz"]);
     lette.length = 0;
     esito = await est.getLatestUpdates(1);
-    assert.deepEqual(lette, ["kbj", "cams", "kpm", "korz", "sifang"]);
-    assert.equal(esito.list.length, 10);
+    assert.deepEqual(lette, ["kbj", "cams", "kpm", "korz", "sifang", "98t"]);
+    assert.equal(esito.list.length, 12);
 });
 
 test("98T: ricerca cinese paginata, esclusa la sezione mista, nessuna richiesta per episodio", async () => {
@@ -145,7 +162,142 @@ test("98T: ricerca cinese paginata, esclusa la sezione mista, nessuna richiesta 
     assert.equal((await est.search("主播", 3, filtro(est, "98t"))).hasNextPage, false);
 });
 
-test("98T: senza server la scheda spiega la configurazione, senza proporre un episodio non riproducibile", async () => {
+function ambienteTelefono98() {
+    const memoria = new Map();
+    const ambiente = avvia(false, memoria);
+    const { est } = ambiente;
+    const meta = { ...riga(1), description: "Unknown | 10 MB | via 98tang" };
+    const link = est.forumPath("meta", meta.id);
+    const episodio = est.forumPath("stream", meta.id);
+    const richieste = [];
+    const controlli = [];
+    const sorgente = {
+        infoHash: "A".repeat(40),
+        sources: ["tracker:udp://tracker.example.invalid:6969/announce"],
+    };
+    const telefono = {
+        impostazioni: () => risposta({
+            values: { serverVersion: "4.20.8", btMaxConnections: 32 },
+            baseUrl: "https://example.invalid/",
+        }),
+    };
+    // Risponde al controllo locale senza effettuare connessioni al dispositivo.
+    ambiente.Client = class {
+        constructor(opzioni) {
+            this.opzioni = opzioni;
+        }
+        async get(url, headers) {
+            controlli.push({ url, headers, opzioni: this.opzioni });
+            return telefono.impostazioni();
+        }
+    };
+    est.client.get = async url => {
+        richieste.push(url);
+        if (url === link) return risposta({ meta });
+        if (url === episodio) return risposta({ streams: [sorgente] });
+        throw new Error("Richiesta non prevista nella prova");
+    };
+    return { est, memoria, link, episodio, richieste, controlli, telefono, sorgente };
+}
+
+test("98T: Stremio sul telefono, controllo locale solo in scheda e al tocco, nessun PC", async () => {
+    const { est, link, episodio, controlli, richieste } = ambienteTelefono98();
+    const preferenza = est.getSourcePreferences().find(p => p.key === "asian_98t_playback");
+    assert.deepEqual(Array.from(preferenza.listPreference.entryValues), ["auto", "library", "catalog"]);
+    assert.equal(preferenza.listPreference.valueIndex, 0);
+    assert.ok(!avvia(true).est.getSourcePreferences().some(p => p.key === preferenza.key));
+    filtro(est, "98t");
+    assert.equal(controlli.length, 0);
+    const scheda = await est.getDetail(link);
+    assert.equal(scheda.chapters.length, 1);
+    assert.equal(scheda.chapters[0].url, episodio);
+    assert.match(scheda.chapters[0].name, /Stremio sul dispositivo/);
+    assert.doesNotMatch(scheda.description, /magnet:\?/);
+    assert.deepEqual(richieste, [link]);
+    assert.equal(controlli.length, 1);
+    const video = await est.getVideoList(episodio);
+    assert.equal(video.length, 1);
+    const destinazione = new URL(video[0].url);
+    assert.equal(destinazione.origin, "http://127.0.0.1:11470");
+    assert.equal(destinazione.pathname, "/" + "a".repeat(40) + "/-1");
+    assert.deepEqual(destinazione.searchParams.getAll("tr"), [
+        "dht:" + "a".repeat(40), "tracker:udp://tracker.example.invalid:6969/announce",
+    ]);
+    assert.deepEqual(richieste, [link, episodio]);
+    assert.equal(controlli.length, 2);
+    for (const { url, headers, opzioni } of controlli) {
+        assert.equal(url, "http://127.0.0.1:11470/settings");
+        assert.deepEqual({ ...headers }, { Accept: "application/json" });
+        assert.equal(opzioni.followRedirects, false);
+        assert.equal(opzioni.maxRedirects, 0);
+        assert.equal(opzioni.noProxy, true);
+        assert.ok(opzioni.connectTimeout > 0 && opzioni.timeout <= 2);
+    }
+});
+
+test("98T: se iOS sospende Stremio si ferma prima del flusso e al rinnovo mostra il magnet", async () => {
+    const { est, link, episodio, controlli, richieste, telefono } = ambienteTelefono98();
+    const attiva = await est.getDetail(link);
+    assert.equal(attiva.chapters.length, 1);
+    telefono.impostazioni = () => { throw new Error("Servizio sospeso"); };
+    await assert.rejects(est.getVideoList(attiva.chapters[0].url), /aggiorna la scheda/);
+    assert.deepEqual(richieste, [link]);
+    const scheda = await est.getDetail(link);
+    assert.equal(scheda.chapters.length, 0);
+    assert.match(scheda.description, /Stremio non raggiungibile/);
+    assert.match(scheda.description, /Streaming Torrent/);
+    const ultimaRiga = scheda.description.split("\n").at(-1);
+    const magnet = new URL(ultimaRiga);
+    assert.equal(magnet.protocol, "magnet:");
+    assert.equal(magnet.searchParams.get("xt"), "urn:btih:" + "a".repeat(40));
+    assert.deepEqual(magnet.searchParams.getAll("tr"), ["udp://tracker.example.invalid:6969/announce"]);
+    assert.deepEqual(richieste, [link, link, episodio]);
+    assert.equal(controlli.length, 3);
+});
+
+test("98T: un altro servizio locale, un reindirizzamento o dati incompleti non diventano un lettore", async () => {
+    for (const esito of [
+        { statusCode: 200, body: "<html></html>" },
+        risposta({ values: { serverVersion: "4.20.8" } }),
+        risposta({ values: { btMaxConnections: 40 } }),
+        { statusCode: 302, body: "", headers: { location: "https://example.invalid/" } },
+    ]) {
+        const { est, link, episodio, telefono, richieste, controlli } = ambienteTelefono98();
+        telefono.impostazioni = () => esito;
+        const scheda = await est.getDetail(link);
+        assert.equal(scheda.chapters.length, 0);
+        assert.match(scheda.description, /\n\nmagnet:\?xt=/);
+        await assert.rejects(est.getVideoList(episodio), /aggiorna la scheda/);
+        assert.deepEqual(richieste, [link, episodio]);
+        assert.equal(controlli.length, 2);
+    }
+});
+
+test("98T: su richiesta solo Biblioteca o solo catalogo, anche con un vecchio server rimasto in memoria", async () => {
+    const { est, memoria, link, episodio, richieste, controlli, sorgente } = ambienteTelefono98();
+    memoria.set("asian_stremio_local", "192.168.5.2");
+    memoria.set("asian_98t_playback", "library");
+    const scheda = await est.getDetail(link);
+    assert.equal(scheda.chapters.length, 0);
+    assert.match(scheda.description, /Biblioteca → Anime → ⋮ → Streaming Torrent.*URL torrent.*Aggiungi/);
+    assert.match(scheda.description, /\n\nmagnet:\?xt=/);
+    assert.doesNotMatch(scheda.description, /non raggiungibile/);
+    await assert.rejects(est.getVideoList(episodio), /Biblioteca/);
+    sorgente.infoHash = "incompleto";
+    const errata = await est.getDetail(link);
+    assert.match(errata.description, /torrent non disponibile/);
+    assert.doesNotMatch(errata.description, /magnet:\?/);
+    memoria.set("asian_98t_playback", "catalog");
+    const catalogo = await est.getDetail(link);
+    assert.equal(catalogo.chapters.length, 0);
+    assert.match(catalogo.description, /Solo catalogo/);
+    assert.doesNotMatch(catalogo.description, /magnet:\?/);
+    await assert.rejects(est.getVideoList(episodio), /disattivata/);
+    assert.deepEqual(richieste, [link, episodio, link, episodio, link]);
+    assert.equal(controlli.length, 0);
+});
+
+test("98T: TV senza server o configurazione non valida, nessun episodio non riproducibile", async () => {
     for (const tv of [false, true]) {
         const memoria = new Map();
         const { est } = avvia(tv, memoria);
@@ -159,7 +311,9 @@ test("98T: senza server la scheda spiega la configurazione, senza proporre un ep
             assert.equal(url, link);
             return risposta({ meta });
         };
-        for (const valore of ["", "https://example.invalid/addon/manifest.json"]) {
+        const valori = ["https://example.invalid/addon/manifest.json"];
+        if (tv) valori.push("");
+        for (const valore of valori) {
             memoria.set(chiave, valore);
             const scheda = await est.getDetail(link);
             assert.equal(scheda.chapters.length, 0);
@@ -173,8 +327,35 @@ test("98T: senza server la scheda spiega la configurazione, senza proporre un ep
         const attiva = await est.getDetail(link);
         assert.equal(attiva.chapters.length, 1);
         assert.equal(attiva.chapters[0].url, episodio);
-        assert.deepEqual(richieste, [link, link, link]);
+        assert.deepEqual(richieste, Array(valori.length + 1).fill(link));
     }
+});
+
+test("98T: nei Recenti e nella ricerca senza PC basta il catalogo, non viene contattato Stremio", async () => {
+    const { est, memoria, richieste, controlli } = ambienteTelefono98();
+    const vuota = async () => ({ list: [], hasNextPage: false });
+    est.directList = vuota;
+    est.korzList = vuota;
+    est.sifangList = vuota;
+    est.client.get = async url => {
+        richieste.push(url);
+        return risposta({ metas: [riga(2)] });
+    };
+    for (const modo of ["auto", "library"]) {
+        memoria.set("asian_98t_playback", modo);
+        for (const pagina of [await est.getLatestUpdates(1), await est.search("prova", 1, [])]) {
+            assert.equal(pagina.list.length, 1);
+            assert.equal(pagina.list[0].link, est.forumPath("meta", riga(2).id));
+            assert.equal(pagina.hasNextPage, false);
+        }
+        assert.equal((await est.getPopular(1)).list.length, 0);
+    }
+    memoria.set("asian_98t_playback", "catalog");
+    assert.equal((await est.getLatestUpdates(1)).list.length, 0);
+    assert.equal((await est.search("", 1, filtro(est, "98t"))).list.length, 1);
+    assert.equal(richieste.length, 5);
+    assert.ok(richieste.every(url => url.startsWith(voce.apiUrl + "/catalog/")));
+    assert.equal(controlli.length, 0);
 });
 
 test("98T: un indirizzo non valido non attiva la fonte negli elenchi misti", async () => {
@@ -201,44 +382,124 @@ test("98T: un indirizzo non valido non attiva la fonte negli elenchi misti", asy
     assert.equal(accessi, 2);
 });
 
-test("Server locale: niente URL di installazione, parametri, indirizzi pubblici o porte non valide", () => {
+test("Server locale: niente URL di installazione, parametri, indirizzi pubblici o porte non valide", async () => {
     const memoria = new Map();
     const { est } = avvia(true, memoria);
     const chiave = est.getSourcePreferences()[0].key;
     for (const url of ["https://example.invalid:8080", "http://192.168.5.2:11470/manifest.json", "http://10.1.1.300:1", "http://127.0.0.1:0", "http://localhost:11470/?a=b"]) {
         memoria.set(chiave, url);
-        assert.throws(() => est.localServer(), /indirizzo/);
+        await assert.rejects(est.localServer(), /indirizzo/);
     }
 });
 
-test("Stremio simulato: l'indice del file proviene dal server o esplicitamente dall'addon", async () => {
+test("98T dentro Asian: selezione automatica o file indicato, senza chiamare /create", async () => {
+    for (const tv of [false, true]) {
+        const memoria = new Map();
+        const { est } = avvia(tv, memoria);
+        const server = "http://192.168.5.2:11470";
+        const chiave = est.getSourcePreferences()[0].key;
+        assert.equal(chiave, "asian_stremio_local");
+        memoria.set(chiave, "192.168.5.2");
+        const hash = "a".repeat(40);
+        const tracker = "tracker:udp://tracker.example.invalid:6969/announce";
+        const stream = {
+            infoHash: hash.toUpperCase(),
+            sources: [tracker, tracker, "tracker:udp://host.local:123/announce", "dht:" + hash],
+        };
+        const episodio = est.forumPath("stream", riga(1).id);
+        let letture = 0;
+        est.client.get = async url => {
+            letture++;
+            assert.equal(url, episodio);
+            return risposta({ streams: [stream] });
+        };
+        // Il client di prova non consente POST né accessi al server vero.
+        for (const [indice, atteso] of [[undefined, -1], [null, -1], [-1, -1], [0, 0], [3, 3]]) {
+            stream.fileIdx = indice;
+            const video = await est.getVideoList(episodio);
+            assert.equal(video.length, 1);
+            const url = new URL(video[0].url);
+            assert.equal(url.origin, server);
+            assert.equal(url.pathname, `/${hash}/${atteso}`);
+            assert.deepEqual(url.searchParams.getAll("tr"), ["dht:" + hash, tracker]);
+            assert.equal(video[0].originalUrl, video[0].url);
+            assert.equal(Object.keys(video[0].headers).length, 0);
+        }
+        assert.equal(letture, 5);
+        for (const invalido of [-2, 1.5, "0/../", 1e25]) {
+            stream.fileIdx = invalido;
+            await assert.rejects(est.getVideoList(episodio), /indice del file/);
+        }
+        stream.infoHash = "non valido";
+        await assert.rejects(est.getVideoList(episodio), /torrent non disponibile/);
+    }
+});
+
+test("98T: IP privato, URL già salvati, porte predefinite e rifiuto di destinazioni estranee", async () => {
     const memoria = new Map();
-    const { est } = avvia(true, memoria);
-    const server = "http://127.0.0.1:11470";
-    memoria.set(est.getSourcePreferences()[0].key, server + "/");
-    const infoHash = "0".repeat(40);
-    const stream = { infoHash, sources: ["dht:" + infoHash] };
-    const richieste = [];
-    est.client.get = async () => risposta({ streams: [stream] });
-    est.client.post = async (url, headers, corpo) => {
-        richieste.push({ url, headers, corpo: corpoJson(headers, corpo) });
-        return risposta({ guessedFileIdx: 3 });
-    };
-    const percorso = est.forumPath("stream", riga(1).id);
-    const primo = (await est.getVideoList(percorso))[0];
-    assert.ok(primo.url.startsWith(server + "/" + infoHash + "/3?"));
-    assert.equal(richieste[0].url, server + "/" + infoHash + "/create");
-    assert.equal(richieste[0].headers["Content-Type"], "application/json");
-    assert.equal(richieste[0].corpo.torrent.infoHash, infoHash);
-    assert.deepEqual(richieste[0].corpo.guessFileIdx, {});
-    assert.deepEqual(richieste[0].corpo.peerSearch.sources, ["dht:" + infoHash]);
-    stream.fileIdx = 0;
-    const secondo = (await est.getVideoList(percorso))[0];
-    assert.ok(secondo.url.startsWith(server + "/" + infoHash + "/0?"));
-    assert.equal(richieste[1].corpo.guessFileIdx, false);
-    delete stream.fileIdx;
-    est.client.post = async () => risposta({});
-    await assert.rejects(est.getVideoList(percorso), /file video/);
+    const { est } = avvia(false, memoria);
+    const chiave = est.getSourcePreferences()[0].key;
+    for (const [input, atteso] of [
+        [" 192.168.1.12 ", "http://192.168.1.12:11470"],
+        ["172.16.1.7:31470", "http://172.16.1.7:31470"],
+        ["http://10.0.2.1:11470/", "http://10.0.2.1:11470"],
+        ["http://127.0.0.1:11470", "http://127.0.0.1:11470"],
+        ["https://esempio.stremio.rocks", "https://esempio.stremio.rocks:12470"],
+    ]) {
+        memoria.set(chiave, input);
+        assert.equal(await est.localServer(), atteso);
+    }
+    for (const input of [
+        "172.32.0.5", "10.0.0.999", "192.168.00.2", "192.168.1.1:65536", "10.1.2.3:0",
+        "10.0.0.4/manifest.json", "192.168.1.2@example.invalid", "http://esempio.stremio.rocks",
+        "https://esempio.stremio.rocks.evil.invalid", "https://e..stremio.rocks", "https://192.168.0.1/?chiave=1",
+    ]) {
+        memoria.set(chiave, input);
+        await assert.rejects(est.localServer(), /indirizzo/);
+    }
+});
+
+test("Asian: la fonte all'apertura si può cambiare dai filtri e non cambia mai il lettore della sorgente", async () => {
+    for (const tv of [false, true]) {
+        const memoria = new Map();
+        const { est, meta } = avvia(tv, memoria);
+        const preferenza = est.getSourcePreferences().find(p => p.listPreference);
+        assert.deepEqual(Array.from(preferenza.listPreference.entryValues), ["mixed", "korz", "98t"]);
+        const chiamate = [];
+        function lista(chiave) {
+            chiamate.push(chiave);
+            return { list: [{ name: "Titolo", link: chiave }], hasNextPage: false };
+        }
+        est.forumList = async () => lista("98t");
+        est.korzList = async (pagina, query, popolari, sezione) => lista(sezione?.value || "korz");
+        est.sifangList = async () => lista("sifang");
+        est.directList = async sito => lista(sito.key);
+        assert.equal(est.homeSource(), "");
+        memoria.set(preferenza.key, "98t");
+        assert.equal(est.supportsLatest, false);
+        const selezione = est.getFilterList().find(f => f.name === "Fonte");
+        assert.equal(selezione.values[selezione.state].value, "98t");
+        await est.getPopular(1);
+        await est.search("prova", 1, []);
+        assert.deepEqual(chiamate, ["98t", "98t"]);
+        chiamate.length = 0;
+        await est.search("", 1, sezioneKorz(est, "albums"));
+        assert.deepEqual(chiamate, ["albums"]);
+        chiamate.length = 0;
+        memoria.set(preferenza.key, "korz");
+        assert.equal(est.supportsLatest, true);
+        await est.getPopular(1);
+        await est.getLatestUpdates(1);
+        assert.deepEqual(chiamate, ["popular", "all"]);
+        chiamate.length = 0;
+        await est.search("", 1, filtro(est, ""));
+        const previste = ["kbj", "cams", "kpm", "korz", "sifang"];
+        if (!tv) previste.push("98t");
+        assert.deepEqual(chiamate, previste);
+        memoria.set(preferenza.key, "valore sconosciuto");
+        assert.equal(est.homeSource(), "");
+        assert.equal(meta.typeSource, "single");
+    }
 });
 
 test("Richieste concorrenti uguali unite; HTTP 429 rispettato anche cambiando istanza", async () => {
@@ -765,7 +1026,7 @@ function anteprimaKorz(id, parametri = {}) {
     });
 }
 
-test("Korz: bacheca intera sia autonoma sia filtrata in Asian, senza fermarsi dopo 17 post", async () => {
+test("Korz: bacheca intera in Asian e nelle installazioni precedenti, senza fermarsi dopo 17 post", async () => {
     for (const nome of ["Asian", "Korz"]) {
         const { est } = avvia(false, new Map(), nome);
         const chiamate = [];
@@ -867,6 +1128,7 @@ test("Asian: gli elenchi misti non includono le anteprime riservate di Korz", as
     const vuota = async () => ({ list: [], hasNextPage: false });
     est.directList = vuota;
     est.sifangList = vuota;
+    est.forumList = vuota;
     est.client.post = async (url, headers, corpo) => {
         const q = corpoJson(headers, corpo);
         return feedKorz(q, [anteprimaKorz(1), pubblicoKorz(2)], 2);
@@ -879,9 +1141,9 @@ test("Asian: gli elenchi misti non includono le anteprime riservate di Korz", as
     }
 });
 
-test("98T P2P: la voce torrent usa solo il proprio catalogo e passa il magnet al lettore, senza Stremio", async () => {
+test("Compatibilità con il vecchio ID 98T P2P: solo il lettore torrent riceve il magnet", async () => {
     const { est } = avvia(false, new Map(), "98T P2P");
-    const sorgente = indice.find(v => v.name === "98T P2P");
+    const sorgente = installazioniPrecedenti["98T P2P"];
     assert.equal(sorgente.typeSource, "torrent");
     assert.equal(est.originMode, "98t");
     assert.equal(est.getSourcePreferences().length, 0);
@@ -927,7 +1189,7 @@ test("98T P2P: la voce torrent usa solo il proprio catalogo e passa il magnet al
     assert.equal(richieste.length, 3);
 });
 
-test("98T P2P: su TV solo catalogo, nessun magnet per un torrent assente o non valido", async () => {
+test("Vecchio ID 98T P2P: su TV solo catalogo, nessun magnet per un torrent assente o non valido", async () => {
     const demo = riga(5);
     for (const tv of [false, true]) {
         const { est } = avvia(tv, new Map(), "98T P2P");

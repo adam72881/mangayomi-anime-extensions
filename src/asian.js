@@ -9,37 +9,7 @@ const mangayomiSources = [
         "typeSource": "single",
         "isNsfw": true,
         "itemType": 1,
-        "version": "1.4.0",
-        "dateFormat": "",
-        "dateFormatLocale": "",
-        "pkgPath": "anime/src/it/asian.js"
-    },
-    {
-        "name": "Korz",
-        "id": 9284011655,
-        "lang": "it",
-        "baseUrl": "https://korz.one",
-        "apiUrl": "https://korz.one",
-        "iconUrl": "https://korz.one/public/img/icon2-192.png",
-        "typeSource": "single",
-        "isNsfw": true,
-        "itemType": 1,
-        "version": "1.0.0",
-        "dateFormat": "",
-        "dateFormatLocale": "",
-        "pkgPath": "anime/src/it/asian.js"
-    },
-    {
-        "name": "98T P2P",
-        "id": 9284011656,
-        "lang": "it",
-        "baseUrl": "https://tpb-adult-addon.click",
-        "apiUrl": "https://tpb-adult-addon.click",
-        "iconUrl": "https://tpb-adult-addon.click/icon.svg",
-        "typeSource": "torrent",
-        "isNsfw": true,
-        "itemType": 1,
-        "version": "1.0.0",
+        "version": "1.5.0",
         "dateFormat": "",
         "dateFormatLocale": "",
         "pkgPath": "anime/src/it/asian.js"
@@ -49,6 +19,10 @@ const mangayomiSources = [
 const UA = "Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.0 Mobile/15E148 Safari/604.1";
 const API = "https://tpb-adult-addon.click";
 const SERVER_KEY = "asian_stremio_local";
+const PLAYBACK_KEY = "asian_98t_playback";
+const DEVICE_SERVER = "http://127.0.0.1:11470";
+const HOME_KEY = "asian_start_source";
+const KORZ_ICON = "https://korz.one/public/img/icon2-192.png";
 const FORUM = { key: "98t", name: "98T · Cina", base: API };
 const DIRECT = [
     { key: "kbj", name: "Korean BJ", base: "https://kbjclub.club", popular: "most-viewed" },
@@ -87,13 +61,12 @@ class DefaultExtension extends MProvider {
         this._last = null;
     }
 
-    // Lo stesso pacchetto è installabile con tre ID. Il tipo "torrent" è una
-    // proprietà dell'intera origine: non va applicato alle sorgenti HTTP.
-    // Su TV i metadati sono assegnati dopo la costruzione dell'estensione.
+    // Nell'indice è registrata solo Asian. Un'installazione precedente può
+    // ancora leggere questo stesso script con il suo ID e il suo lettore.
     get originMode() {
-        var current = this.source || {};
-        if (String(current.id) === String(mangayomiSources[1].id) || current.name === "Korz") return "korz";
-        if (String(current.id) === String(mangayomiSources[2].id) || current.name === "98T P2P") return "98t";
+        var id = String((this.source || {}).id || "");
+        if (id === "9284011655") return "korz";
+        if (id === "9284011656") return "98t";
         return "asian";
     }
 
@@ -103,7 +76,7 @@ class DefaultExtension extends MProvider {
 
     get supportsLatest() {
         // L'add-on di 98T ha un singolo catalogo, non una seconda classifica.
-        return this.originMode !== "98t";
+        return this.homeSource() !== FORUM.key;
     }
 
     getHeaders(referer) {
@@ -346,7 +319,7 @@ class DefaultExtension extends MProvider {
             if (!image) image = this.korzImage(item.blur_path);
         }
         // Se manca anche l'anteprima offuscata il sito mostra solo il profilo.
-        return image || this.korzImage(row.creator_avatar) || mangayomiSources[1].iconUrl;
+        return image || this.korzImage(row.creator_avatar) || KORZ_ICON;
     }
 
     korzFiles(media) {
@@ -686,6 +659,16 @@ class DefaultExtension extends MProvider {
         return { list: list, hasNextPage: list.length > 0 && data.metas.length === FORUM_PAGE };
     }
 
+    homeSource() {
+        var mode = this.originMode;
+        if (mode !== "asian") return mode;
+        var choice = "";
+        try {
+            choice = new SharedPreferences().get(HOME_KEY);
+        } catch (e) {}
+        return choice === KORZ.key || choice === FORUM.key ? choice : "";
+    }
+
     serverSetting() {
         try {
             return String(new SharedPreferences().get(SERVER_KEY) || "").trim();
@@ -699,6 +682,9 @@ class DefaultExtension extends MProvider {
         var mode = this.originMode;
         if (mode === "98t") return this.forumList(page, query);
         if (mode === "korz") selected = KORZ.key;
+        // 98T espone un catalogo solo: quando è la vista iniziale va caricato
+        // anche nella scheda principale, senza attribuirgli una classifica.
+        if (selected === FORUM.key) popular = false;
         // Nella griglia mista entrano solo i video gratuiti. Le sezioni del
         // catalogo sono attive nella fonte dedicata e scegliendo Korz da Asian.
         var section = null;
@@ -708,7 +694,14 @@ class DefaultExtension extends MProvider {
             }) || KORZ_SECTIONS[0];
         }
         var sites = DIRECT.concat([KORZ, SIFANG]);
-        if (selected === FORUM.key || (!selected && !popular && this.serverState().url)) sites.push(FORUM);
+        if (selected === FORUM.key) {
+            sites.push(FORUM);
+        } else if (!selected && !popular) {
+            // La griglia usa solo il catalogo. Nessuna verifica di Stremio,
+            // apertura di un torrent o richiesta per singola copertina.
+            var state = this.serverState();
+            if (state.url || state.device || state.library) sites.push(FORUM);
+        }
         var groups = [], failed = [], more = false;
         for (var site of sites) {
             if (selected && selected !== site.key) continue;
@@ -757,15 +750,16 @@ class DefaultExtension extends MProvider {
     }
 
     async getPopular(page) {
-        return this.browse(page, "", "", true);
+        return this.browse(page, "", this.homeSource(), true);
     }
 
     async getLatestUpdates(page) {
-        return this.browse(page, "", "", false);
+        return this.browse(page, "", this.homeSource(), false);
     }
 
     async search(query, page, filters) {
-        var source = "", section = "all";
+        // La scelta esplicita del filtro prevale sulla pagina iniziale.
+        var source = this.homeSource(), section = "all";
         for (var filter of filters || []) {
             if (!filter || filter.type_name !== "SelectFilter") continue;
             var choice = filter.values && filter.values[filter.state];
@@ -840,21 +834,38 @@ class DefaultExtension extends MProvider {
         var image = this.forumPoster(row.poster);
         var size = /(?:^|\|)\s*([\d.]+\s*[KMGT]B?)\s*\|/i.exec(row.description);
         var description = "98T · Cina · 国产原创" + (size ? " · " + size[1] : "");
-        // Il catalogo non avvia il P2P e non chiede al server di aprire file.
+        // La scheda non apre il torrent. Le installazioni precedenti con il
+        // proprio ID restano compatibili, ma per Asian basta un solo pacchetto.
         var native = this.originMode === "98t";
-        var server = native ? null : this.serverState();
+        var state = native ? null : this.serverState();
+        var local = !!(state && state.device && await this.deviceStremioReady());
         var chapters = [];
+        var warning = "Il P2P può condividere dati e mostrare il tuo IP agli altri partecipanti. Usa solo contenuti autorizzati.";
         if (native && this.isTV) {
             description = "Solo catalogo. Su TV usa 98T dentro Asian con il server Stremio.\n" + description;
-        } else if (native || server.url) {
-            var player = native ? "Mangayomi P2P" : "Stremio P2P";
-            description += native ? "\nServe il motore BitTorrent integrato di Mangayomi. La disponibilità dipende dai peer." :
-                "\nRiproduzione P2P tramite il tuo server Stremio. Non è un MP4 diretto.";
-            description += "\nIl P2P può condividere dati e mostrare il tuo IP agli altri partecipanti. Usa solo contenuti autorizzati.";
+        } else if (native || local || state.url) {
+            var player = native ? "Mangayomi P2P" : local ? "Stremio sul dispositivo" : "Stremio P2P";
+            if (native) description += "\nServe il motore BitTorrent integrato di Mangayomi.";
+            else if (local) {
+                description += "\nStremio risponde su questo dispositivo. Se iOS lo sospende, seleziona Magnet in Biblioteca nelle preferenze di Asian e aggiorna la scheda.";
+            } else description += "\nRiproduzione tramite il server Stremio configurato.";
+            description += " Servono peer disponibili.\n" + warning;
             chapters.push({ name: "Guarda · " + player, url: this.forumPath("stream", id), thumbnailUrl: image });
+        } else if (state.device || state.library) {
+            // L'add-on pubblica metadati JSON. La rete P2P parte solo quando
+            // l'utente importa il link in una versione dell'app con Streaming Torrent.
+            var help = state.device ? "Stremio non raggiungibile su questo dispositivo. " : "";
+            try {
+                var torrent = await this.forumTorrent(id);
+                description = help + "Copia il link magnet in fondo alla descrizione. " +
+                    "In Biblioteca → Anime → ⋮ → Streaming Torrent incollalo in URL torrent e tocca Aggiungi.\n" +
+                    description + " · Serve una versione di Mangayomi con supporto BitTorrent e servono peer disponibili.\n" +
+                    warning + "\n\n" + this.forumMagnet(torrent);
+            } catch (e) {
+                description = help + (e && e.message || "98T: metadati del video non disponibili.") + " Aggiorna la scheda più tardi.\n" + description;
+            }
         } else {
-            var alt = this.isTV ? "" : " In alternativa, se Mangayomi supporta i torrent, installa la fonte separata 98T P2P.";
-            description = "Solo catalogo. " + server.message + " Poi aggiorna questa scheda." + alt + "\n" + description;
+            description = "Solo catalogo. " + state.message + " Poi aggiorna questa scheda.\n" + description;
         }
         return {
             name: "98T · " + row.name, link: url, imageUrl: image,
@@ -944,15 +955,41 @@ class DefaultExtension extends MProvider {
         return videos;
     }
 
+    forumMode() {
+        if (this.isTV) return "auto";
+        try {
+            var mode = new SharedPreferences().get(PLAYBACK_KEY);
+            if (mode === "library" || mode === "catalog") return mode;
+        } catch (e) {}
+        return "auto";
+    }
+
     serverState() {
-        var value = this.serverSetting();
-        if (!value) return {
-            url: "",
-            message: "Per guardare 98T inserisci l'indirizzo del tuo server Stremio nelle preferenze di Asian.",
+        var choice = this.forumMode();
+        if (choice === "catalog") return {
+            url: "", message: "Riproduzione disattivata nelle preferenze di Asian.",
         };
-        var match = /^(https?):\/\/([a-z0-9.-]+):(\d{1,5})\/?$/i.exec(value);
-        if (match && Number(match[3]) > 0 && Number(match[3]) <= 65535) {
+        if (choice === "library") return {
+            url: "", library: true, message: "Copia il magnet dalla scheda in Biblioteca → Anime → ⋮ → Streaming Torrent.",
+        };
+        var value = this.serverSetting();
+        if (!value) {
+            if (!this.isTV) return {
+                url: "", device: true,
+                message: "Apri Stremio completo su questo dispositivo oppure aggiorna la scheda per ottenere il magnet. Controlla le preferenze di Asian.",
+            };
+            return {
+                url: "",
+                message: "Per guardare 98T su TV indica il server Stremio nelle preferenze di Asian.",
+            };
+        }
+        // Per il server facoltativo sono ammessi solo indirizzi espliciti:
+        // non accettare percorsi, credenziali o indirizzi pubblici arbitrari.
+        var match = /^(?:(https?):\/\/)?([a-z0-9.-]+)(?::(\d{1,5}))?\/?$/i.exec(value);
+        if (match) {
+            var protocol = (match[1] || "http").toLowerCase();
             var host = match[2].toLowerCase();
+            var port = Number(match[3] || (protocol === "https" ? 12470 : 11470));
             var lan = host === "localhost" || host === "127.0.0.1";
             if (/^(?:10\.|192\.168\.|172\.(?:1[6-9]|2\d|3[01])\.)/.test(host)) {
                 var parts = host.split(".");
@@ -960,33 +997,55 @@ class DefaultExtension extends MProvider {
                     return /^(?:0|[1-9]\d{0,2})$/.test(part) && Number(part) < 256;
                 });
             }
-            var secure = match[1].toLowerCase() === "https" && /^[a-z0-9.-]+\.stremio\.rocks$/.test(host);
-            if (lan || secure) return { url: value.replace(/\/$/, "") };
+            var secure = protocol === "https" && /^(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+stremio\.rocks$/.test(host);
+            if ((lan || secure) && port > 0 && port <= 65535) {
+                return { url: protocol + "://" + host + ":" + port };
+            }
         }
         return {
             url: "",
-            message: "Nelle preferenze di Asian correggi l'indirizzo del server Stremio: servono protocollo, indirizzo locale e porta, non il link di un add-on.",
+            message: "Nelle preferenze di Asian correggi l'indirizzo del server Stremio." +
+                (this.isTV ? "" : " Per usare lo stesso dispositivo lascia il campo vuoto."),
         };
     }
 
-    localServer() {
-        // Ricontrolla la preferenza anche per gli episodi già salvati in libreria.
+    async deviceStremioReady() {
+        // Solo l'indirizzo di loopback previsto da Stremio. Niente scansioni,
+        // redirect, richieste ai tracker o invio del titolo al servizio locale.
+        if (this.isTV) return false;
+        try {
+            var client = new Client({
+                followRedirects: false, maxRedirects: 0, noProxy: true,
+                connectTimeout: 1, timeout: 2,
+            });
+            var response = await client.get(DEVICE_SERVER + "/settings", { Accept: "application/json" });
+            if (!response || Number(response.statusCode || response.status) !== 200) return false;
+            var data = typeof response.body === "string" ? JSON.parse(response.body) : response.body;
+            // Non usare l'URL dichiarato nella risposta né conservare le impostazioni.
+            var values = data && data.values;
+            return !!(values && typeof values.serverVersion === "string" &&
+                /^\d+\.\d+/.test(values.serverVersion) &&
+                (Number.isInteger(values.btMaxConnections) || Number.isInteger(values.btMinPeersForStable)));
+        } catch (e) {
+            return false;
+        }
+    }
+
+    async localServer() {
+        // Ricontrolla anche per gli episodi salvati: iOS può avere sospeso
+        // Stremio fra la lettura della scheda e il tocco su Guarda.
         var state = this.serverState();
-        if (!state.url) throw new Error(state.message);
+        if (state.device && await this.deviceStremioReady()) return DEVICE_SERVER;
+        if (!state.url) throw new Error("98T: " + state.message);
         return state.url;
     }
 
-    // Il motore nativo viene scelto da Mangayomi tramite typeSource nell'indice.
-    // Non restituire magnet dalle origini HTTP e non inviarli a servizi esterni.
-    async forumPlayer(id) {
-        var native = this.originMode === "98t";
-        if (native && this.isTV) throw new Error("98T: su TV usa Asian con il tuo server Stremio.");
-        var server = native ? "" : this.localServer();
+    async forumTorrent(id) {
         var data = await this.json(FORUM, this.forumPath("stream", id));
         var rows = data && data.streams;
         if (!Array.isArray(rows)) throw new Error("98T: elenco delle sorgenti non valido.");
         var stream = rows.find(function (row) {
-            return row && /^[a-f0-9]{40}$/i.test(row.infoHash || "");
+            return row && typeof row.infoHash === "string" && /^[a-f0-9]{40}$/i.test(row.infoHash);
         });
         if (!stream) throw new Error("98T: torrent non disponibile per questa scheda.");
         var hash = stream.infoHash.toLowerCase();
@@ -997,41 +1056,44 @@ class DefaultExtension extends MProvider {
             if (/\.(?:local|internal|localhost):/i.test(value)) continue;
             var port = Number(value.match(/:(\d+)\/announce$/i)[1]);
             if (port < 1 || port > 65535) continue;
+            if (value.length > 300 || sources.length >= 17) continue;
             sources.push(value);
         }
-        if (native) {
-            // Il motore locale elenca i file video del torrent, senza bisogno
-            // di indovinare un indice o di aprire un server Stremio sul PC.
-            var magnet = "magnet:?xt=urn:btih:" + hash;
-            for (var source of sources) {
-                if (source.indexOf("tracker:") !== 0) continue;
-                magnet += "&tr=" + encodeURIComponent(source.slice(8));
-            }
-            return [this.video(magnet, "98T · Mangayomi P2P", {})];
+        return { hash: hash, sources: sources, fileIdx: stream.fileIdx };
+    }
+
+    forumMagnet(torrent) {
+        var magnet = "magnet:?xt=urn:btih:" + torrent.hash;
+        for (var source of torrent.sources) {
+            if (source.indexOf("tracker:") === 0) magnet += "&tr=" + encodeURIComponent(source.slice(8));
         }
-        // Protocollo del lettore Stremio: se l'addon non dà un indice, si chiede
-        // al motore di individuare il file principale. Non si inventa un MP4.
-        var fixed = Number.isInteger(stream.fileIdx) && stream.fileIdx >= 0;
-        var payload = {
-            torrent: { infoHash: hash },
-            peerSearch: { min: 40, max: 200, sources: sources },
-            guessFileIdx: fixed ? false : {},
-        };
-        var local = { key: "server", name: "Server Stremio" };
-        var info = await this.json(local, server + "/" + hash + "/create", payload);
-        var returned = info && info.torrent && info.torrent.infoHash;
-        if (!info || typeof info !== "object" || Array.isArray(info) || info.error ||
-            (returned && String(returned).toLowerCase() !== hash)) {
-            throw new Error("98T: il server Stremio non ha accettato il torrent richiesto.");
+        return magnet;
+    }
+
+    async forumPlayer(id) {
+        // Solo il vecchio ID torrent può restituire un magnet a getVideoList.
+        // Il lettore HTTP di Asian non accetta magnet come se fossero file MP4.
+        if (this.originMode === "98t") {
+            if (this.isTV) throw new Error("98T: su TV usa Asian con il tuo server Stremio.");
+            var native = await this.forumTorrent(id);
+            return [this.video(this.forumMagnet(native), "98T · Mangayomi P2P", {})];
         }
-        var index = fixed ? stream.fileIdx : info.guessedFileIdx;
-        if (!Number.isInteger(index) || index < 0) {
-            throw new Error("98T: il server Stremio non ha ancora individuato un file video.");
+        var server = await this.localServer();
+        var stream = await this.forumTorrent(id);
+        var hash = stream.hash;
+        var sources = stream.sources;
+        // Come in stremio-core (Stream.streaming_url): se l'add-on omette
+        // fileIdx, -1 fa scegliere al server il file più grande. La risposta
+        // di /create non è tenuta a contenere un campo guessedFileIdx.
+        var index = stream.fileIdx == null ? -1 : stream.fileIdx;
+        if (!Number.isSafeInteger(index) || index < -1) {
+            throw new Error("98T: indice del file non valido nella risposta dell'add-on.");
         }
         var params = sources.map(function (source) {
             return "tr=" + encodeURIComponent(source);
         });
         var url = server + "/" + hash + "/" + index + "?" + params.join("&");
+        // Nessun avvio preventivo: solo il lettore richiederà il flusso.
         return [this.video(url, "98T · Stremio P2P", {})];
     }
 
@@ -1084,31 +1146,59 @@ class DefaultExtension extends MProvider {
         for (var site of DIRECT) {
             options.push({ type_name: "SelectOption", name: site.name, value: site.key });
         }
-        var forumLabel = this.serverState().url ? "98T · Cina (Stremio P2P)" : "98T · Cina (solo catalogo)";
+        var state = this.serverState();
+        var forumLabel = state.url ? "98T · Cina (Stremio P2P)" : state.device ? "98T · Cina (sul dispositivo)" :
+            state.library ? "98T · Cina (magnet)" : "98T · Cina (solo catalogo)";
         options.push({ type_name: "SelectOption", name: forumLabel, value: FORUM.key });
         options.push({ type_name: "SelectOption", name: KORZ.name, value: KORZ.key });
         options.push({ type_name: "SelectOption", name: SIFANG.name, value: SIFANG.key });
+        var home = this.homeSource();
+        var initial = options.findIndex(function (option) { return option.value === home; });
         return [
             {
                 type_name: "HeaderFilter",
-                name: "Seleziona Korz in Fonte per usare la sezione qui sotto. Nelle liste miste compaiono solo i video gratuiti di Korz.",
+                name: "Scegli una fonte e lascia vuota la ricerca per sfogliarla. Le sezioni di Korz valgono solo per Korz. Puoi scegliere il lettore di 98T nelle preferenze di Asian.",
             },
-            { type_name: "SelectFilter", name: "Fonte", state: 0, values: options },
+            { type_name: "SelectFilter", name: "Fonte", state: Math.max(0, initial), values: options },
             sections,
         ];
     }
 
     getSourcePreferences() {
         if (this.originMode !== "asian") return [];
-        return [{
-            key: SERVER_KEY,
-            editTextPreference: {
-                title: "98T · Server Stremio per la riproduzione",
-                summary: "Configura il server e aggiorna la scheda. Su Mangayomi con motore torrent puoi invece installare la fonte separata 98T P2P.",
-                value: "",
-                dialogTitle: "Indirizzo del tuo server Stremio",
-                dialogMessage: "Inserisci protocollo, indirizzo locale e porta del server, non il link dell’add-on. Tieni acceso il PC sulla stessa rete. Il P2P può condividere dati e rendere visibile il tuo IP ai partecipanti. Non inserire chiavi o link di installazione.",
+        var prefs = [
+            {
+                key: SERVER_KEY,
+                editTextPreference: {
+                    title: "98T · Server Stremio (facoltativo)",
+                    summary: this.isTV ? "Inserisci l’indirizzo del tuo server Stremio." :
+                        "Lascia vuoto per usare Stremio sul dispositivo o importare il magnet in Biblioteca.",
+                    value: "",
+                    dialogTitle: "Server Stremio personale",
+                    dialogMessage: "Indirizzo locale oppure URL HTTPS Stremio, senza credenziali o link di add-on. Il P2P può condividere dati e rendere visibile il tuo IP ai peer.",
+                },
             },
-        }];
+            {
+                key: HOME_KEY,
+                listPreference: {
+                    title: "Fonte all’apertura",
+                    summary: "Scegli la pagina iniziale di Asian. Puoi sempre cambiare fonte dai filtri.",
+                    valueIndex: 0,
+                    entries: ["Tutte le fonti attive", "Korz", "98T"],
+                    entryValues: ["mixed", KORZ.key, FORUM.key],
+                },
+            },
+        ];
+        if (!this.isTV) prefs.push({
+            key: PLAYBACK_KEY,
+            listPreference: {
+                title: "98T · Riproduzione",
+                summary: "Automatico usa il server indicato. Se è vuoto, prova Stremio completo sul dispositivo e, se non risponde, mostra il magnet. Dopo una modifica aggiorna la scheda.",
+                valueIndex: 0,
+                entries: ["Automatico", "Magnet in Biblioteca", "Solo catalogo"],
+                entryValues: ["auto", "library", "catalog"],
+            },
+        });
+        return prefs;
     }
 }
