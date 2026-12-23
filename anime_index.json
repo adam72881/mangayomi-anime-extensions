@@ -460,5 +460,27 @@
     "additionalParams": "",
     "sourceCodeLanguage": 1,
     "notes": ""
+  },
+  {
+    "name": "Asian",
+    "id": 9284011654,
+    "baseUrl": "https://koreanpornmovie.com",
+    "lang": "it",
+    "typeSource": "single",
+    "iconUrl": "https://koreanpornmovie.com/wp-content/uploads/2020/01/cropped-koreanpornmovie-favicon-192x192.png",
+    "dateFormat": "",
+    "dateFormatLocale": "",
+    "isNsfw": true,
+    "hasCloudflare": false,
+    "sourceCodeUrl": "https://raw.githubusercontent.com/adam72881/mangayomi-anime-extensions/main/src/asian.js",
+    "apiUrl": "https://tpb-adult-addon.click",
+    "version": "1.2.0",
+    "isManga": false,
+    "itemType": 1,
+    "isFullData": false,
+    "appMinVerReq": "0.5.0",
+    "additionalParams": "",
+    "sourceCodeLanguage": 1,
+    "notes": "Video diretti da Korean BJ, Asian Cams, Film coreani, Korz (post gratuiti) e SifangKTV (post HLS). 98T richiede un server Stremio personale per la riproduzione P2P."
   }
 ]
