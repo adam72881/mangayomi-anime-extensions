@@ -1,0 +1,728 @@
+const mangayomiSources = [
+    {
+        "name": "LiveCamRips",
+        "lang": "en",
+        "baseUrl": "https://livecamrips.to",
+        "apiUrl": "",
+        "iconUrl": "https://livecamrips.to/ico/apple-touch-icon.png",
+        "typeSource": "single",
+        "isNsfw": true,
+        "itemType": 1,
+        "version": "1.1.1",
+        "dateFormat": "",
+        "dateFormatLocale": "",
+        "pkgPath": "anime/src/it/livecamrips.js",
+    },
+];
+
+const BASE = "https://livecamrips.to";
+const IMAGES = "https://images.livecamrips.to";
+const UA = "Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.0 Mobile/15E148 Safari/604.1";
+const ORDER_KEY = "livecamrips_profile_order";
+const PROGRESS_KEY = "livecamrips_profile_pages";
+const PAUSE_KEY = "livecamrips_retry_at";
+const ORDERS = ["newest", "oldest", "views", "likes"];
+const SECTIONS = [
+    ["/category/Featured", "In evidenza"],
+    ["/category/All", "Tutti i video"],
+    ["/models", "Profili in evidenza"],
+    ["/category/Couple", "Coppie"],
+    ["/category/Female", "Donne"],
+    ["/category/Trans", "Trans"],
+    ["/website/BongaCams", "BongaCams"],
+    ["/website/Cam4", "Cam4"],
+    ["/website/Camsoda", "Camsoda"],
+    ["/website/Chaturbate", "Chaturbate"],
+    ["/website/Stripchat", "Stripchat"],
+];
+
+class DefaultExtension extends MProvider {
+    constructor() {
+        super();
+        this.client = new Client();
+        this._pending = {};
+        this._profiles = {};
+        this._queue = Promise.resolve();
+        this._pause = 0;
+    }
+
+    getHeaders(referer) {
+        return {
+            "User-Agent": UA,
+            "Referer": referer || (BASE + "/"),
+        };
+    }
+
+    onTv() {
+        return typeof Mly !== "undefined" && !!(Mly && Mly.runtime);
+    }
+
+    readStore(key) {
+        try {
+            return String(new SharedPreferences().getString(key, "") || "");
+        } catch (e) {
+            return "";
+        }
+    }
+
+    writeStore(key, value) {
+        try {
+            new SharedPreferences().setString(key, value);
+        } catch (e) {}
+    }
+
+    order() {
+        var choice;
+        try {
+            choice = new SharedPreferences().get(ORDER_KEY);
+        } catch (e) {}
+        if (ORDERS.indexOf(choice) >= 0) return choice;
+        return ORDERS[Number(choice)] || "newest";
+    }
+
+    local(url) {
+        var path = String(url || "").trim().replace(/^https:\/\/livecamrips\.to(?=\/)/i, "");
+        if (!/^\/(?!\/)/.test(path) || /[\\\s#]|\/\.\.?(?:\/|$)/.test(path)) return "";
+        return path;
+    }
+
+    text(node) {
+        return String(node && node.text || "").replace(/\s+/g, " ").trim();
+    }
+
+    errorFor(name, status, response) {
+        var message = name + ": connessione non riuscita.";
+        if (status === 429) {
+            var headers = response && response.headers || {};
+            var value = String(headers["retry-after"] || headers["Retry-After"] || "");
+            var until = /^\d+$/.test(value) ? Date.now() + Number(value) * 1000 : Date.parse(value);
+            if (!(until > Date.now())) until = Date.now() + 60000;
+            if (name === "LiveCamRips") {
+                this._pause = until;
+                this.writeStore(PAUSE_KEY, String(until));
+            }
+            message = name + ": troppe richieste. Riprova più tardi (HTTP 429).";
+        } else if (status === 403) {
+            message = name + ": accesso al contenuto negato (HTTP 403).";
+        } else if (status === 404 || status === 410) {
+            message = name + ": contenuto non disponibile (HTTP " + status + ").";
+        } else if (status) {
+            message = name + ": risposta HTTP " + status + ".";
+        }
+        var error = new Error(message);
+        error.status = status;
+        return error;
+    }
+
+    async request(url, headers, name, postData) {
+        var res;
+        try {
+            res = postData == null
+                ? await this.client.get(url, headers)
+                : await this.client.post(url, headers, postData);
+        } catch (e) {
+            var response = e && (e.response || e);
+            var status = Number(response && (response.statusCode || response.status)) || 0;
+            if (!status) {
+                var http = String(e && e.message || "").match(/(?:^|\bHTTP(?:\/[\d.]+)?\s+|\bstatus(?:\s*code)?\s*[:=]?\s*)(403|404|410|429)\b/i);
+                if (http) status = Number(http[1]);
+            }
+            throw this.errorFor(name, status, response);
+        }
+        var code = Number(res && (res.statusCode || res.status)) || 0;
+        // Alcuni client restituiscono il 302 di MixDrop, altri lo seguono già.
+        if (code === 302 && /^https:\/\/mdzsmutpcvykb\.net\/e\//i.test(url)) {
+            var location = String(res.headers && (res.headers.location || res.headers.Location) || "");
+            if (/^https:\/\/mxdrop\.st\/e\//i.test(location)) return this.request(location, headers, name);
+        }
+        if (code >= 300) throw this.errorFor(name, code, res);
+        if (postData != null && res && res.body && typeof res.body === "object") {
+            return JSON.stringify(res.body);
+        }
+        var body = typeof res === "string" ? res : String(res && res.body || "");
+        if (!body.trim()) {
+            var empty = new Error(name + ": risposta vuota.");
+            empty.empty = true;
+            throw empty;
+        }
+        if (/<title>\s*(?:Just a moment|Attention Required)/i.test(body)) {
+            throw new Error(name + ": il sito richiede una verifica nel browser.");
+        }
+        return body;
+    }
+
+    // Una sola lettura per indirizzo, anche se l'app apre più volte la stessa scheda.
+    async page(path) {
+        if (!path || path !== this.local(path)) throw new Error("Indirizzo LiveCamRips non valido.");
+        if (this._pending[path]) return this._pending[path];
+        var self = this;
+        var task = this._queue.then(async function () {
+            var pause = Math.max(self._pause, Number(self.readStore(PAUSE_KEY)) || 0);
+            if (pause > Date.now()) {
+                throw new Error("LiveCamRips ha limitato le richieste. Riprova tra " + Math.ceil((pause - Date.now()) / 1000) + " s.");
+            }
+            var headers = self.getHeaders();
+            headers["Accept"] = "text/html,application/xhtml+xml";
+            headers["Accept-Language"] = "en-US,en;q=0.9";
+            var html = await self.request(BASE + path, headers, "LiveCamRips");
+            var doc = new Document(html);
+            if (!doc.selectFirst("h1")) throw new Error("LiveCamRips non ha restituito la pagina richiesta.");
+            return doc;
+        });
+        this._pending[path] = task;
+        this._queue = task.then(function () {}, function () {});
+        try {
+            return await task;
+        } finally {
+            delete this._pending[path];
+        }
+    }
+
+    // Stessa miniatura PNG costruita da ImageFallback sul sito, senza dipendere
+    // dal dominio del lettore o fare richieste aggiuntive per ciascuna copertina.
+    thumbnail(id) {
+        if (!/^\d+$/.test(String(id || ""))) return "";
+        return IMAGES + "/" + Math.floor(Number(id) / 10000) + "/" + id + ".png";
+    }
+
+    nextPage(doc) {
+        var next = doc.selectFirst("a.tm-btn-next");
+        if (!next || /\bdisabled\b/.test(next.attr("class") || "")) return "";
+        return this.local(next.attr("href"));
+    }
+
+    stamp(date) {
+        var parts = /^(\d{4})-(\d\d)-(\d\d) (\d\d):(\d\d)$/.exec(date);
+        if (!parts) return "";
+        return String(new Date(+parts[1], +parts[2] - 1, +parts[3], +parts[4], +parts[5]).getTime());
+    }
+
+    rows(doc) {
+        var rows = [], seen = {};
+        for (var box of doc.select("div.jc-caption")) {
+            var card = box.selectFirst("figure.tm-video-item a");
+            var link = this.local(card && card.attr("href"));
+            var video = /^\/video\/(\d+)$/.exec(link);
+            if (!video && !/^\/model\/\d+\/[^/?]+$/.test(link)) continue;
+            if (seen[link]) continue;
+            var model = box.selectFirst('div.tm-text-gray a[href*="/model/"]');
+            var name = this.text(model);
+            if (!name) continue;
+            var img = card.selectFirst("img");
+            var id = video ? video[1] : img && img.attr("data-thumb-id");
+            var date = (this.text(box).match(/\d{4}-\d{2}-\d{2} \d{2}:\d{2}/) || [])[0] || "";
+            seen[link] = true;
+            rows.push({
+                id: video ? video[1] : "",
+                link: link,
+                name: name,
+                imageUrl: this.thumbnail(id) || (img && img.attr("src")) || "",
+                date: date,
+                duration: this.text(box.selectFirst("figcaption span")),
+                site: this.text(box.selectFirst('a[href*="/website/"]')),
+                category: this.text(box.selectFirst('a[href*="/category/"]')),
+            });
+        }
+        return rows;
+    }
+
+    async listAt(path, page) {
+        page = Math.max(1, parseInt(page, 10) || 1);
+        if (path === "/category/Featured" && page === 1) path = "/";
+        if (page > 1) {
+            if (path === "/models") path += "/featured";
+            path += "/" + page;
+        }
+        var doc;
+        try {
+            doc = await this.page(path);
+        } catch (e) {
+            if (page > 1 && e.empty) return { list: [], hasNextPage: false };
+            throw e;
+        }
+        var rows = this.rows(doc), list = [];
+        for (var row of rows) {
+            var name = row.name;
+            if (row.id && row.date) name += " · " + row.date;
+            list.push({ name: name, imageUrl: row.imageUrl, link: BASE + row.link });
+        }
+        if (!list.length && doc.selectFirst("div.jc-caption")) {
+            throw new Error("Non riesco a leggere le schede di LiveCamRips.");
+        }
+        var next = this.nextPage(doc);
+        var number = next.match(/\/(\d+)\/?(?:\?.*)?$/);
+        var more = list.length > 0 && next !== path && !!number && Number(number[1]) === page + 1;
+        return { list: list, hasNextPage: more };
+    }
+
+    async getPopular(page) {
+        return this.listAt("/category/Featured", page);
+    }
+
+    async getLatestUpdates(page) {
+        return this.listAt("/category/All", page);
+    }
+
+    selectValue(filters, name) {
+        for (var i = 0; i < (filters || []).length; i++) {
+            var f = filters[i];
+            if (f && f.type_name === "SelectFilter" && f.name === name && f.values) {
+                var v = f.values[f.state];
+                return v && v.value ? v.value : "";
+            }
+        }
+        return "";
+    }
+
+    async search(query, page, filters) {
+        var q = String(query == null ? "" : query).trim();
+        if (q) {
+            var path = this.local(q.split(/[?#]/)[0].replace(/\/$/, ""));
+            if (/^\/model\/\d+\/[^/?]+$/.test(path)) return this.listAt(path, page);
+            if (/^\/video\/\d+$/.test(path)) {
+                var detail = await this.getDetail(path);
+                return { list: [{ name: detail.name, imageUrl: detail.imageUrl, link: detail.link }], hasNextPage: false };
+            }
+            if (q.charAt(0) === "#") {
+                var tag = q.slice(1).trim().toLowerCase();
+                if (!/^[a-z0-9_-]+$/.test(tag)) throw new Error("Scrivi un solo tag di LiveCamRips dopo #.");
+                return this.listAt("/tag/" + tag, page);
+            }
+            // Il modulo del sito rimanda alla pagina pubblica di ricerca dei profili.
+            if (/[\\/]/.test(q) || /^\.{1,2}$/.test(q)) throw new Error("Scrivi il nome del profilo da cercare.");
+            return this.listAt("/search/" + encodeURIComponent(q), page);
+        }
+        var letter = this.selectValue(filters, "Iniziale del profilo");
+        if (/^[A-Z0]$/.test(letter)) return this.listAt("/models/" + letter, page);
+        var section = this.selectValue(filters, "Sezione");
+        for (var pair of SECTIONS) {
+            if (section === pair[0]) return this.listAt(section, page);
+        }
+        return this.getPopular(page);
+    }
+
+    async videoPage(path) {
+        var cached = this._lastVideo;
+        if (cached && cached.path === path && Date.now() - cached.time < 90000) return cached;
+        var doc = await this.page(path);
+        var title = this.text(doc.selectFirst("h1"));
+        var author = this.text(doc.selectFirst('h1 a[href*="/model/"]'));
+        var date = (title.match(/\d{4}-\d{2}-\d{2} \d{2}:\d{2}/) || [])[0] || "";
+        var site = (title.match(/\s-\s+([^-]+?)\s+-\s+\d{4}-\d{2}-\d{2}/) || [])[1] || "";
+        var iframe = doc.selectFirst('iframe[id="iframe-video"]');
+        var src = String(iframe && iframe.attr("src") || "").trim();
+        if (!author || !title) throw new Error("Scheda video LiveCamRips non disponibile.");
+        var info = {
+            path: path, time: Date.now(), frame: src, author: author, date: date,
+            name: date ? author + " · " + date : title,
+            site: site, caption: this.text(doc.selectFirst("div.video-caption")),
+        };
+        this._lastVideo = info;
+        return info;
+    }
+
+    async singleVideo(path, id) {
+        var info = await this.videoPage(path);
+        var image = this.thumbnail(id);
+        var lines = [info.site, info.date].filter(Boolean);
+        var description = [lines.join(" · "), info.caption].filter(Boolean);
+        var player = this.player(info.frame);
+        if (!player) description.push(this.notPlayable(info.frame));
+        var chapter = { name: "Video", url: BASE + path, thumbnailUrl: image };
+        if (info.date) chapter.dateUpload = this.stamp(info.date);
+        return {
+            name: info.name, link: BASE + path, author: info.author, imageUrl: image,
+            description: description.join("\n"), genre: info.site ? [info.site] : [],
+            status: 1, chapters: player ? [chapter] : [],
+        };
+    }
+
+    // Solo l'ultimo profilo: ID, date e dati della lista. Niente cookie, pagine
+    // HTML o URL firmati. Se cambia la prima pagina, la lettura riparte da lì.
+    progress(key, first) {
+        var old = this._progress;
+        if (!old) {
+            try {
+                old = JSON.parse(this.readStore(PROGRESS_KEY) || "null");
+            } catch (e) {}
+        }
+        if (!old || old.key !== key || old.first !== first || !Array.isArray(old.rows)) return null;
+        if (old.next && !/^\/\d+(?:\?sort=(?:newest|oldest|views|likes))?$/.test(old.next)) return null;
+        var age = Date.now() - old.time;
+        if (!(age >= 0 && age < (old.next ? 1800000 : 120000))) return null;
+        return old;
+    }
+
+    profileNext(doc, path, page) {
+        var next = this.nextPage(doc);
+        if (!next || next.indexOf(path + "/") !== 0) return "";
+        var suffix = next.slice(path.length);
+        if (!/^\/\d+(?:\?sort=(?:newest|oldest|views|likes))?$/.test(suffix)) return "";
+        return parseInt(suffix.slice(1), 10) === page + 1 ? suffix : "";
+    }
+
+    async profile(path, id, order) {
+        var key = id + ":" + order;
+        var doc = await this.page(path + (order === "newest" ? "" : "?sort=" + order));
+        var name = this.text(doc.selectFirst("h1"));
+        var first = this.rows(doc).filter(function (r) { return !!r.id; });
+        var total = Number((this.text(doc.selectFirst("small")).match(/\d+\D+(\d+)/) || [])[1]) || 1;
+        if (!first.length && doc.selectFirst("div.jc-caption")) {
+            throw new Error("Non riesco a leggere i video del profilo LiveCamRips.");
+        }
+        var head = first.map(function (r) { return r.id; }).join(",");
+        var state = this.progress(key, head);
+        var compact = function (r) {
+            return [r.id, r.date, r.duration, r.site, r.category];
+        };
+        if (!state || state.total !== total) {
+            state = {
+                key: key, first: head, total: total, page: 1, time: Date.now(),
+                next: first.length && total > 1 ? this.profileNext(doc, path, 1) : "", rows: first.map(compact),
+            };
+        }
+        // Nessuna scansione illimitata: si prosegue su aggiornamento, senza
+        // aprire una pagina video per ciascun episodio del profilo.
+        var extra = this.onTv() ? 2 : 3;
+        var warning = "";
+        var loaded = {};
+        for (var old of state.rows) loaded[old[0]] = true;
+        while (state.next && state.page < total && extra-- > 0) {
+            try {
+                if (typeof setTimeout === "function") {
+                    await new Promise(function (resolve) { setTimeout(resolve, 350); });
+                }
+                var more = await this.page(path + state.next);
+                var rows = this.rows(more).filter(function (r) { return r.id && !loaded[r.id]; });
+                if (!rows.length) {
+                    state.end = "Nessun altro video nella pagina " + (state.page + 1) + ".";
+                    state.next = "";
+                    break;
+                }
+                for (var added of rows) loaded[added.id] = true;
+                state.rows = state.rows.concat(rows.map(compact));
+                state.page++;
+                state.next = state.page < total ? this.profileNext(more, path, state.page) : "";
+                state.time = Date.now();
+            } catch (e) {
+                if (e.empty) {
+                    state.next = "";
+                    state.end = "Pagina " + (state.page + 1) + " vuota.";
+                } else {
+                    // Anche in caso di 429 conserva i risultati e la pagina da riprendere.
+                    warning = "Pagina " + (state.page + 1) + ": " + String(e.message || e);
+                }
+                break;
+            }
+        }
+        if (state.total > 1) {
+            this._progress = state;
+            var saved = JSON.stringify(state);
+            this.writeStore(PROGRESS_KEY, saved.length <= 750000 ? saved : "");
+        }
+        var seen = {}, labels = [], chapters = [];
+        for (var row of state.rows) {
+            if (!row[0] || seen[row[0]]) continue;
+            seen[row[0]] = true;
+            for (var label of [row[3], row[4]]) {
+                if (label && labels.indexOf(label) < 0) labels.push(label);
+            }
+            var parts = [row[1], row[3], row[2]].filter(Boolean);
+            var ch = {
+                name: parts.join(" · ") || ("Video " + row[0]),
+                url: BASE + "/video/" + row[0], thumbnailUrl: this.thumbnail(row[0]),
+            };
+            if (row[1]) ch.dateUpload = this.stamp(row[1]);
+            chapters.push(ch);
+        }
+        var lines = [chapters.length + " video · Pagine lette: " + state.page + " di " + total];
+        if (warning) lines.push(warning);
+        if (state.next) lines.push("Elenco parziale. Aggiorna la scheda per caricare le pagine successive.");
+        if (state.end) lines.push(state.end);
+        else if (state.page < total && !state.next) lines.push("Manca il collegamento alla pagina successiva.");
+        return {
+            name: name, link: BASE + path, author: name,
+            imageUrl: first.length ? first[0].imageUrl : "",
+            description: lines.join("\n"), genre: labels, status: 0, chapters: chapters,
+        };
+    }
+
+    async getDetail(url) {
+        var path = this.local(String(url || "").split(/[?#]/)[0].replace(/\/$/, ""));
+        var video = /^\/video\/(\d+)$/.exec(path);
+        if (video) return this.singleVideo(path, video[1]);
+        var model = /^(\/model\/(\d+)\/[^/?]+)(?:\/1)?$/.exec(path);
+        if (!model) throw new Error("Indirizzo della scheda LiveCamRips non riconosciuto.");
+        var order = this.order(), key = model[2] + ":" + order;
+        if (this._profiles[key]) return this._profiles[key];
+        var task = this.profile(model[1], model[2], order);
+        this._profiles[key] = task;
+        try {
+            return await task;
+        } finally {
+            delete this._profiles[key];
+        }
+    }
+
+    vidaraPlayer(embedUrl) {
+        // Riconosce anche il secondo dominio pubblicato da Vidara, senza ripetere le richieste.
+        var target = /^(https:\/\/(?:www\.)?(vidara\.to|vidara\.so|streamix\.so|stmix\.io|ogbnequ\.store))(\/[^?#\s]*)/i.exec(embedUrl);
+        if (!target) return null;
+        var mirror = /^(streamix\.so|stmix\.io)$/i.test(target[2]);
+        var code = target[3].match(/^\/(?:(?:e|v)\/)?([A-Za-z0-9]+)\/?$/);
+        if (!code) return null;
+        return {
+            name: "Vidara", origin: target[1], filecode: code[1],
+            endpoint: target[1] + (mirror ? "/ajax/stream" : "/api/stream"),
+            cdn: /(?:^|\.)(?:s1q2105\.com|97bf1\.com|vidara\.to|vidara\.so|streamix\.so|stmix\.io)$/i,
+        };
+    }
+
+    // Solo file dichiarati dal lettore: non modificare percorso, estensione o query.
+    preferredSource(values, player) {
+        var hls = "";
+        for (var value of values) {
+            if (typeof value !== "string") continue;
+            var url = this.mediaUrl(value, player);
+            var path = url.split(/[?#]/)[0];
+            if (/\.mp4$/i.test(path)) return url;
+            if (!hls && /\.m3u8$/i.test(path)) hls = url;
+        }
+        return hls;
+    }
+
+    async vidaraSource(embedUrl, player) {
+        var headers = this.getHeaders(embedUrl);
+        headers["Origin"] = player.origin;
+        headers["Content-Type"] = "application/json";
+        headers["Accept"] = "application/json";
+        headers["X-Requested-With"] = "XMLHttpRequest";
+        var payload = JSON.stringify({ filecode: player.filecode, device: "desktop" });
+        var response = await this.request(player.endpoint, headers, player.name, payload);
+        var data;
+        try {
+            data = JSON.parse(response);
+        } catch (e) {
+            throw new Error("Vidara: risposta JSON non valida.");
+        }
+        return this.preferredSource([data && data.streaming_url, data && data.file], player);
+    }
+
+    player(frame) {
+        if (/^https:\/\/(?:mdzsmutpcvykb\.net|mxdrop\.st)\/e\//i.test(frame)) {
+            // Il primo dominio risponde con un reindirizzamento a mxdrop.st.
+            return { name: "MixDrop", origin: "https://mxdrop.st", cdn: /\.mxcontent\.net$/i };
+        }
+        if (/^https:\/\/uqload\.vc\/embed-/i.test(frame)) {
+            return { name: "Uqload", origin: "https://uqload.vc", cdn: /\.uqload\.vc$/i };
+        }
+        if (/^https:\/\/streamcash\.to\/embed\//i.test(frame)) {
+            return { name: "Streamcash", origin: "https://streamcash.to", cdn: /^cdn\.streamcash\.to$/i };
+        }
+        var ab = /^https:\/\/abstream\.to\/(?:embed-)?([A-Za-z0-9_-]+)(?:\.html)?(?:[?#].*)?$/i.exec(frame);
+        if (ab) {
+            return {
+                name: "ABStream", origin: "https://abstream.to", cdn: /\.streambucket\.xyz$/i,
+                embed: "https://abstream.to/embed-" + ab[1] + ".html",
+            };
+        }
+        return this.vidaraPlayer(frame);
+    }
+
+    notPlayable(frame) {
+        if (!frame) return "LiveCamRips non ha fornito un lettore per questo video.";
+        return "Lettore LiveCamRips non supportato.";
+    }
+
+    // I due lettori usano un dizionario di parole per la configurazione.
+    // Si leggono soltanto i dati, senza eseguire JavaScript proveniente dalla pagina.
+    playerData(html, field) {
+        var scripts = html.match(/<script\b[^>]*>[\s\S]*?<\/script>/gi) || [];
+        for (var script of scripts) {
+            if (script.indexOf(field) < 0 || script.indexOf(".split('|')") < 0) continue;
+            var m = script.match(/\}\('([\s\S]*?)',(10|36),(\d+),'([^']*)'\.split\('\|'\)/);
+            if (!m) continue;
+            var radix = Number(m[2]);
+            var words = m[4].split("|");
+            if (words.length !== Number(m[3])) continue;
+            var tokens = radix === 10 ? /\b\d+\b/g : /\b[a-z0-9]+\b/g;
+            return m[1].replace(tokens, function (token) {
+                var n = parseInt(token, radix);
+                return n < words.length && n.toString(radix) === token && words[n] ? words[n] : token;
+            });
+        }
+        return "";
+    }
+
+    b64(str) {
+        var abc = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+        var out = "", bits = 0, val = 0;
+        for (var i = 0; i < str.length && str.charAt(i) !== "="; i++) {
+            val = (val << 6) | abc.indexOf(str.charAt(i));
+            bits += 6;
+            if (bits >= 8) {
+                bits -= 8;
+                out += String.fromCharCode((val >> bits) & 255);
+            }
+        }
+        return out;
+    }
+
+    mediaUrl(value, player, parent) {
+        var url = String(value || "").trim();
+        if (!url) return "";
+        if (url.indexOf("//") === 0) url = "https:" + url;
+        if (parent && !/^https?:\/\//i.test(url)) {
+            var base = parent.split(/[?#]/)[0];
+            var origin = (base.match(/^https:\/\/[^/]+/) || [])[0];
+            if (!origin) return "";
+            url = url.charAt(0) === "/" ? origin + url : base.slice(0, base.lastIndexOf("/") + 1) + url;
+        }
+        var host = (url.match(/^https:\/\/([a-z0-9.-]+)\//i) || [])[1];
+        if (!host || !player.cdn.test(host) || /[\s\\]/.test(url)) return "";
+        return url;
+    }
+
+    source(html, player) {
+        var data, m;
+        if (player.name === "MixDrop") {
+            data = this.playerData(html, "wurl");
+            m = data.match(/MDCore\.wurl\s*=\s*"([^"]+)"/);
+        } else if (player.name === "Streamcash") {
+            m = html.match(/window\.__PCr\s*=\s*['"]([a-zA-Z0-9+/=]+)['"]/);
+            if (!m) return "";
+            try {
+                return this.mediaUrl(JSON.parse(this.b64(m[1])).src, player);
+            } catch (e) {
+                return "";
+            }
+        } else {
+            if (/Video is processing now|Conversion stage:/i.test(html)) {
+                throw new Error(player.name + ": video in conversione. Riprova più tardi.");
+            }
+            if (/File is no longer available|File not found/i.test(html)) {
+                throw new Error(player.name + ": il video risulta scaduto o rimosso.");
+            }
+            data = player.name === "Uqload" ? this.playerData(html, "sources") : html;
+            // Le tracce di sottotitoli e gli annunci non sono sorgenti video.
+            var sources = data.match(/\bsources\s*:\s*\[([\s\S]*?)\]/i);
+            if (!sources) return "";
+            var fields = /\bfile\s*:\s*["']([^"']+)["']/gi;
+            var urls = [];
+            while ((m = fields.exec(sources[1])) !== null) {
+                urls.push(m[1]);
+            }
+            return this.preferredSource(urls, player);
+        }
+        return this.preferredSource([m && m[1]], player);
+    }
+
+    variants(master, src, player) {
+        var audios = {}, out = [];
+        var rows = master.split(/\r?\n/), i;
+        for (i = 0; i < rows.length; i++) {
+            if (rows[i].indexOf("#EXT-X-MEDIA:") !== 0 || !/TYPE=AUDIO/.test(rows[i])) continue;
+            var group = (rows[i].match(/GROUP-ID="([^"]+)"/) || [])[1];
+            var uri = (rows[i].match(/URI="([^"]+)"/) || [])[1];
+            if (group && uri && (!audios[group] || /DEFAULT=YES/.test(rows[i]))) {
+                audios[group] = this.mediaUrl(uri, player, src);
+            }
+        }
+        for (i = 0; i < rows.length - 1; i++) {
+            var info = rows[i].trim();
+            if (info.indexOf("#EXT-X-STREAM-INF:") !== 0) continue;
+            var next = rows[i + 1].trim();
+            if (!next || next.charAt(0) === "#") continue;
+            var media = this.mediaUrl(next, player, src);
+            if (!media) continue;
+            var audio = (info.match(/AUDIO="([^"]+)"/) || [])[1];
+            out.push({
+                url: media,
+                height: Number((info.match(/RESOLUTION=\d+x(\d+)/) || [])[1]) || 0,
+                bandwidth: Number((info.match(/\bBANDWIDTH=(\d+)/) || [])[1]) || 0,
+                fps: Number((info.match(/FRAME-RATE=([\d.]+)/) || [])[1]) || 0,
+                audio: audio && audios[audio],
+            });
+        }
+        out.sort(function (a, b) {
+            return b.height - a.height || b.fps - a.fps || b.bandwidth - a.bandwidth;
+        });
+        return out;
+    }
+
+    async getVideoList(url) {
+        var path = this.local(String(url || "").split(/[?#]/)[0].replace(/\/$/, ""));
+        if (!/^\/video\/\d+$/.test(path)) throw new Error("Seleziona un video di LiveCamRips.");
+        var info = await this.videoPage(path);
+        var player = this.player(info.frame);
+        if (!player) throw new Error(this.notPlayable(info.frame));
+        var src, headers;
+        if (player.name === "Vidara") {
+            src = await this.vidaraSource(info.frame, player);
+            headers = this.getHeaders(info.frame);
+        } else {
+            var html = await this.request(player.embed || info.frame, this.getHeaders(), player.name);
+            src = this.source(html, player);
+            headers = this.getHeaders(player.origin + "/");
+        }
+        if (!src) throw new Error(player.name + ": nessun file MP4 o flusso HLS disponibile.");
+        headers["Origin"] = player.origin;
+        var pathMedia = src.split(/[?#]/)[0];
+        if (/\.mp4$/i.test(pathMedia)) {
+            return [{ url: src, originalUrl: src, quality: player.name + " · MP4", headers: headers }];
+        }
+        if (!/\.m3u8$/i.test(pathMedia)) throw new Error(player.name + ": formato video non riconosciuto.");
+
+        // L'estensione legge solo la master. La riproduzione e le richieste dei
+        // segmenti spettano al lettore nativo di Mangayomi.
+        var playlist = (await this.request(src, headers, player.name)).trim();
+        if (playlist.indexOf("#EXTM3U") !== 0) throw new Error(player.name + ": playlist HLS non valida.");
+        var variants = this.variants(playlist, src, player);
+        if (!variants.length && /#EXTINF:/.test(playlist)) {
+            return [{ url: src, originalUrl: src, quality: player.name + " · HLS", headers: headers }];
+        }
+        if (!variants.length) throw new Error(player.name + ": nessuna qualità video disponibile.");
+        var result = [], seen = {};
+        for (var v of variants) {
+            if (seen[v.url]) continue;
+            seen[v.url] = true;
+            var label = v.height ? v.height + "p" : "HLS";
+            var item = { url: v.url, originalUrl: v.url, quality: label + " · " + player.name, headers: headers };
+            if (v.audio) item.audios = [{ file: v.audio, label: "Audio" }];
+            result.push(item);
+            if (this.onTv() && player.name !== "Vidara") break;
+        }
+        return result;
+    }
+
+    getFilterList() {
+        var options = function (pairs) {
+            return pairs.map(function (p) {
+                return { type_name: "SelectOption", name: p[1], value: p[0] };
+            });
+        };
+        var initials = [["", "Usa la sezione"], ["0", "#"]];
+        for (var letter of "ABCDEFGHIJKLMNOPQRSTUVWXYZ") initials.push([letter, letter]);
+        return [
+            {
+                type_name: "HeaderFilter",
+                name: "Cerca un profilo per nome oppure scrivi #tag. Senza testo scegli una sezione o l’iniziale del profilo. Popolari mostra i video in evidenza.",
+            },
+            { type_name: "SelectFilter", name: "Sezione", state: 0, values: options(SECTIONS) },
+            { type_name: "SelectFilter", name: "Iniziale del profilo", state: 0, values: options(initials) },
+        ];
+    }
+
+    getSourcePreferences() {
+        return [{
+            key: ORDER_KEY,
+            listPreference: {
+                title: "Ordine dei video nei profili",
+                summary: "Usa l’ordine scelto per tutte le pagine del profilo.",
+                valueIndex: 0,
+                entries: ["Più recenti prima", "Più vecchi prima", "Più visti", "Più apprezzati"],
+                entryValues: ORDERS,
+            },
+        }];
+    }
+}

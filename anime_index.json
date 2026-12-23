@@ -438,5 +438,27 @@
     "additionalParams": "",
     "sourceCodeLanguage": 1,
     "notes": ""
+  },
+  {
+    "name": "LiveCamRips",
+    "id": 9284011653,
+    "baseUrl": "https://livecamrips.to",
+    "lang": "en",
+    "typeSource": "single",
+    "iconUrl": "https://livecamrips.to/ico/apple-touch-icon.png",
+    "dateFormat": "",
+    "dateFormatLocale": "",
+    "isNsfw": true,
+    "hasCloudflare": false,
+    "sourceCodeUrl": "https://raw.githubusercontent.com/adam72881/mangayomi-anime-extensions/main/src/livecamrips.js",
+    "apiUrl": "",
+    "version": "1.1.1",
+    "isManga": false,
+    "itemType": 1,
+    "isFullData": false,
+    "appMinVerReq": "0.5.0",
+    "additionalParams": "",
+    "sourceCodeLanguage": 1,
+    "notes": ""
   }
 ]
