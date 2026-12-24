@@ -10,7 +10,7 @@ const mangayomiSources = [
         "isNsfw": true,
         "hasCloudflare": true,
         "itemType": 1,
-        "version": "1.0.0",
+        "version": "1.0.1",
         "dateFormat": "",
         "dateFormatLocale": "",
         "pkgPath": "anime/src/it/xchina.js"
@@ -24,11 +24,19 @@ const PHOTO_URL = /^https:\/\/r2\.xchina\.download\/(?:[a-z0-9_-]+\/)*[a-z0-9_-]
 const WAIT_KEY = "xchina_retry_after";
 const SECTIONS = [
     { value: "new", name: "Ultimi video", path: "/videos/new" },
-    { value: "popular", name: "Popolari del momento", path: "/videos" },
+    { value: "popular", name: "In evidenza sul sito", path: "/videos" },
     { value: "cn", name: "Produzioni cinesi", path: "/video-category/cn" },
     { value: "movie", name: "Film", path: "/video-category/movie" },
     { value: "other", name: "Altri video", path: "/video-category/other" },
 ];
+
+// Le tre classifiche hanno lunghezze diverse. L'ordine per visualizzazioni
+// è quello dei collegamenti «观看最多» di ogni categoria, non quello dei recenti.
+const CHARTS = SECTIONS.filter(function (section) {
+    return ["cn", "movie", "other"].indexOf(section.value) >= 0;
+}).map(function (section) {
+    return { value: section.value, path: section.path, byViews: true };
+});
 
 class DefaultExtension extends MProvider {
     constructor() {
@@ -38,6 +46,8 @@ class DefaultExtension extends MProvider {
         this._queue = Promise.resolve();
         this._paused = 0;
         this._last = null;
+        this._chartSizes = {};
+        this._opening = {};
     }
 
     get isTV() {
@@ -143,11 +153,33 @@ class DefaultExtension extends MProvider {
             "XChina: completa la verifica richiesta dall’app nella Webview e riprova.");
     }
 
+    async waitFor(operation, step) {
+        // Alcuni ambienti JS non espongono i timer. In quel caso resta valido
+        // il limite del client nativo. Non avviare altri tentativi allo scadere.
+        if (typeof setTimeout !== "function" || typeof clearTimeout !== "function") return operation;
+        var timer;
+        try {
+            var deadline = new Promise(function (_, reject) {
+                timer = setTimeout(function () {
+                    var error = new Error("XChina: tempo scaduto durante " + step + ".");
+                    error.timedOut = true;
+                    reject(error);
+                }, 18000);
+            });
+            return await Promise.race([operation, deadline]);
+        } finally {
+            if (timer !== undefined) clearTimeout(timer);
+        }
+    }
+
     async request(url, headers) {
         // Una sola lettura per gli accessi contemporanei. Nessun nuovo tentativo automatico.
         if (this._pending[url]) return this._pending[url];
         var self = this;
-        var task = this._queue.then(function () { return self.read(url, headers); });
+        var task = this._queue.then(function () {
+            var step = url.indexOf(BASE + "/hls/") === 0 ? "la lettura della playlist" : "la lettura della pagina";
+            return self.waitFor(self.read(url, headers), step);
+        });
         this._pending[url] = task;
         this._queue = task.then(function () {}, function () {});
         try {
@@ -159,7 +191,7 @@ class DefaultExtension extends MProvider {
 
     path(section, query, page) {
         if (query) return "/search?q=" + encodeURIComponent(query) + "&type=video" + (page > 1 ? "&page=" + page : "");
-        return section.path + (page > 1 ? "/" + page : "");
+        return section.path + (page > 1 ? "/" + page : "") + (section.byViews ? "?sort=read" : "");
     }
 
     hasNext(doc, section, query, page) {
@@ -181,16 +213,15 @@ class DefaultExtension extends MProvider {
     async listing(page, section, query) {
         page = Math.max(1, Math.floor(Number(page) || 1));
         query = String(query || "").trim();
-        var popular = !query && section.value === "popular";
-        if (popular && page > 1) return { list: [], hasNextPage: false };
+        var featured = !query && section.value === "popular";
+        if (featured && page > 1) return { list: [], hasNextPage: false };
         var path = this.path(section, query, page);
         var html = await this.request(BASE + path, this.getHeaders());
         var doc = new Document(html);
         var root = doc.selectFirst("main");
         if (!root || !this.text(root)) throw new Error("XChina: pagina del catalogo non riconosciuta.");
-        if (popular) {
-            // La sezione dei popolari recenti ha locandine proprie. La classifica
-            // testuale non le contiene: non aprire una scheda per ogni titolo.
+        if (featured) {
+            // Il riquadro della home non è paginato. Rimane nel filtro In evidenza.
             var area = null;
             for (var group of root.select("section")) {
                 if (this.text(group.selectFirst("h2")) === "近期热门") {
@@ -198,7 +229,7 @@ class DefaultExtension extends MProvider {
                     break;
                 }
             }
-            if (!area) throw new Error("XChina: sezione dei popolari non trovata.");
+            if (!area) throw new Error("XChina: sezione in evidenza non trovata.");
             root = area;
         }
         var list = [], seen = {};
@@ -213,11 +244,67 @@ class DefaultExtension extends MProvider {
             seen[href] = true;
         }
         if (!list.length && !query && page === 1) throw new Error("XChina: nessuna scheda video riconosciuta.");
-        return { list: list, hasNextPage: !!list.length && !popular && this.hasNext(doc, section, query, page) };
+        var more = !!list.length && !featured && this.hasNext(doc, section, query, page);
+        if (section.byViews) {
+            // Non accettare una prima pagina ripetuta o un ordinamento perso.
+            var jump = doc.selectFirst("form[data-page-jump]");
+            var count = Number(this.attr(jump, "data-total"));
+            var current = Number(this.attr(jump, "data-current"));
+            var first = this.relative(this.attr(jump, "data-first"));
+            if (!list.length || first !== this.path(section, "", 1) || current !== page ||
+                !Number.isSafeInteger(count) || count < page || more !== (page < count)) {
+                throw new Error("XChina: paginazione dei più visti non riconosciuta.");
+            }
+            this.rememberSize(section, count);
+        }
+        return { list: list, hasNextPage: more };
+    }
+
+    // Mangayomi può ricreare l'estensione a ogni pagina. Salva solo il numero
+    // di pagine pubblicato dal sito, non titoli, URL o cronologia dell'utente.
+    chartSize(section) {
+        var key = section.value;
+        if (!this._chartSizes[key]) {
+            try {
+                var count = Number(new SharedPreferences().getString("xchina_pages_" + key, ""));
+                if (Number.isSafeInteger(count) && count > 0) this._chartSizes[key] = count;
+            } catch (e) {}
+        }
+        return this._chartSizes[key] || 0;
+    }
+
+    rememberSize(section, count) {
+        if (this.chartSize(section) === count) return;
+        this._chartSizes[section.value] = count;
+        try {
+            new SharedPreferences().setString("xchina_pages_" + section.value, String(count));
+        } catch (e) {}
     }
 
     async getPopular(page) {
-        return this.listing(page, SECTIONS[1], "");
+        // Alterna una pagina intera per sezione: Cina, film, altri video.
+        // Quando una classifica si esaurisce, proseguono le restanti senza salti.
+        var offset = Math.max(1, Math.floor(Number(page) || 1)) - 1;
+        var active = CHARTS.slice(), round = 1;
+        while (active.length) {
+            if (offset < active.length) {
+                var rows = await this.listing(round, active[offset], "");
+                var more = offset < active.length - 1 || active.some(s => this.chartSize(s) > round);
+                return { list: rows.list, hasNextPage: more };
+            }
+            // In scorrimento normale le lunghezze sono già note. Se si salta
+            // direttamente a una pagina, leggi solo le prime pagine mancanti.
+            var end = Infinity;
+            for (var section of active) {
+                if (!this.chartSize(section)) await this.listing(1, section, "");
+                end = Math.min(end, this.chartSize(section));
+            }
+            var rounds = Math.min(end - round + 1, Math.floor(offset / active.length));
+            offset -= rounds * active.length;
+            round += rounds;
+            active = active.filter(s => this.chartSize(s) >= round);
+        }
+        return { list: [], hasNextPage: false };
     }
 
     async getLatestUpdates(page) {
@@ -323,30 +410,71 @@ class DefaultExtension extends MProvider {
         return (await this.info(url)).detail;
     }
 
-    playlistQuality(body, appHls) {
+    variantUrl(master, raw) {
+        // La variante può essere relativa. Mantieni la query originale, senza
+        // decodificarla né trasferirla su un altro dominio o un altro video.
+        var folder = master.slice(0, master.lastIndexOf("/") + 1);
+        var path = this.relative(raw);
+        var url = path ? BASE + path : folder + raw.replace(/^\.\//, "");
+        var name = url.slice(folder.length);
+        if (url.indexOf(folder) !== 0 || url.split("?")[0] === master ||
+            !/^(?:[A-Za-z0-9_-]+\/)*[A-Za-z0-9_-][A-Za-z0-9_.-]*\.m3u8(?:\?[^\s#\\]*)?$/i.test(name)) {
+            throw new Error("XChina: indirizzo della traccia HLS non riconosciuto.");
+        }
+        return url;
+    }
+
+    choosePlaylist(body, master) {
         var playlist = String(body || "").trim();
         if (!/^#EXTM3U\b/.test(playlist)) throw new Error("XChina: il sito non ha restituito una playlist HLS.");
-        var maximum = 0, count = 0, variant = "";
+        var variant = "", best = null, segment = false, media = false, grouped = false;
         for (var raw of playlist.split(/\r?\n/)) {
             var line = raw.trim();
-            if (line.indexOf("#EXT-X-STREAM-INF:") === 0 || line.indexOf("#EXTINF:") === 0) {
-                variant = line;
+            if (!line) continue;
+            if (line[0] === "#") {
+                if (line.indexOf("#EXT-X-STREAM-INF:") === 0) variant = line;
+                if (line.indexOf("#EXTINF:") === 0) segment = true;
+                // Audio, sottotitoli o impostazioni comuni richiedono la master.
+                if (/^#EXT-X-(?:MEDIA|SESSION-KEY|DEFINE):/.test(line)) grouped = true;
                 continue;
             }
-            if (!variant || !line || line[0] === "#") continue;
-            var size = /\bRESOLUTION=\d+x(\d+)/i.exec(variant);
-            if (size) maximum = Math.max(maximum, Number(size[1]));
-            variant = "";
-            count++;
+            if (variant) {
+                var size = /\bRESOLUTION=\d+x(\d+)/i.exec(variant);
+                var rate = /(?:[:,])\s*BANDWIDTH=(\d+)/i.exec(variant);
+                var height = size ? Number(size[1]) : 0;
+                var bandwidth = rate ? Number(rate[1]) : 0;
+                if (!best || height > best.height || (height === best.height && bandwidth > best.bandwidth)) {
+                    best = { ref: line, height: height, bandwidth: bandwidth };
+                }
+                variant = "";
+            } else if (segment) {
+                media = true;
+                segment = false;
+            }
         }
-        if (!count) throw new Error("XChina: playlist vuota o incompleta.");
-        // Il master resta intero: la scelta della traccia e l'audio spettano al lettore HLS.
-        var mode = appHls ? "HLS app" : "HLS diretto";
-        var sizeLabel = maximum ? (count === 1 ? "" : "Auto fino a ") + maximum + "p · " : "";
-        return sizeLabel + mode + " · XChina";
+        if (!best && !media) throw new Error("XChina: playlist vuota o incompleta.");
+        if (!best) return { url: master, label: "" };
+        var label = best.height ? (grouped ? "Auto fino a " : "") + best.height + "p · " : "";
+        // Per i video con audio incluso, consegna al lettore la traccia effettiva
+        // già dichiarata dal sito, non una seconda richiesta alla stessa master.
+        return { url: grouped ? master : this.variantUrl(master, best.ref), label: label };
     }
 
     async getVideoList(url) {
+        var path = this.relative(url);
+        if (!VIDEO_PATH.test(path)) throw new Error("XChina: indirizzo della scheda non riconosciuto.");
+        if (this._opening[path]) return this._opening[path];
+        var task = this.openVideo(path);
+        this._opening[path] = task;
+        try {
+            return await task;
+        } finally {
+            // Il riferimento della variante può cambiare tra due riproduzioni.
+            delete this._opening[path];
+        }
+    }
+
+    async openVideo(url) {
         var page = await this.info(url);
         if (!page.master) throw new Error("XChina: questa scheda non offre una sorgente HLS compatibile.");
         var master = page.master;
@@ -367,24 +495,25 @@ class DefaultExtension extends MProvider {
             }
             throw e;
         }
+        var selected = this.choosePlaylist(manifest, master);
         var appHls = this.hasAppHls();
-        var quality = this.playlistQuality(manifest, appHls);
+        var quality = selected.label + (appHls ? "HLS app" : "HLS diretto") + " · XChina";
         if (!appHls) {
-            // Le versioni senza il servizio integrato usano il master originale.
-            return [{ url: master, originalUrl: master, quality: quality, headers: headers }];
+            return [{ url: selected.url, originalUrl: selected.url, quality: quality, headers: headers }];
         }
-        // Solo il servizio interno dell'app, mai un server esterno. Il lettore
-        // riceve il master pubblicato dal sito, senza modifiche alla playlist.
+        // Solo il servizio nativo di Mangayomi. La gestione delle risorse
+        // interne della playlist rimane interamente al lettore dell'app.
         var local;
         try {
-            local = await createHlsProxyUrl(master, headers);
+            local = await this.waitFor(createHlsProxyUrl(selected.url, headers), "l’avvio del servizio HLS");
         } catch (e) {
+            if (e && e.timedOut) throw e;
             throw new Error("XChina: impossibile avviare il lettore HLS integrato. Apri Webview nella scheda.");
         }
         if (typeof local !== "string" || !/^http:\/\/127\.0\.0\.1:\d{1,5}\//.test(local)) {
             throw new Error("XChina: servizio HLS dell’app non disponibile. Prova Webview.");
         }
-        return [{ url: local, originalUrl: master, quality: quality, headers: {} }];
+        return [{ url: local, originalUrl: selected.url, quality: quality, headers: {} }];
     }
 
     getFilterList() {

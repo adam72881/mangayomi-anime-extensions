@@ -14,7 +14,9 @@ const percorso = "/video/" + id;
 const link = base + percorso;
 const hls = "/hls/" + id + "/master.m3u8";
 const copertina = "https://r2.xchina.download/prove/locandina.webp";
-const playlist = "#EXTM3U\n#EXT-X-VERSION:3\n#EXT-X-STREAM-INF:BANDWIDTH=676095,RESOLUTION=1280x720\nindex.m3u8";
+const traccia = base + hls.replace("master.m3u8", "index.m3u8");
+const queryProva = "?esempio=caso%2Buno%3D&valore=due+tre";
+const playlist = "#EXTM3U\n#EXT-X-VERSION:3\n#EXT-X-STREAM-INF:BANDWIDTH=676095,RESOLUTION=1280x720\nindex.m3u8" + queryProva;
 
 function avvia(tv = false, memoria = new Map()) {
     class MProvider {}
@@ -43,7 +45,7 @@ function nodo(attributi = {}, testo = "", figli = {}) {
     };
 }
 
-function paginaElenco(contesto, successiva) {
+function paginaElenco(contesto, successiva, paginazione = null) {
     const scheda = nodo({ href: percorso }, "", {
         "img[src]": [nodo({ src: copertina, alt: "Viaggio" })],
     });
@@ -60,7 +62,11 @@ function paginaElenco(contesto, successiva) {
     });
     contesto.Document = class {
         constructor() {
-            return nodo({}, "", { main: [pagina], "a[href]": [nodo({ href: successiva })] });
+            return nodo({}, "", {
+                main: [pagina],
+                "a[href]": successiva ? [nodo({ href: successiva })] : [],
+                "form[data-page-jump]": paginazione ? [nodo(paginazione)] : [],
+            });
         }
     };
 }
@@ -101,7 +107,106 @@ test("XChina: voce indipendente, ID univoco e dati allineati", () => {
     assert.equal(est.getSourcePreferences().length, 0);
 });
 
-test("XChina: popolari e recenti con copertine, una richiesta a pagina e nessuna per i singoli video", async () => {
+function sezione(contesto, scelta) {
+    const filtri = contesto.est.getFilterList();
+    const filtro = filtri.find(f => f.name === "Sezione");
+    filtro.state = filtro.values.findIndex(x => x.value === scelta);
+    assert.ok(filtro.state >= 0);
+    return filtri;
+}
+
+function classifica(contesto, url, lunghezze) {
+    const percorso = new URL(url);
+    assert.equal(percorso.origin, base);
+    assert.equal(percorso.search, "?sort=read");
+    const match = /^\/video-category\/(cn|movie|other)(?:\/(\d+))?$/.exec(percorso.pathname);
+    assert.ok(match);
+    const nome = match[1];
+    const numero = Number(match[2] || 1);
+    const totale = lunghezze[nome];
+    assert.ok(numero >= 1 && numero <= totale);
+    const radice = "/video-category/" + nome;
+    const successiva = numero < totale ? radice + "/" + (numero + 1) + "?sort=read" : "";
+    paginaElenco(contesto, successiva, {
+        "data-first": radice + "?sort=read",
+        "data-current": String(numero),
+        "data-total": String(totale),
+    });
+    return { statusCode: 200, body: "Classifica" };
+}
+
+test("XChina: scorrimento completo dei più visti, una richiesta per pagina anche al cambio di sezione", async () => {
+    for (const tv of [false, true]) {
+        const memoria = new Map();
+        const lunghezze = { cn: 671, movie: 5, other: 8 };
+        const attese = [];
+        for (let p = 1; p <= Math.max(...Object.values(lunghezze)); p++) {
+            for (const [nome, limite] of Object.entries(lunghezze)) {
+                if (p > limite) continue;
+                const suffisso = p === 1 ? "" : "/" + p;
+                attese.push(base + "/video-category/" + nome + suffisso + "?sort=read");
+            }
+        }
+        const chiamate = [];
+        let contesto;
+        for (let numero = 1; numero <= attese.length; numero++) {
+            // Il cambio di istanza non deve far ripartire la lista da pagina uno.
+            if (numero <= 5 || numero % 100 === 0) {
+                contesto = avvia(tv, memoria);
+                contesto.est.client.get = async url => {
+                    chiamate.push(url);
+                    return classifica(contesto, url, lunghezze);
+                };
+            }
+            const risultato = await contesto.est.getPopular(numero);
+            assert.equal(risultato.hasNextPage, numero < attese.length);
+            assert.equal(risultato.list.length, 1);
+            assert.equal(risultato.list[0].imageUrl, copertina);
+            assert.equal(risultato.list[0].link, link);
+        }
+        assert.equal((await contesto.est.getPopular(attese.length + 1)).list.length, 0);
+        assert.deepEqual(chiamate, attese);
+        assert.equal(new Set(chiamate).size, 684);
+        assert.ok([...memoria.values()].every(x => /^\d+$/.test(x)));
+    }
+});
+
+test("XChina: salto diretto, lunghezze variabili e nessuna richiesta simultanea", async () => {
+    const contesto = avvia();
+    const richieste = [];
+    let attive = 0;
+    contesto.est.client.get = async url => {
+        richieste.push(url);
+        assert.equal(++attive, 1);
+        await Promise.resolve();
+        attive--;
+        return classifica(contesto, url, { cn: 3, movie: 1, other: 5 });
+    };
+    const ultima = await contesto.est.getPopular(9);
+    assert.equal(ultima.hasNextPage, false);
+    assert.equal(ultima.list.length, 1);
+    assert.deepEqual(richieste, [
+        base + "/video-category/cn?sort=read",
+        base + "/video-category/movie?sort=read",
+        base + "/video-category/other?sort=read",
+        base + "/video-category/other/5?sort=read",
+    ]);
+    assert.equal((await contesto.est.getPopular(6)).hasNextPage, true);
+    assert.equal(richieste.at(-1), base + "/video-category/cn/3?sort=read");
+});
+
+test("XChina: non ripete una classifica se il sito restituisce una pagina o un ordine errato", async () => {
+    const contesto = avvia();
+    contesto.est.client.get = async () => {
+        paginaElenco(contesto, "/video-category/cn/2?sort=read", {
+            "data-first": "/video-category/cn", "data-current": "1", "data-total": "6",
+        });
+        return { statusCode: 200, body: "Pagina diversa" };
+    };
+    await assert.rejects(contesto.est.getPopular(1), /paginazione/);
+});
+
+test("XChina: In evidenza conserva la selezione della home, i recenti restano separati e paginati", async () => {
     for (const tv of [false, true]) {
         const contesto = avvia(tv);
         const { est } = contesto;
@@ -111,13 +216,14 @@ test("XChina: popolari e recenti con copertine, una richiesta a pagina e nessuna
             richieste.push(url);
             return { statusCode: 200, body: "Elenco" };
         };
-        const classifica = await est.getPopular(1);
-        assert.equal(classifica.list.length, 1);
-        assert.equal(classifica.list[0].name, "Viaggio");
-        assert.equal(classifica.list[0].imageUrl, copertina);
-        assert.equal(classifica.list[0].link, link);
-        assert.equal(classifica.hasNextPage, false);
-        assert.equal((await est.getPopular(2)).list.length, 0);
+        const filtro = sezione(contesto, "popular");
+        const evidenza = await est.search("", 1, filtro);
+        assert.equal(evidenza.list.length, 1);
+        assert.equal(evidenza.list[0].name, "Viaggio");
+        assert.equal(evidenza.list[0].imageUrl, copertina);
+        assert.equal(evidenza.list[0].link, link);
+        assert.equal(evidenza.hasNextPage, false);
+        assert.equal((await est.search("", 2, filtro)).list.length, 0);
         assert.equal((await est.getLatestUpdates(1)).hasNextPage, true);
         assert.equal((await est.getLatestUpdates(2)).hasNextPage, false);
         assert.deepEqual(richieste, [base + "/videos", base + "/videos/new", base + "/videos/new/2"]);
@@ -162,7 +268,7 @@ test("XChina: scheda e Webview conservano l’indirizzo della pagina, il master 
     assert.ok(!JSON.stringify(scheda).includes(".m3u8"));
     const video = await est.getVideoList(scheda.chapters[0].url);
     assert.equal(video.length, 1);
-    assert.equal(video[0].url, base + hls);
+    assert.equal(video[0].url, traccia + queryProva);
     assert.match(scheda.description, /^HLS diretto:/);
     assert.equal(video[0].quality, "720p · HLS diretto · XChina");
     assert.equal(richieste[1].headers.Referer, link);
@@ -187,11 +293,11 @@ test("XChina: il servizio nativo riceve solo la playlist pubblicata e non viene 
         const video = await contesto.est.getVideoList(link);
         assert.equal(video[0].quality, tv ? "HLS · XChina" : "720p · HLS app · XChina");
         assert.equal(video[0].url, tv ? base + hls : locale);
-        assert.equal(video[0].originalUrl, base + hls);
+        assert.equal(video[0].originalUrl, tv ? base + hls : traccia + queryProva);
         assert.equal(servizio.length, tv ? 0 : 1);
         assert.equal(richieste.length, tv ? 1 : 2);
         if (!tv) {
-            assert.equal(servizio[0].url, base + hls);
+            assert.equal(servizio[0].url, traccia + queryProva);
             assert.equal(servizio[0].headers.Referer, link);
             assert.equal(richieste[1].headers.Referer, link);
             assert.equal(servizio[0].headers["User-Agent"], richieste[1].headers["User-Agent"]);
@@ -301,6 +407,108 @@ test("XChina: la qualità riporta il percorso effettivo anche quando il servizio
     delete contesto.createHlsProxyUrl;
     const elenco = await contesto.est.getVideoList(scheda.chapters[0].url);
     assert.equal(elenco[0].quality, "720p · HLS diretto · XChina");
-    assert.equal(elenco[0].url, base + hls);
+    assert.equal(elenco[0].url, traccia + queryProva);
     assert.deepEqual(richieste.map(r => r.url), [link, base + hls]);
+});
+
+test("XChina: usa la risoluzione massima e conserva la query senza riscriverla", async () => {
+    const { est } = avvia();
+    const master = base + hls;
+    const dati = [
+        "#EXTM3U",
+        "#EXT-X-STREAM-INF:BANDWIDTH=6000000,RESOLUTION=1280x720",
+        "index.m3u8?prova=prima",
+        "#EXT-X-STREAM-INF:BANDWIDTH=3500000,RESOLUTION=1920x1080",
+        "index.m3u8?prova=seconda",
+        "#EXT-X-STREAM-INF:BANDWIDTH=3900000,RESOLUTION=1920x1080",
+        "# Commento di prova",
+        "index.m3u8" + queryProva,
+        "#EXT-X-STREAM-INF:BANDWIDTH=1000000,RESOLUTION=854x480",
+        "index.m3u8?prova=ultima",
+    ].join("\r\n");
+    const scelta = est.choosePlaylist(dati, master);
+    assert.equal(scelta.url, traccia + queryProva);
+    assert.equal(scelta.label, "1080p · ");
+    for (const riferimento of [traccia, new URL(traccia).pathname, "./index.m3u8", "index.m3u8"]) {
+        const url = est.choosePlaylist(playlist.replace("index.m3u8", riferimento), master).url;
+        assert.equal(url, traccia + queryProva);
+    }
+});
+
+test("XChina: preserva la master se l'audio è separato e riconosce una playlist multimediale", () => {
+    const { est } = avvia();
+    const master = base + hls;
+    const audio = '#EXT-X-MEDIA:TYPE=AUDIO,GROUP-ID="audio",NAME="it",URI="audio.m3u8"';
+    const multipla = playlist.replace("#EXTM3U", "#EXTM3U\n" + audio);
+    assert.equal(est.choosePlaylist(multipla, master).url, master);
+    assert.equal(est.choosePlaylist("#EXTM3U\n#EXTINF:6,\nprova.ts\n#EXT-X-ENDLIST", master).url, master);
+    assert.throws(() => est.choosePlaylist("#EXTM3U\n#EXTINF:4,", master), /incompleta/);
+});
+
+test("XChina: rifiuta varianti estranee, ambigue o ricorsive", () => {
+    const { est } = avvia();
+    for (const variante of [
+        "https://example.invalid/index.m3u8", "//example.invalid/index.m3u8", "../index.m3u8",
+        "master.m3u8", "./master.m3u8", "file.html", "javascript:void(0)",
+        traccia.replace(id, "f".repeat(13)), "index.m3u8#frammento",
+    ]) {
+        const dati = playlist.replace("index.m3u8", variante);
+        assert.throws(() => est.choosePlaylist(dati, base + hls), /traccia HLS/);
+    }
+});
+
+test("XChina: un doppio tocco usa un solo avvio; alla riapertura la variante viene riletta", async () => {
+    const contesto = avvia();
+    const richieste = paginaVideo(contesto);
+    const { est } = contesto;
+    const effettive = [];
+    const lettura = est.client.get;
+    let aperture = 0;
+    est.client.get = async (url, headers) => {
+        const risposta = await lettura(url, headers);
+        if (url === base + hls) risposta.body = playlist.replace(queryProva, "?lettura=" + (++aperture));
+        return risposta;
+    };
+    contesto.createHlsProxyUrl = async url => {
+        effettive.push(url);
+        return "http://127.0.0.1:42000/prova/playlist.m3u8";
+    };
+    await Promise.all([est.getVideoList(link), est.getVideoList(percorso)]);
+    assert.deepEqual(effettive, [traccia + "?lettura=1"]);
+    await est.getVideoList(link);
+    assert.deepEqual(effettive, [traccia + "?lettura=1", traccia + "?lettura=2"]);
+    assert.deepEqual(richieste.map(r => r.url), [link, base + hls, base + hls]);
+});
+
+test("XChina: i timer fermano l'attesa JS senza generare nuove richieste di rete", async () => {
+    for (const punto of ["playlist", "servizio"]) {
+        const contesto = avvia();
+        const { est } = contesto;
+        const richieste = paginaVideo(contesto);
+        await est.getDetail(link);
+        const lettura = est.client.get;
+        const attese = [];
+        contesto.setTimeout = (fn, durata) => {
+            attese.push(durata);
+            return setTimeout(fn, 4);
+        };
+        contesto.clearTimeout = clearTimeout;
+        const bloccata = () => new Promise(() => {});
+        if (punto === "playlist") {
+            est.client.get = async (url, headers) => {
+                await lettura(url, headers);
+                return bloccata();
+            };
+        } else {
+            contesto.createHlsProxyUrl = bloccata;
+        }
+        await assert.rejects(est.getVideoList(link), new RegExp("tempo scaduto.*" + punto));
+        assert.deepEqual(richieste.map(r => r.url), [link, base + hls]);
+        assert.ok(attese.length > 0 && attese.every(ms => ms === 18000));
+        assert.equal(Object.keys(est._pending).length, 0);
+        assert.equal(Object.keys(est._opening).length, 0);
+        est.client.get = lettura;
+        delete contesto.createHlsProxyUrl;
+        assert.equal((await est.getVideoList(link))[0].url, traccia + queryProva);
+    }
 });
