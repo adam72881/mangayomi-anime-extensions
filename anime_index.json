@@ -482,5 +482,27 @@
     "additionalParams": "",
     "sourceCodeLanguage": 1,
     "notes": "SifangKTV: parole chiave in italiano sul dispositivo. Per tradurre interi titoli, descrizioni e tag scegli Italiano completo nelle preferenze: il testo viene inviato a Google Translate. 98T su telefono: lascia vuoto Server Stremio per provare il lettore locale o importa il magnet in Biblioteca. Il P2P può esporre il tuo IP ai peer."
+  },
+  {
+    "name": "XChina",
+    "id": 9284011657,
+    "baseUrl": "https://xchina.co",
+    "lang": "it",
+    "typeSource": "single",
+    "iconUrl": "https://xchina.co/assets/img/favicon.png",
+    "dateFormat": "",
+    "dateFormatLocale": "",
+    "isNsfw": true,
+    "hasCloudflare": true,
+    "sourceCodeUrl": "https://raw.githubusercontent.com/adam72881/mangayomi-anime-extensions/main/src/xchina.js",
+    "apiUrl": "",
+    "version": "1.0.0",
+    "isManga": false,
+    "itemType": 1,
+    "isFullData": false,
+    "appMinVerReq": "0.5.0",
+    "additionalParams": "",
+    "sourceCodeLanguage": 1,
+    "notes": "Estensione autonoma di prova. Catalogo video, schede e ricerca. Riproduzione HLS sperimentale: in caso di errore apri Webview nella scheda su iPhone o Android. Su Tizen la Webview non è disponibile."
   }
 ]
