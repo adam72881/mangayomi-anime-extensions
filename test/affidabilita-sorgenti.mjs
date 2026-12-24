@@ -192,45 +192,132 @@ test("JAV Guru: continuazione da un link paginato, un solo tentativo per playlis
     }
 });
 
-test("LiveCamRips: una copertina, lettura progressiva e nessuna apertura anticipata dei video", async () => {
+// Un profilo simulato con le schede scritte come sul sito e un orologio finto:
+// serve a misurare il ritmo delle letture senza attendere davvero.
+function profiloRips(video, { memoria = new Map(), tv = false, preferenze = {}, rifiuti = () => false } = {}) {
+    const motore = carica("livecamrips", tv, memoria);
+    const { est } = motore;
+    for (const [chiave, valore] of Object.entries(preferenze)) memoria.set(chiave, valore);
+    const percorso = "/model/7/nome";
+    const perPagina = 4;
+    const scheda = id => `<div class="col mb-5 jc-caption"> <figure class="tm-video-item" video-id="${id}">
+        <a href="https://livecamrips.to/video/${id}"> <img src="https://esempio.invalid/${id}.jpg" data-thumb-id="${id}">
+        <figcaption class="d-flex"> <span class="tm-bg-dark"> 01:0${id % 10}:20 </span> </figcaption> </a> </figure>
+        <div class="tm-text-gray"> <a href="https://livecamrips.to${percorso}"><span>nome</span></a> <span>2026-01-02 03:04</span> </div>
+        <div class="tm-text-gray"> <a href="https://livecamrips.to/website/Cam4"> <span>Cam4</span> </a>
+        <a href="https://livecamrips.to/category/Female"> <span>Female</span> </a> </div> </div>`;
+    const stato = { ora: 1.8e12, richieste: [], video };
+    const totale = () => Math.max(1, Math.ceil(stato.video.length / perPagina));
+    const pagina = n => stato.video.slice((n - 1) * perPagina, n * perPagina);
+    vm.runInContext("Date", motore).now = () => stato.ora;
+    motore.setTimeout = (fn, ms) => { stato.ora += ms; setImmediate(fn); };
+    est.page = async path => {
+        stato.richieste.push([stato.ora, path]);
+        return { selectFirst: s => s === "h1" ? { text: "nome" } : s === "small" ? { text: `Page 1 of ${totale()}` } : null };
+    };
+    est.rows = () => pagina(1).map(id => ({ id: String(id), date: "2026-01-02 03:04", duration: `01:0${id % 10}:20`,
+        site: "Cam4", category: "Female", name: "nome", imageUrl: est.thumbnail(id) }));
+    est.client.get = async url => {
+        stato.richieste.push([stato.ora, url.replace("https://livecamrips.to", "")]);
+        if (rifiuti(stato)) return { statusCode: 429, headers: {}, body: "" };
+        const numero = Number(url.split("/").pop().split("?")[0]);
+        return { statusCode: 200, body: "<h1>nome</h1>" + pagina(numero).map(scheda).join("") };
+    };
+    return { est, stato, memoria, apri: () => est.getDetail(percorso) };
+}
+
+const elencoVideo = (quanti, primo = 5000) => Array.from({ length: quanti }, (_, i) => primo - i);
+const idEpisodi = scheda => Array.from(scheda.chapters, c => Number(c.url.split("/").pop()));
+
+test("LiveCamRips: carica tutto il profilo nell'ordine del sito, senza superare il ritmo accettato", async () => {
     for (const tv of [false, true]) {
-        const memoria = new Map();
-        const percorso = "/model/1/nome";
-        const pagine = [];
-        function profili() {
-            const { est } = carica("livecamrips", tv, memoria);
-            est.page = async path => {
-                pagine.push(path);
-                const gruppo = path === "/models";
-                const numero = path === percorso ? 1 : Number(path.split("/").pop());
-                return {
-                    gruppo, numero,
-                    selectFirst(s) {
-                        if (s === "h1") return { text: "nome" };
-                        if (s === "small") return { text: "Page 1 of 5" };
-                        if (s !== "a.tm-btn-next" || gruppo || numero >= 5) return null;
-                        return { attr: k => k === "href" ? percorso + "/" + (numero + 1) : "" };
-                    },
-                };
-            };
-            est.rows = doc => doc.gruppo
-                ? [{ name: "nome", link: percorso, imageUrl: est.thumbnail(99), coverId: "99" }]
-                : [{ id: String(doc.numero), name: "nome", imageUrl: est.thumbnail(doc.numero) }];
-            return est;
-        }
-        const popolari = await profili().getPopular(1);
-        const copertina = popolari.list[0];
-        assert.ok(copertina.link.endsWith(percorso));
-        const prima = await profili().getDetail(copertina.link);
-        assert.equal(prima.imageUrl, copertina.imageUrl);
-        assert.equal(prima.chapters.length, tv ? 3 : 4);
-        const completa = await profili().getDetail(copertina.link);
-        assert.equal(new Set(completa.chapters.map(c => c.url)).size, 5);
-        assert.ok(!pagine.some(p => p.includes("/video/")));
-        const incollato = await profili().search(copertina.link + "/2", 1, []);
-        assert.equal(incollato.list.length, 1);
-        assert.equal(incollato.list[0].link, copertina.link);
+        const video = elencoVideo(230);
+        const { stato, apri } = profiloRips(video, { tv });
+        const scheda = await apri();
+        assert.deepEqual(idEpisodi(scheda), video);
+        assert.equal(scheda.description, "230 video");
+        assert.equal(scheda.chapters[0].name, "2026-01-02 03:04 · Cam4 · 01:00:20");
+        assert.equal(scheda.chapters.at(-1).name, scheda.chapters.find(c => c.url.endsWith("/" + video.at(-1))).name);
+        // Il nome della categoria è quello del filtro, così l'app li abbina.
+        assert.deepEqual(Array.from(scheda.genre), ["Cam4", "Donne"]);
+        const tempi = stato.richieste.map(r => r[0]);
+        for (const t of tempi) assert.ok(tempi.filter(x => x >= t && x < t + 10000).length <= 13);
+        assert.ok(!stato.richieste.some(r => r[1].includes("/video/")));
+        assert.equal(new Set(stato.richieste.map(r => r[1])).size, 58);
     }
+});
+
+test("LiveCamRips: un profilo piccolo arriva intero in un solo gruppo di letture", async () => {
+    const video = elencoVideo(46);
+    const { stato, apri } = profiloRips(video);
+    const inizio = stato.ora;
+    assert.deepEqual(idEpisodi(await apri()), video);
+    assert.equal(stato.richieste.length, 12);
+    assert.ok(stato.ora - inizio < 1000);
+});
+
+test("LiveCamRips: un profilo enorme si ferma a un minuto e riprende da lì, anche con un'altra istanza", async () => {
+    const video = elencoVideo(640);
+    const memoria = new Map();
+    const prima = profiloRips(video, { memoria });
+    const inizio = prima.stato.ora;
+    const parziale = await prima.apri();
+    assert.ok(prima.stato.ora - inizio <= 60000);
+    const lette = parziale.chapters.length / 4;
+    assert.ok(lette >= 65 && lette <= 75, "pagine lette in un minuto: " + lette);
+    assert.match(parziale.description, new RegExp(`^${lette * 4} video su circa 640\\nAggiorna la scheda`));
+    const dopo = profiloRips(video, { memoria });
+    assert.deepEqual(idEpisodi(await dopo.apri()), video);
+    // La prima pagina viene sempre controllata, le altre già lette no.
+    assert.ok(dopo.stato.richieste.filter(r => /\/nome\/\d+$/.test(r[1])).length <= 160 - lette + 1);
+    const veloce = await profiloRips(video, { preferenze: { livecamrips_profile_load: "fast" } }).apri();
+    assert.equal(veloce.chapters.length, 12 * 4);
+});
+
+test("LiveCamRips: i video nuovi si uniscono con una sola lettura, senza perdere o ripetere gli altri", async () => {
+    const memoria = new Map();
+    const video = elencoVideo(100);
+    await profiloRips(video, { memoria }).apri();
+    const nuovi = [5003, 5002, 5001].concat(video);
+    const aggiornato = profiloRips(nuovi, { memoria });
+    assert.deepEqual(idEpisodi(await aggiornato.apri()), nuovi);
+    assert.equal(aggiornato.stato.richieste.length, 1);
+    // Più novità di una pagina intera: non c'è più un punto in comune e rilegge.
+    const molti = elencoVideo(108, 5008);
+    const riletto = profiloRips(molti, { memoria });
+    assert.deepEqual(idEpisodi(await riletto.apri()), molti);
+    assert.equal(riletto.stato.richieste.length, 27);
+});
+
+test("LiveCamRips: dopo un 429 aspetta e riprova una volta, poi conserva quanto letto", async () => {
+    const video = elencoVideo(120);
+    let blocchi = 1;
+    const ripreso = profiloRips(video, { rifiuti: s => s.richieste.length === 9 && blocchi-- > 0 });
+    const inizio = ripreso.stato.ora;
+    assert.deepEqual(idEpisodi(await ripreso.apri()), video);
+    assert.ok(ripreso.stato.ora - inizio >= 15000);
+
+    const memoria = new Map();
+    const fermato = profiloRips(video, { memoria, rifiuti: s => s.richieste.length > 8 });
+    const parziale = await fermato.apri();
+    const letti = idEpisodi(parziale);
+    assert.ok(letti.length >= 4 && letti.length < video.length);
+    assert.deepEqual(letti, video.slice(0, letti.length));
+    assert.match(parziale.description, /Mi sono fermato a pagina \d+ di 30\. .*HTTP 429/);
+    // Il blocco dura pochi secondi e la lettura riprende dal punto salvato.
+    memoria.delete("livecamrips_retry_at");
+    const dopo = profiloRips(video, { memoria });
+    assert.deepEqual(idEpisodi(await dopo.apri()), video);
+    assert.ok(dopo.stato.richieste.length <= 31 - letti.length / 4 + 1);
+});
+
+test("LiveCamRips: copertina del profilo stabile e link paginato riconosciuto", async () => {
+    const memoria = new Map([["livecamrips_profile_covers", JSON.stringify([["7", "99"]])]]);
+    const { est, apri } = profiloRips(elencoVideo(6), { memoria });
+    assert.equal((await apri()).imageUrl, est.thumbnail(99));
+    const incollato = await est.search("https://livecamrips.to/model/7/nome/2", 1, []);
+    assert.equal(incollato.list.length, 1);
+    assert.equal(incollato.list[0].link, "https://livecamrips.to/model/7/nome");
 });
 
 // Nodi minimi con la struttura delle schede del sito: la copertina apre un

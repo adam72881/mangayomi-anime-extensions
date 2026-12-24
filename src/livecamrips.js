@@ -8,7 +8,7 @@ const mangayomiSources = [
         "typeSource": "single",
         "isNsfw": true,
         "itemType": 1,
-        "version": "1.2.1",
+        "version": "1.3.0",
         "dateFormat": "",
         "dateFormatLocale": "",
         "pkgPath": "anime/src/it/livecamrips.js",
@@ -23,6 +23,11 @@ const COVER_KEY = "livecamrips_profile_covers";
 const PROGRESS_KEY = "livecamrips_profile_pages";
 const SHOWN_KEY = "livecamrips_shown_profiles";
 const PAUSE_KEY = "livecamrips_retry_at";
+const LOAD_KEY = "livecamrips_profile_load";
+// Il sito accetta una dozzina di pagine ogni 10 secondi, poi risponde 429 e si
+// riapre dopo pochi secondi. Con una pagina ogni 0,85 s non ha mai rifiutato.
+const BURST = 11;
+const PACE = 850;
 const ORDERS = ["newest", "oldest", "views", "likes"];
 const SECTIONS = [
     ["/category/Featured", "Video in evidenza"],
@@ -82,6 +87,14 @@ class DefaultExtension extends MProvider {
         return ORDERS[Number(choice)] || "newest";
     }
 
+    fastLoad() {
+        var choice;
+        try {
+            choice = new SharedPreferences().get(LOAD_KEY);
+        } catch (e) {}
+        return choice === "fast" || Number(choice) === 1;
+    }
+
     local(url) {
         var path = String(url || "").trim().replace(/^https:\/\/livecamrips\.to(?=\/)/i, "");
         if (!/^\/(?!\/)/.test(path) || /[\\\s#]|\/\.\.?(?:\/|$)/.test(path)) return "";
@@ -98,7 +111,7 @@ class DefaultExtension extends MProvider {
             var headers = response && response.headers || {};
             var value = String(headers["retry-after"] || headers["Retry-After"] || "");
             var until = /^\d+$/.test(value) ? Date.now() + Number(value) * 1000 : Date.parse(value);
-            if (!(until > Date.now())) until = Date.now() + 60000;
+            if (!(until > Date.now())) until = Date.now() + (name === "LiveCamRips" ? 15000 : 60000);
             if (name === "LiveCamRips") {
                 this._pause = until;
                 this.writeStore(PAUSE_KEY, String(until));
@@ -153,6 +166,13 @@ class DefaultExtension extends MProvider {
         return body;
     }
 
+    pageHeaders() {
+        var headers = this.getHeaders();
+        headers["Accept"] = "text/html,application/xhtml+xml";
+        headers["Accept-Language"] = "en-US,en;q=0.9";
+        return headers;
+    }
+
     // Una sola lettura per indirizzo, anche se l'app apre più volte la stessa scheda.
     async page(path) {
         if (!path || path !== this.local(path)) throw new Error("Indirizzo LiveCamRips non valido.");
@@ -163,10 +183,7 @@ class DefaultExtension extends MProvider {
             if (pause > Date.now()) {
                 throw new Error("LiveCamRips ha limitato le richieste. Riprova tra " + Math.ceil((pause - Date.now()) / 1000) + " s.");
             }
-            var headers = self.getHeaders();
-            headers["Accept"] = "text/html,application/xhtml+xml";
-            headers["Accept-Language"] = "en-US,en;q=0.9";
-            var html = await self.request(BASE + path, headers, "LiveCamRips");
+            var html = await self.request(BASE + path, self.pageHeaders(), "LiveCamRips");
             var doc = new Document(html);
             if (!doc.selectFirst("h1")) throw new Error("LiveCamRips non ha restituito la pagina richiesta.");
             return doc;
@@ -473,84 +490,147 @@ class DefaultExtension extends MProvider {
         this.writeStore(PROGRESS_KEY, JSON.stringify(saved));
     }
 
-    progress(key, first) {
-        var old = this.history().filter(function (v) { return v && v.key === key; })[0];
-        if (!old || old.first !== first || !Array.isArray(old.rows)) return null;
-        if (old.next && !/^\/\d+(?:\?sort=(?:newest|oldest|views|likes))?$/.test(old.next)) return null;
-        // La pagina iniziale viene controllata a ogni apertura. Se è cambiato
-        // l'elenco si riparte dalla prima, altrimenti si prosegue su Aggiorna.
-        var age = Date.now() - old.time;
-        if (!(age >= 0 && age < (old.next ? 86400000 : 21600000))) return null;
-        return old;
+    // Le pagine dopo la prima si leggono dal testo. Un profilo può averne più di
+    // cento e passare ogni scheda dal DOM dell'app bloccherebbe lo schermo.
+    compactRows(html) {
+        var rows = [], seen = {};
+        for (var part of html.split(/<div\b[^>]*\bjc-caption\b/).slice(1)) {
+            var video = /<a\b[^>]*\bhref="(?:https:\/\/livecamrips\.to)?\/video\/(\d+)"/.exec(part);
+            if (!video || seen[video[1]]) continue;
+            seen[video[1]] = true;
+            var row = [video[1]];
+            for (var pattern of [
+                /(\d{4}-\d{2}-\d{2} \d{2}:\d{2})/,
+                /<figcaption\b[^>]*>\s*<span\b[^>]*>([\s\S]*?)<\/span>/,
+                /<a\b[^>]*\/website\/[^>]*>([\s\S]*?)<\/a>/,
+                /<a\b[^>]*\/category\/[^>]*>([\s\S]*?)<\/a>/,
+            ]) {
+                var match = pattern.exec(part);
+                row.push(match ? match[1].replace(/<[^>]*>/g, " ").replace(/\s+/g, " ").trim() : "");
+            }
+            rows.push(row);
+        }
+        return rows;
     }
 
-    profileNext(doc, path, page) {
-        var next = this.nextPage(doc);
-        if (!next || next.indexOf(path + "/") !== 0) return "";
-        var suffix = next.slice(path.length);
-        if (!/^\/\d+(?:\?sort=(?:newest|oldest|views|likes))?$/.test(suffix)) return "";
-        return parseInt(suffix.slice(1), 10) === page + 1 ? suffix : "";
+    // Riprende un profilo già letto. In ordine di data i video nuovi sono in cima:
+    // basta unirli, senza rileggere tutto il profilo a ogni aggiornamento.
+    progress(key, first, total, order) {
+        var old = this.history().filter(function (v) { return v && v.key === key; })[0];
+        if (!old || !Array.isArray(old.rows) || !old.rows.length || !first.length) return null;
+        var age = Date.now() - (old.since || old.time || 0);
+        // Ogni due settimane riparte da capo, così spariscono i video rimossi.
+        if (!(age >= 0 && age < 1209600000)) return null;
+        var known = {};
+        for (var row of old.rows) known[row[0]] = true;
+        if (order !== "newest") {
+            // Per visite e apprezzamenti l'ordine cambia: vale solo se è lo stesso.
+            if (old.first !== first[0][0] || age > 86400000) return null;
+            return { key: key, first: old.first, since: old.since || old.time, total: total, page: Math.min(old.page, total), rows: old.rows.slice() };
+        }
+        var fresh = first.findIndex(function (r) { return known[r[0]]; });
+        if (fresh < 0) return null;
+        var rows = first.slice(0, fresh).concat(old.rows);
+        var page = old.page >= old.total ? total : Math.max(1, Math.min(total, Math.floor(rows.length / first.length)) - 1);
+        return { key: key, first: first[0][0], since: old.since || old.time, total: total, page: page, rows: rows };
+    }
+
+    wait(ms) {
+        return new Promise(function (resolve) { setTimeout(resolve, Math.max(0, ms)); });
+    }
+
+    // Al primo errore non partono altre letture.
+    async readTogether(paths) {
+        var self = this, results = [], next = 0, failed = false;
+        var worker = async function () {
+            while (!failed && next < paths.length) {
+                var index = next++;
+                try {
+                    results[index] = { rows: self.compactRows(await self.request(BASE + paths[index], self.pageHeaders(), "LiveCamRips")) };
+                } catch (e) {
+                    results[index] = { error: e };
+                    failed = true;
+                }
+            }
+        };
+        await Promise.all([worker(), worker(), worker(), worker()]);
+        return results;
+    }
+
+    // Legge le pagine mancanti al passo accettato dal sito. Salva ogni dieci
+    // pagine: uscendo dalla scheda non si perde quanto già letto.
+    async loadProfile(state, path, order, limit) {
+        var started = Date.now(), first = state.page, retried = false, known = {};
+        var timed = typeof setTimeout === "function";
+        for (var row of state.rows) known[row[0]] = true;
+        while (state.page < state.total) {
+            // Se quel che manca sta in un gruppo lo chiede insieme, altrimenti una
+            // pagina alla volta. Senza timer non può regolare il passo: un gruppo e basta.
+            var left = state.total - state.page, now = Date.now();
+            var size = state.page === first && (left <= BURST || !timed || !limit) ? Math.min(left, BURST) : 1;
+            var paths = [];
+            for (var n = state.page + 1; n <= state.page + size; n++) {
+                paths.push(path + "/" + n + (order === "newest" ? "" : "?sort=" + order));
+            }
+            var problem = null;
+            for (var result of await this.readTogether(paths)) {
+                if (!result) break;
+                if (result.error && !result.error.empty) {
+                    problem = result.error;
+                    break;
+                }
+                // Una pagina vuota chiude l'elenco prima del totale dichiarato.
+                if (result.error || !result.rows.length) {
+                    state.page = state.total;
+                    break;
+                }
+                for (var added of result.rows) {
+                    if (known[added[0]]) continue;
+                    known[added[0]] = true;
+                    state.rows.push(added);
+                }
+                state.page++;
+            }
+            if (state.page % 10 === 0) this.saveProgress(state);
+            if (problem) {
+                // Il blocco del sito dura pochi secondi: un solo nuovo tentativo.
+                var pause = this._pause - Date.now() + 500;
+                if (problem.status !== 429 || retried || !timed || Date.now() + pause - started > limit) return problem;
+                retried = true;
+                await this.wait(pause);
+                continue;
+            }
+            if (state.page >= state.total || !timed || now + size * PACE - started >= limit) break;
+            await this.wait(now + size * PACE - Date.now());
+        }
+        return null;
     }
 
     async profile(path, id, order) {
-        var key = id + ":" + order;
         var doc = await this.page(path + (order === "newest" ? "" : "?sort=" + order));
-        var first = this.rows(doc).filter(function (r) { return !!r.id; });
+        var cards = this.rows(doc).filter(function (r) { return !!r.id; });
         var total = Number((this.text(doc.selectFirst("small")).match(/\d+\D+(\d+)/) || [])[1]) || 1;
-        if (!first.length && doc.selectFirst("div.jc-caption")) {
+        if (!cards.length && doc.selectFirst("div.jc-caption")) {
             throw new Error("Non riesco a leggere i video del profilo LiveCamRips.");
         }
-        var head = first.map(function (r) { return r.id; }).join(",");
-        var state = this.progress(key, head);
-        var compact = function (r) {
-            return [r.id, r.date, r.duration, r.site, r.category];
-        };
-        if (!state || state.total !== total) {
-            state = {
-                key: key, first: head, total: total, page: 1, time: Date.now(),
-                next: first.length && total > 1 ? this.profileNext(doc, path, 1) : "", rows: first.map(compact),
-            };
+        var first = cards.map(function (r) { return [r.id, r.date, r.duration, r.site, r.category]; });
+        var key = id + ":" + order;
+        var state = this.progress(key, first, total, order);
+        // Alla prima apertura la lista è ancora vuota: attende al massimo un minuto.
+        // Aggiornando si vede già qualcosa e può completare anche i profili enormi.
+        var limit = this.fastLoad() ? 0 : state ? 120000 : 60000;
+        if (!state) {
+            state = { key: key, first: first.length ? first[0][0] : "", since: Date.now(), total: total, page: 1, rows: first.slice() };
         }
-        // Nessuna scansione illimitata: si prosegue su aggiornamento, senza
-        // aprire una pagina video per ciascun episodio del profilo.
-        var extra = this.onTv() ? 2 : 3;
-        var warning = "";
-        var loaded = {};
-        for (var old of state.rows) loaded[old[0]] = true;
-        while (state.next && state.page < total && extra-- > 0) {
-            try {
-                if (typeof setTimeout === "function") {
-                    await new Promise(function (resolve) { setTimeout(resolve, 350); });
-                }
-                var more = await this.page(path + state.next);
-                var rows = this.rows(more).filter(function (r) { return r.id && !loaded[r.id]; });
-                if (!rows.length) {
-                    state.end = "Nessun altro video nella pagina " + (state.page + 1) + ".";
-                    state.next = "";
-                    break;
-                }
-                for (var added of rows) loaded[added.id] = true;
-                state.rows = state.rows.concat(rows.map(compact));
-                state.page++;
-                state.next = state.page < total ? this.profileNext(more, path, state.page) : "";
-                state.time = Date.now();
-            } catch (e) {
-                if (e.empty) {
-                    state.next = "";
-                    state.end = "Pagina " + (state.page + 1) + " vuota.";
-                } else {
-                    // Anche in caso di 429 conserva i risultati e la pagina da riprendere.
-                    warning = "Pagina " + (state.page + 1) + ": " + String(e.message || e);
-                }
-                break;
-            }
-        }
-        if (state.total > 1) this.saveProgress(state);
+        var problem = total > 1 ? await this.loadProfile(state, path, order, limit) : null;
+        if (total > 1) this.saveProgress(state);
         var seen = {}, labels = [], chapters = [];
         for (var row of state.rows) {
             if (!row[0] || seen[row[0]]) continue;
             seen[row[0]] = true;
-            for (var label of [row[3], row[4]]) {
+            // Le categorie prendono il nome che hanno nel filtro Sezione.
+            var section = SECTIONS.find(function (pair) { return pair[0] === "/category/" + row[4]; });
+            for (var label of [row[3], section ? section[1] : row[4]]) {
                 if (label && labels.indexOf(label) < 0) labels.push(label);
             }
             var parts = [row[1], row[3], row[2]].filter(Boolean);
@@ -561,12 +641,13 @@ class DefaultExtension extends MProvider {
             if (row[1]) ch.dateUpload = this.stamp(row[1]);
             chapters.push(ch);
         }
-        var lines = [chapters.length + " video · Pagine lette: " + state.page + " di " + total];
-        if (warning) lines.push(warning);
-        if (state.next) lines.push("Elenco parziale. Aggiorna la scheda per caricare le pagine successive.");
-        if (state.end) lines.push(state.end);
-        else if (state.page < total && !state.next) lines.push("Manca il collegamento alla pagina successiva.");
-        var card = this.profileCard(doc, path, id, first[0]);
+        var lines = [chapters.length + " video"];
+        if (state.page < total) {
+            lines[0] += " su circa " + total * first.length;
+            lines.push("Aggiorna la scheda per caricare gli altri: riprende da qui.");
+        }
+        if (problem) lines.push("Mi sono fermato a pagina " + state.page + " di " + total + ". " + String(problem.message || problem));
+        var card = this.profileCard(doc, path, id, cards[0]);
         return {
             name: card.name, link: card.link, author: card.name, imageUrl: card.imageUrl,
             description: lines.join("\n"), genre: labels, status: 0, chapters: chapters,
@@ -848,6 +929,15 @@ class DefaultExtension extends MProvider {
                 valueIndex: 0,
                 entries: ["Più recenti prima", "Più vecchi prima", "Più visti", "Più apprezzati"],
                 entryValues: ORDERS,
+            },
+        }, {
+            key: LOAD_KEY,
+            listPreference: {
+                title: "Caricamento dei profili",
+                summary: "Il sito accetta poche pagine alla volta. Completo attende fino a un minuto e legge circa 1.000 video, Veloce circa 190 per volta.",
+                valueIndex: 0,
+                entries: ["Completo", "Veloce"],
+                entryValues: ["full", "fast"],
             },
         }];
     }
