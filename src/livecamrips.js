@@ -8,7 +8,7 @@ const mangayomiSources = [
         "typeSource": "single",
         "isNsfw": true,
         "itemType": 1,
-        "version": "1.2.0",
+        "version": "1.2.1",
         "dateFormat": "",
         "dateFormatLocale": "",
         "pkgPath": "anime/src/it/livecamrips.js",
@@ -21,6 +21,7 @@ const UA = "Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) AppleWebKit/6
 const ORDER_KEY = "livecamrips_profile_order";
 const COVER_KEY = "livecamrips_profile_covers";
 const PROGRESS_KEY = "livecamrips_profile_pages";
+const SHOWN_KEY = "livecamrips_shown_profiles";
 const PAUSE_KEY = "livecamrips_retry_at";
 const ORDERS = ["newest", "oldest", "views", "likes"];
 const SECTIONS = [
@@ -212,11 +213,13 @@ class DefaultExtension extends MProvider {
             var img = card.selectFirst("img");
             var id = video ? video[1] : img && img.attr("data-thumb-id");
             var date = (this.text(box).match(/\d{4}-\d{2}-\d{2} \d{2}:\d{2}/) || [])[0] || "";
+            var owner = this.modelPath(this.local(model.attr("href")));
             seen[link] = true;
             rows.push({
                 id: video ? video[1] : "",
                 coverId: video ? "" : String(id || ""),
                 link: link,
+                profile: owner ? owner[1] : "",
                 name: name,
                 imageUrl: this.thumbnail(id) || (img && img.attr("src")) || "",
                 date: date,
@@ -270,8 +273,7 @@ class DefaultExtension extends MProvider {
         return /^(\/model\/(\d+)\/[^/?]+)(?:\/\d+)?$/.exec(path);
     }
 
-    async listAt(path, page) {
-        page = Math.max(1, parseInt(page, 10) || 1);
+    async listPage(path, page) {
         if (path === "/category/Featured" && page === 1) path = "/";
         if (page > 1) {
             if (path === "/models") path += "/featured";
@@ -281,23 +283,81 @@ class DefaultExtension extends MProvider {
         try {
             doc = await this.page(path);
         } catch (e) {
-            if (page > 1 && e.empty) return { list: [], hasNextPage: false };
+            if (page > 1 && e.empty) return { rows: [], more: false };
             throw e;
         }
-        var rows = this.rows(doc), list = [];
+        var rows = this.rows(doc);
         if (rows.some(function (r) { return !!r.coverId; })) this.covers(rows);
-        for (var row of rows) {
-            var name = row.name;
-            if (row.id && row.date) name += " · " + row.date;
-            list.push({ name: name, imageUrl: row.imageUrl, link: BASE + row.link });
-        }
-        if (!list.length && doc.selectFirst("div.jc-caption")) {
+        if (!rows.length && doc.selectFirst("div.jc-caption")) {
             throw new Error("Non riesco a leggere le schede di LiveCamRips.");
         }
         var next = this.nextPage(doc);
         var number = next.match(/\/(\d+)\/?(?:\?.*)?$/);
-        var more = list.length > 0 && next !== path && !!number && Number(number[1]) === page + 1;
-        return { list: list, hasNextPage: more };
+        // Con il nome esatto il sito apre direttamente il profilo: le pagine dopo
+        // contengono altri suoi video, non altri risultati della ricerca.
+        var more = rows.length > 0 && next !== path && !this.modelPath(next) &&
+            !!number && Number(number[1]) === page + 1;
+        return { rows: rows, more: more };
+    }
+
+    // Sezioni e tag elencano singoli video e lo stesso profilo ricompare nelle
+    // pagine dopo. Per gli ultimi tre elenchi aperti ricorda il percorso e, pagina
+    // per pagina, fin dove ha letto sul sito e gli ID già mostrati.
+    shownLists() {
+        var lists;
+        try {
+            lists = JSON.parse(this.readStore(SHOWN_KEY) || "[]");
+        } catch (e) {}
+        return (Array.isArray(lists) ? lists : []).filter(function (l) {
+            return Array.isArray(l) && Array.isArray(l[1]);
+        });
+    }
+
+    saveShown(path, pages) {
+        var others = this.shownLists().filter(function (l) { return l[0] !== path; });
+        this.writeStore(SHOWN_KEY, JSON.stringify([[path, pages]].concat(others.slice(0, 2))));
+    }
+
+    // Una sola copertina per profilo, anche se la pagina contiene i suoi video.
+    async listAt(path, page) {
+        page = Math.max(1, parseInt(page, 10) || 1);
+        var own = this.shownLists().filter(function (l) { return l[0] === path; })[0];
+        var before = own ? own[1].slice(0, page - 1) : [];
+        var seen = {}, added = [], list = [], grouped = false, more = true;
+        for (var old of before) {
+            for (var known of old.slice(1)) seen[known] = true;
+        }
+        // Una pagina dell'app può averne lette più di una sul sito.
+        var number = before.length && before.length === page - 1 ? before[page - 2][0] + 1 : page;
+        var covers = this.covers();
+        // Se una pagina ha solo profili già mostrati prova la successiva, al
+        // massimo due volte, altrimenti lo scorrimento si fermerebbe lì.
+        for (var reads = 0; more && !list.length && reads < 3; reads++, number++) {
+            if (reads && typeof setTimeout === "function") {
+                await new Promise(function (resolve) { setTimeout(resolve, 350); });
+            }
+            var found = await this.listPage(path, number);
+            more = found.more;
+            for (var row of found.rows) {
+                if (!row.id || !row.profile) {
+                    var name = row.id && row.date ? row.name + " · " + row.date : row.name;
+                    list.push({ name: name, imageUrl: row.imageUrl, link: BASE + row.link });
+                    continue;
+                }
+                grouped = true;
+                var key = row.profile.split("/")[2];
+                if (seen[key]) continue;
+                seen[key] = true;
+                added.push(key);
+                list.push({ name: row.name, imageUrl: this.thumbnail(covers[key]) || row.imageUrl, link: BASE + row.profile });
+            }
+        }
+        // I nomi cercati non vengono salvati.
+        if (grouped && path.indexOf("/search/") !== 0) {
+            while (before.length < page - 1) before.push([before.length + 1]);
+            this.saveShown(path, before.concat([[number - 1].concat(added)]));
+        }
+        return { list: list, hasNextPage: more && list.length > 0 };
     }
 
     async getPopular(page) {
@@ -342,6 +402,7 @@ class DefaultExtension extends MProvider {
                 return this.listAt("/tag/" + tag, page);
             }
             // Il modulo del sito rimanda alla pagina pubblica di ricerca dei profili.
+            // Con un nome esatto quella pagina reindirizza al profilo stesso.
             if (/[\\/]/.test(q) || /^\.{1,2}$/.test(q)) throw new Error("Scrivi il nome del profilo da cercare.");
             return this.listAt("/search/" + encodeURIComponent(q), page);
         }
@@ -771,7 +832,7 @@ class DefaultExtension extends MProvider {
         return [
             {
                 type_name: "HeaderFilter",
-                name: "Popolari: una copertina per profilo. Aprila per vedere i video, aggiorna la scheda per caricarne altri. Cerca un nome o #tag, oppure scegli una sezione o un’iniziale.",
+                name: "Ogni copertina è un profilo, anche nella ricerca e nelle sezioni. Aprila per vedere i video, aggiorna la scheda per caricarne altri. Cerca un nome o #tag, oppure scegli una sezione o un’iniziale.",
             },
             { type_name: "SelectFilter", name: "Sezione", state: 2, values: options(SECTIONS) },
             { type_name: "SelectFilter", name: "Iniziale del profilo", state: 0, values: options(initials) },

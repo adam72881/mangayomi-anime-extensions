@@ -233,6 +233,98 @@ test("LiveCamRips: una copertina, lettura progressiva e nessuna apertura anticip
     }
 });
 
+// Nodi minimi con la struttura delle schede del sito: la copertina apre un
+// video o un profilo, sotto c'è sempre il collegamento al profilo.
+function schedaRips(profilo, video = 0) {
+    const nodo = (attributi, testo = "", figli = {}) => ({
+        text: testo, attr: k => attributi[k] || "", selectFirst: s => figli[s] || null,
+    });
+    const indirizzo = `https://livecamrips.to/model/${profilo}/nome${profilo}`;
+    const foto = nodo({ "data-thumb-id": String(video || profilo) });
+    const apre = video ? `https://livecamrips.to/video/${video}` : indirizzo;
+    return nodo({}, video ? "2026-01-02 03:04" : "", {
+        "figure.tm-video-item a": nodo({ href: apre }, "", { img: foto }),
+        'div.tm-text-gray a[href*="/model/"]': nodo({ href: indirizzo }, "nome" + profilo),
+    });
+}
+
+function sitoRips(pagine, memoria, tv = false) {
+    const { est } = carica("livecamrips", tv, memoria);
+    est.richieste = [];
+    est.page = async path => {
+        est.richieste.push(path);
+        assert.ok(pagine[path], "Pagina non prevista: " + path);
+        const [schede, successiva] = pagine[path];
+        return {
+            select: s => s === "div.jc-caption" ? schede : [],
+            selectFirst: s => s === "a.tm-btn-next" && successiva
+                ? { attr: k => k === "href" ? "https://livecamrips.to" + successiva : "" } : null,
+        };
+    };
+    return est;
+}
+
+test("LiveCamRips: il nome esatto e quello parziale mostrano una copertina per profilo", async () => {
+    for (const tv of [false, true]) {
+        const memoria = new Map();
+        // Con il nome esatto il sito reindirizza ai video del profilo.
+        const esatto = sitoRips({
+            "/search/nome7": [[schedaRips(7, 71), schedaRips(7, 72), schedaRips(7, 73)], "/model/7/nome7/2"],
+        }, memoria, tv);
+        const trovato = await esatto.search("nome7", 1, esatto.getFilterList());
+        assert.equal(trovato.list.length, 1);
+        assert.equal(trovato.list[0].name, "nome7");
+        assert.equal(trovato.list[0].link, "https://livecamrips.to/model/7/nome7");
+        assert.equal(trovato.list[0].imageUrl, esatto.thumbnail(71));
+        assert.equal(trovato.hasNextPage, false);
+        assert.ok(![...memoria.values()].join().includes("nome7"), "La ricerca non va salvata");
+
+        const parziale = sitoRips({
+            "/search/nome": [[schedaRips(1), schedaRips(2)], "/search/nome/2"],
+        }, memoria, tv);
+        const profili = await parziale.search("nome", 1, []);
+        assert.deepEqual(Array.from(profili.list, v => v.link.split("/")[4]), ["1", "2"]);
+        assert.equal(profili.hasNextPage, true);
+    }
+});
+
+test("LiveCamRips: sezioni e recenti non ripetono un profilo, nemmeno scorrendo o cambiando istanza", async () => {
+    const pagine = {
+        "/website/Cam4": [[schedaRips(1, 11), schedaRips(1, 12), schedaRips(2, 21)], "/website/Cam4/2"],
+        "/website/Cam4/2": [[schedaRips(2, 22), schedaRips(1, 13)], "/website/Cam4/3"],
+        "/website/Cam4/3": [[schedaRips(3, 31), schedaRips(2, 23)], "/website/Cam4/4"],
+        "/website/Cam4/4": [[schedaRips(3, 32), schedaRips(4, 41)], ""],
+        "/category/All": [[schedaRips(1, 14), schedaRips(1, 15)], "/category/All/2"],
+    };
+    for (const tv of [false, true]) {
+        const memoria = new Map();
+        const apri = async numero => {
+            const est = sitoRips(pagine, memoria, tv);
+            const filtri = est.getFilterList();
+            const sezione = filtri.find(f => f.name === "Sezione");
+            sezione.state = sezione.values.findIndex(v => v.value === "/website/Cam4");
+            const esito = await est.search("", numero, filtri);
+            const profili = Array.from(esito.list, v => v.link.split("/")[4]);
+            return { profili, altre: esito.hasNextPage, richieste: est.richieste };
+        };
+        assert.deepEqual((await apri(1)).profili, ["1", "2"]);
+        // La seconda pagina ha solo profili già visti: legge anche la terza.
+        const seconda = await apri(2);
+        assert.deepEqual(seconda.profili, ["3"]);
+        assert.deepEqual(seconda.richieste, ["/website/Cam4/2", "/website/Cam4/3"]);
+        const terza = await apri(3);
+        assert.deepEqual(terza.profili, ["4"]);
+        assert.deepEqual(terza.richieste, ["/website/Cam4/4"]);
+        assert.equal(terza.altre, false);
+        // Un altro elenco non eredita i profili già mostrati e la prima pagina riparte.
+        const recenti = await sitoRips(pagine, memoria, tv).getLatestUpdates(1);
+        assert.equal(recenti.list.length, 1);
+        assert.equal(recenti.list[0].link, "https://livecamrips.to/model/1/nome1");
+        assert.deepEqual((await apri(1)).profili, ["1", "2"]);
+        assert.ok(![...memoria.values()].join().includes("nome1"));
+    }
+});
+
 test("Cataloghi: il 429 è un limite, non un elenco vuoto né un errore JSON", async () => {
     for (const nome of ["animeworld", "hentaiworld", "hypnotube", "pmvhaven", "noodlemagazine", "pervertium"]) {
         for (const metodo of ["getPopular", "getLatestUpdates"]) {
