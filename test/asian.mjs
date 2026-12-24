@@ -740,6 +740,233 @@ function paginaSifang(lettori) {
     });
 }
 
+// Solo frasi di prova: non contattare siti, traduttori o lettori veri.
+function traduttoreSifang(ambiente, rispondi) {
+    const chiamate = [];
+    ambiente.Client = class {
+        constructor(opzioni) {
+            this.opzioni = opzioni;
+        }
+        async post(url, headers, body) {
+            const modulo = new URLSearchParams(body);
+            chiamate.push({ url, headers, modulo, opzioni: this.opzioni });
+            return rispondi(modulo.get("q"));
+        }
+    };
+    return chiamate;
+}
+
+function testoSifang(ambiente, titoli) {
+    const richieste = [];
+    ambiente.est.client.get = async url => {
+        richieste.push(url);
+        return { statusCode: 200, body: "elenco" };
+    };
+    ambiente.Document = class {
+        constructor() {
+            const schede = titoli.map((titolo, n) => nodoSifang({
+                href: "/archives/" + (n + 1) + "/", title: titolo,
+            }, "", {
+                ".is-video": [nodoSifang()],
+                ".rank-card-content-content-name": [nodoSifang({}, titolo)],
+            }));
+            const autore = nodoSifang({ href: "/author/22/" }, "", {
+                ".xqbj-list-rows-bottom-tags-text": [nodoSifang({}, "Autore 22")],
+            });
+            const righe = schede.map(link => nodoSifang({}, "", {
+                ".xqbj-list-rows-image a[href]": [link],
+                ".xqbj-list-rows-bottom-tags-tag": [autore],
+            }));
+            return nodoSifang({}, "", {
+                "a.rank-card-two[href]": schede,
+                ".meritvideo-list .xqbj-list-rows": righe,
+                ".van-pagination1 a[href]": [nodoSifang({ href: "/order/today/page/2/" })],
+            });
+        }
+    };
+    return richieste;
+}
+
+function articoloCineseSifang(ambiente) {
+    const lettore = riproduttoreSifang("10", hlsSifang);
+    const richieste = [];
+    ambiente.est.client.get = async url => {
+        richieste.push(url);
+        const body = url === postSifang ? "scheda" : "#EXTM3U\n#EXTINF:3,\n#EXT-X-ENDLIST";
+        return { statusCode: 200, body };
+    };
+    ambiente.Document = class {
+        constructor() {
+            return nodoSifang({}, "", {
+                ".novel-title h1": [nodoSifang({}, "海边散步")],
+                ".novel-info .title h2": [nodoSifang({}, "Autore privato")],
+                ".text-content .dplayer[data-config]": [lettore],
+                ".tags-group2 a": ["摄影", "第一季", "Foto", "第一季"].map(t => nodoSifang({}, t)),
+                'meta[property="og:description"]': [nodoSifang({ content: "两位朋友在海边拍摄日出。" })],
+                'meta[property="article:published_time"]': [nodoSifang({ content: "2026-01-01T08:00:00+08:00" })],
+            });
+        }
+    };
+    return richieste;
+}
+
+test("SifangKTV: italiano locale iniziale, numeri cinesi, nessuna trasmissione senza consenso", async () => {
+    for (const tv of [false, true]) {
+        const memoria = new Map();
+        const ambiente = avvia(tv, memoria);
+        const { est } = ambiente;
+        const lingua = est.getSourcePreferences().find(p => p.key === "asian_sifang_language");
+        assert.equal(lingua.listPreference.valueIndex, 0);
+        assert.deepEqual(Array.from(lingua.listPreference.entryValues), ["local", "google", "zh"]);
+        const originale = "AI短剧《旅行》第二十八期";
+        const richieste = testoSifang(ambiente, [originale, "Titolo di prova"]);
+        const chiamate = traduttoreSifang(ambiente, () => risposta({}));
+        const locale = await est.search("", 1, filtro(est, "sifang"));
+        assert.equal(locale.hasNextPage, true);
+        assert.match(locale.list[0].name, /^Puntata 28 · Miniserie IA · Viaggio — AI短剧/);
+        assert.ok(locale.list[0].name.endsWith(" · Autore 22"));
+        assert.equal(locale.list[1].name, "Titolo di prova · Autore 22");
+        assert.equal(est.sifangNumber("一百零三"), "103");
+        assert.deepEqual(Array.from(est.sifangKeywords("第一季第十二集第9章", 3)), ["Stagione 1", "Episodio 12", "Capitolo 9"]);
+        memoria.set(lingua.key, "zh");
+        const ripristino = await est.search("", 1, filtro(est, "sifang"));
+        assert.equal(ripristino.list[0].name, originale + " · Autore 22");
+        memoria.set(lingua.key, "valore sconosciuto");
+        assert.equal(est.sifangLanguage(), "local");
+        assert.equal(chiamate.length, 0);
+        assert.equal(richieste.length, 2);
+    }
+});
+
+test("SifangKTV: una POST per pagina, anche per ricerca e popolari, senza contatti o URL nel corpo", async () => {
+    for (const tv of [false, true]) {
+        const memoria = new Map([["asian_sifang_language", "google"]]);
+        const ambiente = avvia(tv, memoria);
+        const { est } = ambiente;
+        const titoli = ["海边散步", "海边散步", "Titolo", "第一季", "奇妙 https://example.invalid/", "照片 utente@example.invalid"];
+        const richieste = testoSifang(ambiente, titoli);
+        const chiamate = traduttoreSifang(ambiente, () => risposta({
+            sentences: [{ trans: "[1] Passeggiata al mare\n" }, { trans: "[2] Stagione 1" }, { translit: "" }],
+        }));
+        const libere = await est.search("", 1, filtro(est, "sifang"));
+        assert.equal(libere.list[0].name, "Passeggiata al mare · Autore 22");
+        assert.equal(libere.list[1].name, libere.list[0].name);
+        assert.notEqual(libere.list[1].link, libere.list[0].link);
+        assert.equal(libere.list[3].name, "Stagione 1 · Autore 22");
+        assert.equal(libere.hasNextPage, true);
+        await est.search("", 1, filtro(est, "sifang"));
+        assert.equal(chiamate.length, 1);
+        const ricerca = await est.search("termine privato", 1, filtro(est, "sifang"));
+        assert.equal(ricerca.list[3].name, "Stagione 1 · Autore 22");
+        const popolari = await est.browse(1, "", "sifang", true);
+        assert.equal(popolari.list[0].name, "Passeggiata al mare");
+        assert.equal(chiamate.length, 3);
+        assert.equal(richieste.length, 3);
+        for (const { url, headers, modulo, opzioni } of chiamate) {
+            assert.equal(new URL(url).origin, "https://translate.googleapis.com");
+            assert.equal(new URL(url).searchParams.has("q"), false);
+            assert.equal(modulo.get("sl"), "zh-CN");
+            assert.equal(modulo.get("tl"), "it");
+            assert.equal(modulo.get("q"), "[1] 海边散步\n[2] 第一季");
+            assert.deepEqual(Object.keys(headers).sort(), ["Accept", "Content-Type"]);
+            assert.match(headers["Content-Type"], /^application\/x-www-form-urlencoded/);
+            assert.equal(opzioni.followRedirects, false);
+        }
+    }
+});
+
+test("SifangKTV: titolo, testo e tag in italiano senza alterare autore, data, URL e lettore", async () => {
+    for (const tv of [false, true]) {
+        const memoria = new Map([["asian_sifang_language", "google"]]);
+        const ambiente = avvia(tv, memoria);
+        const { est } = ambiente;
+        const richieste = articoloCineseSifang(ambiente);
+        const chiamate = traduttoreSifang(ambiente, () => risposta({
+            sentences: [{ trans: "[1] Passeggiata al mare\n[2] Due amici fotografano l’alba in spiaggia.\n[3] Foto\n[4] Stagione 1" }],
+        }));
+        const d = await est.getDetail(postSifang);
+        assert.equal(d.name, "Passeggiata al mare");
+        assert.equal(d.description, "Due amici fotografano l’alba in spiaggia.\n\nTitolo originale: 海边散步");
+        assert.equal(d.author, "Autore privato");
+        assert.deepEqual(Array.from(d.genre), ["SifangKTV", "Cina", "Foto", "Stagione 1"]);
+        assert.equal(d.link, postSifang);
+        assert.equal(d.chapters[0].url, postSifang + "#video=10");
+        assert.equal(d.chapters[0].dateUpload, String(Date.parse("2026-01-01T00:00:00Z")));
+        assert.equal(chiamate[0].modulo.get("q"), "[1] 海边散步\n[2] 两位朋友在海边拍摄日出。\n[3] 摄影\n[4] 第一季");
+        await est.getDetail(postSifang);
+        assert.equal(richieste.length, 1);
+        const video = await est.getVideoList(d.chapters[0].url);
+        assert.equal(video[0].url, hlsSifang);
+        memoria.set("asian_sifang_language", "zh");
+        const originale = await est.getDetail(postSifang);
+        assert.equal(originale.name, "海边散步");
+        assert.equal(originale.description, "两位朋友在海边拍摄日出。");
+        assert.equal(chiamate.length, 1);
+    }
+});
+
+test("SifangKTV: un episodio già salvato non avvia traduzioni neppure con il servizio abilitato", async () => {
+    const ambiente = avvia(false, new Map([["asian_sifang_language", "google"]]));
+    const richieste = articoloCineseSifang(ambiente);
+    const chiamate = traduttoreSifang(ambiente, () => risposta({}));
+    await ambiente.est.getVideoList(postSifang + "#video=10");
+    assert.deepEqual(richieste, [postSifang, hlsSifang]);
+    assert.equal(chiamate.length, 0);
+});
+
+test("SifangKTV: traduzione interrotta o righe invertite, nessuna associazione al post sbagliato", async () => {
+    for (const esito of [
+        risposta({ sentences: [{ trans: "[2] Due\n[1] Uno\n[3] Tre\n[4] Quattro" }] }),
+        risposta({ sentences: [{ trans: "[1] Titolo troncato" }] }),
+        { statusCode: 200, body: "<html></html>" },
+        { statusCode: 503, body: "" },
+    ]) {
+        const ambiente = avvia(false, new Map([["asian_sifang_language", "google"]]));
+        articoloCineseSifang(ambiente);
+        traduttoreSifang(ambiente, () => esito);
+        const d = await ambiente.est.getDetail(postSifang);
+        assert.ok(d.name.endsWith("海边散步"));
+        assert.match(d.description, /Traduzione online non disponibile/);
+        assert.match(d.description, /Parole chiave:/);
+        assert.match(d.description, /Descrizione originale: 两位朋友在海边拍摄日出。/);
+        assert.equal(d.chapters.length, 1);
+    }
+});
+
+test("SifangKTV: HTTP 429 del traduttore non interrompe l’elenco o il lettore e non viene ritentato subito", async () => {
+    const memoria = new Map([["asian_sifang_language", "google"]]);
+    const ambiente = avvia(false, memoria);
+    testoSifang(ambiente, ["海边散步"]);
+    const chiamate = traduttoreSifang(ambiente, () => ({
+        statusCode: 429, headers: { "retry-after": "90" }, body: "",
+    }));
+    const elenco = await ambiente.est.search("", 1, filtro(ambiente.est, "sifang"));
+    assert.equal(elenco.list.length, 1);
+    assert.ok(memoria.has("asian_retry_sifang_translation"));
+    assert.ok(!memoria.has("asian_retry_sifang"));
+    assert.equal(chiamate.length, 1);
+    const altro = avvia(false, memoria);
+    articoloCineseSifang(altro);
+    const ripetizioni = traduttoreSifang(altro, () => risposta({}));
+    const d = await altro.est.getDetail(postSifang);
+    assert.match(d.description, /429/);
+    assert.equal((await altro.est.getVideoList(d.chapters[0].url))[0].url, hlsSifang);
+    assert.equal(ripetizioni.length, 0);
+});
+
+test("SifangKTV: le parole chiave non sostituiscono un titolo ignoto e i recapiti non vanno al traduttore", async () => {
+    const ambiente = avvia(false, new Map([["asian_sifang_language", "google"]]));
+    const { est } = ambiente;
+    const chiamate = traduttoreSifang(ambiente, () => risposta({}));
+    const soloLocale = await est.sifangItalian(["清晨"], "local");
+    assert.equal(est.sifangLabel("清晨", soloLocale, 3), "清晨");
+    assert.deepEqual(Array.from(est.sifangKeywords("微电影《春天》", 3)), ["Cortometraggio"]);
+    assert.deepEqual(Array.from(est.sifangKeywords("旅行摄影比赛", 4)), ["Gara", "Fotografia", "Viaggio"]);
+    assert.deepEqual(Array.from(est.sifangKeywords("短劇第二十一集", 3)), ["Episodio 21", "Miniserie"]);
+    await est.sifangItalian(["@utente 图文", "https://example.invalid/照片", "测试".repeat(2100)], "google");
+    assert.equal(chiamate.length, 0);
+});
+
 test("SifangKTV: classifica unica, aggiornamenti e ricerca negli articoli con pagine distinte", async () => {
     const ambiente = avvia();
     const { est } = ambiente;

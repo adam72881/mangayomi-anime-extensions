@@ -9,7 +9,7 @@ const mangayomiSources = [
         "typeSource": "single",
         "isNsfw": true,
         "itemType": 1,
-        "version": "1.5.0",
+        "version": "1.6.0",
         "dateFormat": "",
         "dateFormatLocale": "",
         "pkgPath": "anime/src/it/asian.js"
@@ -36,6 +36,43 @@ const KORZ_HLS = /^https:\/\/vz-959f8e2a-389\.b-cdn\.net\/[a-f0-9-]{36}\/(?:\d+p
 const SIFANG = { key: "sifang", name: "SifangKTV · Cina", base: "https://sfktv66.com", popular: true };
 const SIFANG_POST = /^https:\/\/sfktv66\.com\/archives\/([1-9]\d{0,14})\/$/;
 const SIFANG_HLS = /^https:\/\/op\.orwebn\.cn\/[^\s\\?#]+\.m3u8(?:\?[^\s\\#]*)?$/i;
+const SIFANG_LANGUAGE = "asian_sifang_language";
+const SIFANG_TRANSLATE = {
+    key: "sifang_translation", name: "Traduzione di SifangKTV",
+    url: "https://translate.googleapis.com/translate_a/single?client=at&dt=t&dt=rm&dj=1",
+};
+// Indizi leggibili già nella griglia senza inviare i titoli ad altri servizi.
+// Sono parole chiave, non una traduzione ricostruita della frase cinese.
+const SIFANG_WORDS = [
+    [/AI\s*短[剧劇]|人工智能短[剧劇]/i, "Miniserie IA"],
+    [/短[剧劇]|微[剧劇]/, "Miniserie"], [/微[电電]影|短片/, "Cortometraggio"],
+    [/花絮|幕[后後]/, "Dietro le quinte"], [/番外|特[别別]篇/, "Episodio speciale"],
+    [/大[结結]局|完[结結]篇/, "Finale"], [/合集|合[辑輯]/, "Raccolta"], [/精[选選]/, "Selezione"],
+    [/完整版|未[删刪][减減]/, "Versione integrale"], [/全[集季]/, "Serie completa"],
+    [/中文字幕/, "Sottotitoli in cinese"], [/[双雙][语語]字幕/, "Sottotitoli bilingui"],
+    [/直播/, "Diretta"], [/主播/, "Streamer"], [/[访訪][谈談]|采[访訪]/, "Intervista"],
+    [/[电電]影/, "Film"], [/[动動]漫|[动動][画畫]/, "Animazione"],
+    [/演[员員]/, "Cast"], [/[剧劇]情/, "Fiction"], [/音[乐樂]/, "Musica"],
+    [/大[赛賽]|比[赛賽]/, "Gara"], [/演出|表演/, "Esibizione"],
+    [/第一[视視]角/, "In prima persona"], [/[摄攝]影|[写寫]真/, "Fotografia"],
+    [/舞蹈|跳舞/, "Danza"], [/健身|[锻鍛][炼煉]/, "Fitness"],
+    [/角色扮演|cosplay/i, "Cosplay"], [/[游遊][戏戲]/, "Gioco"],
+    [/旅行|旅游|旅遊/, "Viaggio"], [/海[边邊滩灘]|沙[滩灘]/, "Al mare"],
+    [/日出/, "Alba"], [/日落|夕[阳陽]/, "Tramonto"], [/散步/, "Passeggiata"],
+    [/露[营營]/, "Campeggio"], [/街[头頭]|街拍/, "In strada"],
+    [/[户戶]外|室外|野外/, "All’aperto"], [/室[内內]/, "Al chiuso"],
+    [/酒店|[宾賓][馆館]/, "Hotel"], [/浴室/, "In bagno"], [/[车車][内內]/, "In auto"],
+    [/[卧臥]室/, "Camera da letto"], [/泳池/, "Piscina"], [/[办辦]公室/, "Ufficio"],
+    [/[圣聖][诞誕]/, "Natale"], [/新年|春[节節]/, "Capodanno"], [/生日/, "Compleanno"],
+    [/[恋戀][爱愛]|[爱愛]情/, "Storia d’amore"], [/[约約][会會]/, "Appuntamento"],
+    [/情[侣侶]|男友|女友|[恋戀]人|夫妻|妻子|老婆|老公/, "Coppia"],
+    [/同居/, "Convivenza"], [/[闺閨]蜜|朋友/, "Amicizia"], [/接吻/, "Bacio"],
+    [/模特|[时時][装裝]/, "Moda"], [/[网網][红紅]/, "Influencer"], [/旗袍/, "Abito qipao"],
+    [/[连連]衣裙/, "Vestito"], [/短裙/, "Gonna corta"], [/[长長]裙/, "Gonna lunga"],
+    [/服[装裝]|穿搭/, "Abbigliamento"], [/[长長][发髮]/, "Capelli lunghi"],
+    [/原[创創]/, "Originale"], [/[经經]典/, "Classico"], [/日常/, "Vita quotidiana"],
+    [/自拍/, "Autoripresa"], [/剪[辑輯]/, "Montaggio"], [/高清|超清/, "Alta definizione"],
+];
 const KORZ_PAGE = 12;
 const KORZ_CATALOG_PAGE = 48;
 const KORZ_SECTIONS = [
@@ -136,9 +173,12 @@ class DefaultExtension extends MProvider {
         }
         var res;
         try {
+            var client = site === SIFANG_TRANSLATE
+                ? new Client({ followRedirects: false, maxRedirects: 0, connectTimeout: 3, timeout: 8 })
+                : this.client;
             res = payload == null
-                ? await this.client.get(url, headers)
-                : await this.client.post(url, headers, payload);
+                ? await client.get(url, headers)
+                : await client.post(url, headers, payload);
         } catch (e) {
             var response = e && (e.response || e);
             var status = Number(response && (response.statusCode || response.status)) || 0;
@@ -473,6 +513,138 @@ class DefaultExtension extends MProvider {
         return this.hlsPlayer(KORZ, file.url, headers);
     }
 
+    sifangLanguage() {
+        // Il testo viene inviato a Google soltanto dopo una scelta esplicita.
+        try {
+            var language = new SharedPreferences().get(SIFANG_LANGUAGE);
+            if (language === "google" || language === "zh") return language;
+        } catch (e) {}
+        return "local";
+    }
+
+    sifangNumber(value) {
+        if (/^\d+$/.test(value)) return value;
+        var digits = "零一二三四五六七八九";
+        var total = 0, n = 0;
+        for (var c of value.replace(/[两兩]/g, "二").replace(/〇/g, "零")) {
+            var digit = digits.indexOf(c);
+            if (digit >= 0) {
+                n = n * 10 + digit;
+            } else {
+                total += (n || 1) * (c === "百" ? 100 : 10);
+                n = 0;
+            }
+        }
+        return String(total + n);
+    }
+
+    sifangKeywords(value, max) {
+        var out = [];
+        var units = { "季": "Stagione", "集": "Episodio", "期": "Puntata", "章": "Capitolo",
+            "部": "Parte", "回": "Episodio", "话": "Episodio", "話": "Episodio", "篇": "Parte" };
+        var number = /第\s*(\d{1,5}|[零〇一二两兩三四五六七八九十百]{1,6})\s*([季集期章部回话話篇])/g;
+        var match;
+        while (out.length < max && (match = number.exec(value))) {
+            var word = units[match[2]] + " " + this.sifangNumber(match[1]);
+            if (out.indexOf(word) < 0) out.push(word);
+        }
+        for (var entry of SIFANG_WORDS) {
+            if (out.length >= max) break;
+            if (entry[1] === "Miniserie" && out.indexOf("Miniserie IA") >= 0) continue;
+            if (entry[1] === "Film" && out.indexOf("Cortometraggio") >= 0) continue;
+            if (entry[0].test(value) && out.indexOf(entry[1]) < 0) out.push(entry[1]);
+        }
+        return out;
+    }
+
+    async sifangItalian(texts, language) {
+        var result = { language: language, translated: new Map(), notice: "" };
+        if (language !== "google") return result;
+        // Solo testo pubblico cinese. Nessuna ricerca, URL, data, campo autore,
+        // intestazione del sito o dato del lettore nella richiesta al traduttore.
+        var unique = [], lines = [], size = 0;
+        for (var text of texts) {
+            if (!text || !/[\u3400-\u9fff]/.test(text) || unique.indexOf(text) >= 0) continue;
+            if (/(?:[a-z]+:\/\/|www\.|magnet:|@|#video=|\bdata:)/i.test(text)) continue;
+            var line = "[" + (unique.length + 1) + "] " + text.replace(/\s+/g, " ").trim();
+            if (line.length + size + 1 > 4000 || unique.length >= 60) continue;
+            unique.push(text);
+            lines.push(line);
+            size += line.length + 1;
+        }
+        if (!lines.length) return result;
+        try {
+            // Una sola POST per pagina. Il servizio non ufficiale può cambiare
+            // formato: se perde i numeri non associare mai un testo a un altro post.
+            var headers = { "Accept": "application/json", "Content-Type": "application/x-www-form-urlencoded;charset=utf-8" };
+            var body = "sl=zh-CN&tl=it&q=" + encodeURIComponent(lines.join("\n"));
+            var raw = await this.request(SIFANG_TRANSLATE, SIFANG_TRANSLATE.url, headers, body);
+            var response = JSON.parse(raw);
+            if (!response || !Array.isArray(response.sentences)) throw new Error("Formato non riconosciuto");
+            var translated = response.sentences.map(function (row) {
+                return row && typeof row.trans === "string" ? row.trans : "";
+            }).join("").trim().split(/\r?\n/);
+            if (translated.length !== unique.length) throw new Error("Righe incomplete");
+            var aligned = new Map();
+            for (var i = 0; i < translated.length; i++) {
+                var item = /^\s*\[(\d+)\]\s*(.+)$/.exec(translated[i]);
+                if (!item || Number(item[1]) !== i + 1) throw new Error("Numerazione incoerente");
+                var value = item[2].trim();
+                if (!value || /<[^>]+>|[a-z]+:\/\/|magnet:/i.test(value)) continue;
+                if (value !== unique[i]) aligned.set(unique[i], value);
+            }
+            result.translated = aligned;
+        } catch (e) {
+            result.notice = /429/.test(String(e && e.message || ""))
+                ? "Limite del traduttore (HTTP 429). Riprova più tardi."
+                : "Traduzione online non disponibile. Il testo originale è conservato.";
+        }
+        return result;
+    }
+
+    sifangLabel(text, result, limit) {
+        if (!text || result.language === "zh" || !/[\u3400-\u9fff]/.test(text)) return text;
+        if (result.translated.has(text)) return result.translated.get(text);
+        var hints = this.sifangKeywords(text, limit);
+        return hints.length ? hints.join(" · ") + " — " + text : text;
+    }
+
+    async sifangDetail(id) {
+        // Mantieni la scheda originale in cache: la riproduzione non consulta
+        // il traduttore e cambiare lingua non modifica i riferimenti salvati.
+        var info = await this.sifangInfo(id);
+        var language = this.sifangLanguage();
+        var raw = info.detail;
+        if (language === "zh") return raw;
+        if (info.localized && info.localized.language === language) return info.localized.detail;
+        var fields = [raw.name, raw.description].concat(raw.genre.slice(2));
+        var result = await this.sifangItalian(fields, language);
+        var detail = Object.assign({}, raw);
+        detail.name = this.sifangLabel(raw.name, result, 3);
+        var labels = [];
+        for (var tag of raw.genre) {
+            var label = this.sifangLabel(tag, result, 1);
+            if (labels.indexOf(label) < 0) labels.push(label);
+        }
+        detail.genre = labels;
+        var parts = [];
+        if (result.notice) parts.push(result.notice);
+        if (result.translated.has(raw.description)) {
+            parts.push(result.translated.get(raw.description));
+        } else {
+            var words = this.sifangKeywords(fields.join(" "), 7);
+            if (words.length) parts.push("Parole chiave: " + words.join(" · "));
+            if (raw.description) {
+                var chinese = /[\u3400-\u9fff]/.test(raw.description);
+                parts.push((chinese ? "Descrizione originale: " : "") + raw.description);
+            }
+        }
+        if (result.translated.has(raw.name)) parts.push("Titolo originale: " + raw.name);
+        detail.description = parts.join("\n\n");
+        info.localized = { language: language, detail: detail };
+        return detail;
+    }
+
     sifangPath(page, query, popular) {
         if (popular) return "/";
         if (!query) return "/order/today/" + (page > 1 ? "page/" + page + "/" : "");
@@ -512,7 +684,9 @@ class DefaultExtension extends MProvider {
         // La classifica dei post nella home è unica, non va ripetuta a ogni pagina.
         if (popular && page > 1) return { list: [], hasNextPage: false };
         var url = SIFANG.base + this.sifangPath(page, query, popular);
-        if (this._sifang && this._sifang.url === url && this._sifang.until > Date.now()) return this._sifang.rows;
+        var language = this.sifangLanguage();
+        if (this._sifang && this._sifang.url === url && this._sifang.language === language &&
+            this._sifang.until > Date.now()) return this._sifang.rows;
         var html = await this.html(SIFANG, url);
         var doc = new Document(html);
         var cover = this.sifangImage(doc);
@@ -543,8 +717,10 @@ class DefaultExtension extends MProvider {
                 }
             }
         }
+        var translated = await this.sifangItalian(list.map(function (card) { return card.name; }), language);
+        for (var card of list) card.name = this.sifangLabel(card.name, translated, 3);
         var rows = { list: list, hasNextPage: more };
-        this._sifang = { url: url, until: Date.now() + 45000, rows: rows };
+        this._sifang = { url: url, language: language, until: Date.now() + 45000, rows: rows };
         return rows;
     }
 
@@ -884,7 +1060,7 @@ class DefaultExtension extends MProvider {
         var post = /^https:\/\/korz\.one\/post_detail\.php\?id=([1-9]\d{0,14})$/.exec(full);
         if (post) return (await this.korzInfo(post[1])).detail;
         var sf = SIFANG_POST.exec(full);
-        if (sf) return (await this.sifangInfo(sf[1])).detail;
+        if (sf) return this.sifangDetail(sf[1]);
         var id = this.forumId(full, "meta");
         if (id) return this.forumInfo(id);
         var site = this.videoSite(full);
@@ -1197,6 +1373,16 @@ class DefaultExtension extends MProvider {
                 valueIndex: 0,
                 entries: ["Automatico", "Magnet in Biblioteca", "Solo catalogo"],
                 entryValues: ["auto", "library", "catalog"],
+            },
+        });
+        prefs.push({
+            key: SIFANG_LANGUAGE,
+            listPreference: {
+                title: "SifangKTV · Lingua",
+                summary: "In locale mostra parole chiave in italiano. Solo scegliendo Google invii titoli, descrizioni e tag a Google Translate, anche negli elenchi misti. Dopo la modifica aggiorna la pagina.",
+                valueIndex: 0,
+                entries: ["Italiano locale · parole chiave", "Italiano completo · Google Translate", "Cinese originale"],
+                entryValues: ["local", "google", "zh"],
             },
         });
         return prefs;

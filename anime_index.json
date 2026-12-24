@@ -474,13 +474,13 @@
     "hasCloudflare": false,
     "sourceCodeUrl": "https://raw.githubusercontent.com/adam72881/mangayomi-anime-extensions/main/src/asian.js",
     "apiUrl": "https://tpb-adult-addon.click",
-    "version": "1.5.0",
+    "version": "1.6.0",
     "isManga": false,
     "itemType": 1,
     "isFullData": false,
     "appMinVerReq": "0.5.0",
     "additionalParams": "",
     "sourceCodeLanguage": 1,
-    "notes": "Sei fonti in una sola estensione. 98T senza PC su telefono: lascia vuoto Server Stremio. Se Stremio completo non risponde sul dispositivo, copia il magnet dalla scheda in Biblioteca → Anime → ⋮ → Streaming Torrent, se disponibile nella tua versione di Mangayomi. Il P2P può esporre il tuo IP ai peer."
+    "notes": "SifangKTV: parole chiave in italiano sul dispositivo. Per tradurre interi titoli, descrizioni e tag scegli Italiano completo nelle preferenze: il testo viene inviato a Google Translate. 98T su telefono: lascia vuoto Server Stremio per provare il lettore locale o importa il magnet in Biblioteca. Il P2P può esporre il tuo IP ai peer."
   }
 ]
