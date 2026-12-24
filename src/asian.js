@@ -9,7 +9,7 @@ const mangayomiSources = [
         "typeSource": "single",
         "isNsfw": true,
         "itemType": 1,
-        "version": "1.6.0",
+        "version": "1.7.0",
         "dateFormat": "",
         "dateFormatLocale": "",
         "pkgPath": "anime/src/it/asian.js"
@@ -36,11 +36,23 @@ const KORZ_HLS = /^https:\/\/vz-959f8e2a-389\.b-cdn\.net\/[a-f0-9-]{36}\/(?:\d+p
 const SIFANG = { key: "sifang", name: "SifangKTV · Cina", base: "https://sfktv66.com", popular: true };
 const SIFANG_POST = /^https:\/\/sfktv66\.com\/archives\/([1-9]\d{0,14})\/$/;
 const SIFANG_HLS = /^https:\/\/op\.orwebn\.cn\/[^\s\\?#]+\.m3u8(?:\?[^\s\\#]*)?$/i;
-const SIFANG_LANGUAGE = "asian_sifang_language";
-const SIFANG_TRANSLATE = {
-    key: "sifang_translation", name: "Traduzione di SifangKTV",
-    url: "https://translate.googleapis.com/translate_a/single?client=at&dt=t&dt=rm&dj=1",
+const LANGUAGE_KEY = "asian_translation";
+const ITALIAN_KEY = "asian_italian";
+const TRANSLATOR = {
+    key: "translation", name: "Traduzione in italiano",
+    url: "https://translate.googleapis.com/translate_a/single?client=gtx&dt=t&dj=1",
+    // Dopo un limite Google blocca più a lungo chi continua a provare.
+    pause: 900000,
 };
+// Mai mostrati: titoli o tag che richiamano minori.
+const MINORS = new RegExp([
+    "萝莉|蘿莉|幼女|幼齿|幼齒|未成年|正太|小学生|小學生|中学生|中學生|初中生|高中生|国中生|國中生|高校生|女子高生|女子校生",
+    "[初高][一二三](?:女|妹|学生|學生)|[嫩幼稚]\\S{0,2}(?:学生|學生)|\\b(?:loli(?:ta|con)?|underage)\\b",
+    "(?:^|\\D)1[0-7]\\s*(?:岁|歲|세|살|years?.old)|(?:^|[^二三四五六七八九])十[一二三四五六七]?[岁歲]",
+    "미성년|초등학생|중학생|고등학생|여중생|여고생|(?:^|[^가-힣])로리(?:타|콘|$|[^가-힣])",
+].join("|"), "i");
+// Né riprese nascoste, sottratte o ritoccate con il volto di altre persone.
+const STOLEN = /偷拍|盗摄|盜攝|针孔|針孔|换脸|換臉|AI\s*(?:脱衣|脫衣|魔改)|泄露|洩露|泄密|洩密|不雅|(?:私密|私拍|视频|視頻|影片|照片|手机|手機)\S{0,4}流出|门事件|門事件|迷奸|迷姦|유출|몰카|도촬|딥페이크|리벤지|\b(?:deep\s?fakes?|revenge\s?porn)\b/i;
 // Indizi leggibili già nella griglia senza inviare i titoli ad altri servizi.
 // Sono parole chiave, non una traduzione ricostruita della frase cinese.
 const SIFANG_WORDS = [
@@ -73,6 +85,64 @@ const SIFANG_WORDS = [
     [/原[创創]/, "Originale"], [/[经經]典/, "Classico"], [/日常/, "Vita quotidiana"],
     [/自拍/, "Autoripresa"], [/剪[辑輯]/, "Montaggio"], [/高清|超清/, "Alta definizione"],
 ];
+// Le copertine di SifangKTV sono cifrate: nel browser le apre lo script pubblico
+// image.js del sito, con chiave e vettore scritti nello script stesso. Qui sotto
+// c'è lo stesso passaggio, più una riduzione perché ogni originale pesa fino a
+// 1 MB. Gira nella Webview dell'app, a cui arriva come testo: per questo non usa
+// nulla di esterno alla funzione.
+const SIFANG_IMAGE = { key: "f5d965df75336270", iv: "97b60394abc2fbe1", side: 360 };
+const SIFANG_IMAGES = "asian_sifang_images";
+const SIFANG_COVERS = "asian_sifang_covers";
+
+async function sifangThumbs(job) {
+    var found = {}, next = 0;
+    var bytes = function (value) {
+        return Uint8Array.from(value, function (c) { return c.charCodeAt(0); });
+    };
+    var key = await crypto.subtle.importKey("raw", bytes(job.key), "AES-CBC", false, ["decrypt"]);
+    var picture = async function (id, url) {
+        if (!url) {
+            // La classifica non ha immagini: vale la prima dell'articolo.
+            var html = await (await fetch("/archives/" + id + "/")).text();
+            var match = html.indexOf("text-content") < 0 ? null :
+                /z-image-loader-url="`?(https:\/\/[^`"\s]+)/.exec(html.slice(html.indexOf("text-content")));
+            if (!match) return;
+            url = match[1];
+        }
+        var data = await (await fetch(url)).arrayBuffer();
+        var plain = await crypto.subtle.decrypt({ name: "AES-CBC", iv: bytes(job.iv) }, key, data);
+        var address = URL.createObjectURL(new Blob([plain]));
+        try {
+            var image = await new Promise(function (resolve, reject) {
+                var img = new Image();
+                img.onload = function () { resolve(img); };
+                img.onerror = reject;
+                img.src = address;
+            });
+            var scale = Math.min(1, job.side / Math.min(image.naturalWidth, image.naturalHeight));
+            var canvas = document.createElement("canvas");
+            canvas.width = Math.round(image.naturalWidth * scale);
+            canvas.height = Math.round(image.naturalHeight * scale);
+            canvas.getContext("2d").drawImage(image, 0, 0, canvas.width, canvas.height);
+            found[id] = [url, canvas.toDataURL("image/jpeg", 0.7)];
+        } finally {
+            URL.revokeObjectURL(address);
+        }
+    };
+    var worker = async function () {
+        while (next < job.items.length) {
+            var item = job.items[next++];
+            try {
+                await picture(item[0], item[1]);
+            } catch (e) {}
+        }
+    };
+    var workers = [];
+    for (var i = 0; i < 6; i++) workers.push(worker());
+    await Promise.race([Promise.all(workers), new Promise(function (resolve) { setTimeout(resolve, job.limit); })]);
+    return JSON.stringify(found);
+}
+
 const KORZ_PAGE = 12;
 const KORZ_CATALOG_PAGE = 48;
 const KORZ_SECTIONS = [
@@ -96,6 +166,8 @@ class DefaultExtension extends MProvider {
         this._korz = {};
         this._sifang = null;
         this._last = null;
+        this._italian = null;
+        this._translator = null;
     }
 
     // Nell'indice è registrata solo Asian. Un'installazione precedente può
@@ -138,13 +210,20 @@ class DefaultExtension extends MProvider {
         return /(?:^|[^a-z0-9])(?:jav(?:$|[^a-z])|fc2[\s_-]*ppv|(?:japan(?:ese)?|jpn)[\s_-]+(?:av|porn|adult))|(?:日本|日系)\s*(?:AV|成人|無碼|无码|有碼|有码|A片)/i.test(String(value || ""));
     }
 
+    // Esclusi sempre, da elenchi, ricerche e schede.
+    banned(value) {
+        return MINORS.test(value) || STOLEN.test(value);
+    }
+
     errorFor(site, status, response) {
         var message = site.name + ": connessione non riuscita.";
+        // Google segnala il limite anche con un rinvio alla sua pagina di verifica.
+        if (site === TRANSLATOR && (status === 302 || status === 403)) status = 429;
         if (status === 429) {
             var headers = response && response.headers || {};
             var retry = String(headers["retry-after"] || headers["Retry-After"] || "");
             var until = /^\d+$/.test(retry) ? Date.now() + Number(retry) * 1000 : Date.parse(retry);
-            if (!(until > Date.now())) until = Date.now() + 60000;
+            if (!(until > Date.now())) until = Date.now() + (site.pause || 60000);
             this._paused[site.key] = until;
             try {
                 new SharedPreferences().setString("asian_retry_" + site.key, String(until));
@@ -173,12 +252,14 @@ class DefaultExtension extends MProvider {
         }
         var res;
         try {
-            var client = site === SIFANG_TRANSLATE
-                ? new Client({ followRedirects: false, maxRedirects: 0, connectTimeout: 3, timeout: 8 })
-                : this.client;
-            res = payload == null
-                ? await client.get(url, headers)
-                : await client.post(url, headers, payload);
+            if (site === TRANSLATOR) {
+                var translator = new Client({ followRedirects: false, maxRedirects: 0, connectTimeout: 3, timeout: 8 });
+                res = await this.within(8500, translator.post(url, headers, payload));
+            } else {
+                res = payload == null
+                    ? await this.client.get(url, headers)
+                    : await this.client.post(url, headers, payload);
+            }
         } catch (e) {
             var response = e && (e.response || e);
             var status = Number(response && (response.statusCode || response.status)) || 0;
@@ -194,6 +275,15 @@ class DefaultExtension extends MProvider {
             throw new Error(site.name + ": il sito richiede una verifica nel browser.");
         }
         return body;
+    }
+
+    // Sulla TV il client ignora i limiti di tempo: il traduttore non deve
+    // trattenere una pagina già pronta.
+    within(limit, task) {
+        if (typeof setTimeout !== "function") return task;
+        return Promise.race([task, new Promise(function (_, reject) {
+            setTimeout(function () { reject(new Error("Tempo scaduto")); }, limit);
+        })]);
     }
 
     // Richieste sequenziali. Una scheda aperta due volte non raddoppia il traffico.
@@ -319,7 +409,7 @@ class DefaultExtension extends MProvider {
             var link = this.absolute(site, this.attr(anchor, "href"));
             if (!link || seen[link] || this.videoSite(link) !== site) continue;
             var name = this.attr(anchor, "title") || this.text(card.selectFirst(".entry-header span"));
-            if (!name || this.jav(name + " " + link + " " + this.attr(card, "class"))) continue;
+            if (!name || this.banned(name) || this.jav(name + " " + link + " " + this.attr(card, "class"))) continue;
             var img = card.selectFirst("img");
             var photo = this.absolute(site, this.attr(img, "data-src") || this.attr(img, "src"));
             seen[link] = true;
@@ -386,7 +476,7 @@ class DefaultExtension extends MProvider {
         if (!free && (!catalog || !reserved)) return null;
         var text = String((free ? row.content : row.content_preview) || "").trim();
         var author = String(row.creator_name || "").trim();
-        if (this.jav(author + " " + text)) return null;
+        if (this.jav(author + " " + text) || this.banned(author + " " + text)) return null;
         var files = free ? this.korzFiles(row.media) : [];
         if (!files.length && !catalog) return null;
         var album = row.media.length > 0 && row.media.every(function (m) {
@@ -407,7 +497,8 @@ class DefaultExtension extends MProvider {
         var chars = Array.from(line);
         if (chars.length > 82) line = chars.slice(0, 81).join("") + "…";
         var label = author || "Korz";
-        if (line && line !== author) label += " · " + line;
+        if (line === author) line = "";
+        if (line) label += " · " + line;
         if (tag) label = "[" + tag + "] " + label;
         var day = String(row.created_at || "");
         var when = /^\d{4}-\d\d-\d\d \d\d:\d\d:\d\d$/.test(day)
@@ -417,6 +508,8 @@ class DefaultExtension extends MProvider {
             card: {
                 name: label, link: KORZ.base + "/post_detail.php?id=" + row.id, imageUrl: cover,
                 author: author, published: when > 0 ? this.catalogDate(day.slice(0, 10)) : "",
+                // La parte finale del nome da tradurre: l'autore resta com'è.
+                title: line,
             },
             author: author || KORZ.name, text: text, files: files, date: when > 0 ? String(when) : "",
             note: note, tag: tag,
@@ -494,8 +587,20 @@ class DefaultExtension extends MProvider {
             author: post.author, description: [post.note, post.text || post.author].filter(Boolean).join("\n\n"),
             genre: ["Korz", "Taiwan", post.tag].filter(Boolean), status: 1, chapters: chapters,
         };
-        this._last = { url: link, until: Date.now() + 45000, detail: detail, files: post.files };
+        this._last = { url: link, until: Date.now() + 45000, detail: detail, files: post.files, post: post };
         return this._last;
+    }
+
+    async korzDetail(id) {
+        var info = await this.korzInfo(id), post = info.post;
+        // Il post va a capo come sul sito: ogni riga è tradotta per conto suo.
+        var lines = post.text.split(/\r?\n/);
+        var result = await this.italian([post.card.title].concat(lines), this.language());
+        var text = lines.map(function (line) { return result.translated.get(line) || line; }).join("\n");
+        return Object.assign({}, info.detail, {
+            name: this.italianName(post.card, result),
+            description: [post.note, text || post.author, result.notice].filter(Boolean).join("\n\n"),
+        });
     }
 
     async korzPlayer(id, videoId) {
@@ -513,13 +618,38 @@ class DefaultExtension extends MProvider {
         return this.hlsPlayer(KORZ, file.url, headers);
     }
 
-    sifangLanguage() {
-        // Il testo viene inviato a Google soltanto dopo una scelta esplicita.
+    language() {
+        // Le vecchie installazioni di Korz e 98T non hanno preferenze con cui
+        // rifiutare: lì, e se la scelta non si legge, il testo non va a Google.
+        if (this.originMode !== "asian") return "zh";
         try {
-            var language = new SharedPreferences().get(SIFANG_LANGUAGE);
-            if (language === "google" || language === "zh") return language;
-        } catch (e) {}
-        return "local";
+            var language = new SharedPreferences().get(LANGUAGE_KEY);
+            return language === "local" || language === "zh" ? language : "google";
+        } catch (e) {
+            return "local";
+        }
+    }
+
+    // Traduzioni già ottenute. L'elenco e la scheda mostrano lo stesso titolo e una
+    // pagina già vista non torna al traduttore.
+    translations() {
+        if (!this._italian) {
+            try {
+                this._italian = new Map(JSON.parse(new SharedPreferences().getString(ITALIAN_KEY, "") || "[]"));
+            } catch (e) {
+                this._italian = new Map();
+            }
+        }
+        return this._italian;
+    }
+
+    // Un titolo o un tag in italiano toccato nella scheda torna quello del sito.
+    original(text) {
+        var wanted = text.replace(/^98T · /, "").toLowerCase();
+        for (var pair of this.translations()) {
+            if (wanted && pair[1].toLowerCase() === wanted) return pair[0];
+        }
+        return text;
     }
 
     sifangNumber(value) {
@@ -557,49 +687,121 @@ class DefaultExtension extends MProvider {
         return out;
     }
 
-    async sifangItalian(texts, language) {
+    // Aggiunge alle traduzioni note i testi in cinese o coreano che mancano. Quelli
+    // in inglese passano solo se indicati a parte: gli altri sono spesso nomi.
+    async italian(texts, language, english) {
         var result = { language: language, translated: new Map(), notice: "" };
         if (language !== "google") return result;
-        // Solo testo pubblico cinese. Nessuna ricerca, URL, data, campo autore,
+        var known = this.translations(), self = this, failure = "";
+        result.translated = known;
+        // Solo testo pubblico dei siti. Nessuna ricerca, URL, data, campo autore,
         // intestazione del sito o dato del lettore nella richiesta al traduttore.
+        // Il coreano va da solo: insieme al cinese non verrebbe tradotto.
+        var chinese = [], korean = [];
+        for (var text of texts.filter(function (t) { return /[\u3400-\u9fff\uac00-\ud7af]/.test(t || ""); }).concat(english || [])) {
+            if (!text || known.has(text) || /(?:[a-z]+:\/\/|www\.|magnet:|@|#video=|\bdata:)/i.test(text)) continue;
+            var group = /[\uac00-\ud7af]/.test(text) ? korean : chinese;
+            if (group.indexOf(text) < 0) group.push(text);
+        }
+        // Un traduttore appena caduto non va riprovato due volte per la stessa pagina.
+        if (chinese.length + korean.length && this._translator && this._translator.until > Date.now()) {
+            result.notice = this._translator.notice;
+            return result;
+        }
+        var added = await Promise.all([[chinese, "zh-CN"], [korean, "ko"]].map(function (group) {
+            return self.translate(group[0], group[1]).catch(function (e) {
+                failure = String(e && e.message || e);
+                return 0;
+            });
+        }));
+        if (added[0] + added[1]) {
+            new SharedPreferences().setString(ITALIAN_KEY, JSON.stringify(Array.from(known).slice(-1500)));
+        }
+        if (failure) {
+            result.notice = /429/.test(failure) ? "Limite del traduttore (HTTP 429). Riprova più tardi."
+                : "Traduzione online non disponibile. Il testo originale è conservato.";
+            this._translator = { until: Date.now() + 30000, notice: result.notice };
+        }
+        return result;
+    }
+
+    // Una riga per il traduttore. Gli spazi fra ideogrammi separano frasi: senza
+    // punteggiatura Google unisce più titoli e a volte non ne traduce nessuno.
+    phrase(text) {
+        var line = text.replace(/\s+/g, " ").trim()
+            .replace(/([\u3040-\u30ff\u3400-\u9fff）】』」》]) (?=[\u3040-\u30ff\u3400-\u9fff（【『「《])/g, "$1，")
+            // In cinese è l'università, ma Google la rende con «liceo».
+            .replace(/高校/g, "大学");
+        return /[.。!！?？…~]$/.test(line) ? line : line + (/[\u3400-\u9fff]/.test(line) ? "。" : ".");
+    }
+
+    // Abbina le righe tradotte ai testi. Un numero fuori posto annulla tutto, perché
+    // un titolo finirebbe su un altro post; se ne manca qualcuno basta la posizione.
+    pair(rows, texts) {
+        var pairs = [], numbered = 0;
+        if (rows.length !== texts.length) throw new Error("Righe incomplete");
+        for (var i = 0; i < rows.length; i++) {
+            var row = /^\s*(?:[\[【]\s*(\d+)\s*[\]】])?\s*(.*)$/.exec(rows[i].replace(/\u200b/g, ""));
+            if (row[1] && Number(row[1]) !== i + 1) throw new Error("Numerazione incoerente");
+            if (row[1]) numbered++;
+            var value = row[1] ? row[2] : row[2].replace(new RegExp("^" + (i + 1) + "[.)]\\s*"), "");
+            // Il punto finale lo ha aggiunto phrase().
+            if (!/[.。!！?？…~]\s*$/.test(texts[i])) value = value.replace(/\s*[.。]\s*$/, "");
+            value = value.trim();
+            var left = value.match(/[\u3400-\u9fff\uac00-\ud7af]/g), before = texts[i].match(/[\u3400-\u9fff\uac00-\ud7af]/g);
+            // Una riga rimasta nella lingua del sito non è una traduzione: non va ricordata.
+            if (!value || /<[^>]+>|[a-z]+:\/\/|magnet:/i.test(value) || (left || []).length > (before || []).length / 2) continue;
+            pairs.push([texts[i], value]);
+        }
+        if (rows.length > 1 && numbered * 2 < rows.length) throw new Error("Numerazione mancante");
+        return pairs;
+    }
+
+    // Una sola POST per lingua. Restituisce quanti testi ha tradotto.
+    async translate(texts, source) {
         var unique = [], lines = [], size = 0;
         for (var text of texts) {
-            if (!text || !/[\u3400-\u9fff]/.test(text) || unique.indexOf(text) >= 0) continue;
-            if (/(?:[a-z]+:\/\/|www\.|magnet:|@|#video=|\bdata:)/i.test(text)) continue;
-            var line = "[" + (unique.length + 1) + "] " + text.replace(/\s+/g, " ").trim();
-            if (line.length + size + 1 > 4000 || unique.length >= 60) continue;
+            var line = "[" + (unique.length + 1) + "] " + this.phrase(text);
+            if (line.length + size + 1 > 7000 || unique.length >= 150) continue;
             unique.push(text);
             lines.push(line);
             size += line.length + 1;
         }
-        if (!lines.length) return result;
-        try {
-            // Una sola POST per pagina. Il servizio non ufficiale può cambiare
-            // formato: se perde i numeri non associare mai un testo a un altro post.
-            var headers = { "Accept": "application/json", "Content-Type": "application/x-www-form-urlencoded;charset=utf-8" };
-            var body = "sl=zh-CN&tl=it&q=" + encodeURIComponent(lines.join("\n"));
-            var raw = await this.request(SIFANG_TRANSLATE, SIFANG_TRANSLATE.url, headers, body);
-            var response = JSON.parse(raw);
-            if (!response || !Array.isArray(response.sentences)) throw new Error("Formato non riconosciuto");
-            var translated = response.sentences.map(function (row) {
-                return row && typeof row.trans === "string" ? row.trans : "";
-            }).join("").trim().split(/\r?\n/);
-            if (translated.length !== unique.length) throw new Error("Righe incomplete");
-            var aligned = new Map();
-            for (var i = 0; i < translated.length; i++) {
-                var item = /^\s*\[(\d+)\]\s*(.+)$/.exec(translated[i]);
-                if (!item || Number(item[1]) !== i + 1) throw new Error("Numerazione incoerente");
-                var value = item[2].trim();
-                if (!value || /<[^>]+>|[a-z]+:\/\/|magnet:/i.test(value)) continue;
-                if (value !== unique[i]) aligned.set(unique[i], value);
+        if (!lines.length) return 0;
+        // Il servizio non è ufficiale e può cambiare formato: vedi pair().
+        var headers = { "Accept": "application/json", "Content-Type": "application/x-www-form-urlencoded;charset=utf-8" };
+        var body = "sl=" + source + "&tl=it&q=" + encodeURIComponent(lines.join("\n"));
+        var response = JSON.parse(await this.read(TRANSLATOR, TRANSLATOR.url, headers, body));
+        if (!response || !Array.isArray(response.sentences)) throw new Error("Formato non riconosciuto");
+        var pairs = this.pair(response.sentences.map(function (row) {
+            return row && typeof row.trans === "string" ? row.trans : "";
+        }).join("").trim().split(/\r?\n/), unique);
+        for (var pair of pairs) this.translations().set(pair[0], pair[1]);
+        return pairs.length;
+    }
+
+    // Su Korz si traduce solo il testo del post, che chiude il nome della scheda.
+    italianName(item, result) {
+        var title = item.title == null ? item.name : item.title;
+        var value = title && result.translated.get(title);
+        return value ? item.name.slice(0, -title.length) + value : item.name;
+    }
+
+    // Titoli di tutte le fonti: una richiesta per lingua e per pagina.
+    async italianNames(groups) {
+        var texts = [], english = [], self = this;
+        for (var group of groups) {
+            for (var item of group.items) {
+                (group.site.key === "kpm" ? english : texts).push(item.title == null ? item.name : item.title);
             }
-            result.translated = aligned;
-        } catch (e) {
-            result.notice = /429/.test(String(e && e.message || ""))
-                ? "Limite del traduttore (HTTP 429). Riprova più tardi."
-                : "Traduzione online non disponibile. Il testo originale è conservato.";
         }
-        return result;
+        var result = await this.italian(texts, this.language(), english);
+        groups.forEach(function (group) {
+            group.items = group.items.map(function (item) {
+                var name = group.site === SIFANG ? self.sifangLabel(item.name, result, 3) : self.italianName(item, result);
+                return Object.assign({}, item, { name: name });
+            });
+        });
     }
 
     sifangLabel(text, result, limit) {
@@ -612,13 +814,18 @@ class DefaultExtension extends MProvider {
     async sifangDetail(id) {
         // Mantieni la scheda originale in cache: la riproduzione non consulta
         // il traduttore e cambiare lingua non modifica i riferimenti salvati.
-        var info = await this.sifangInfo(id);
-        var language = this.sifangLanguage();
-        var raw = info.detail;
-        if (language === "zh") return raw;
-        if (info.localized && info.localized.language === language) return info.localized.detail;
+        var info = await this.sifangInfo(id), raw = info.detail, language = this.language();
         var fields = [raw.name, raw.description].concat(raw.genre.slice(2));
-        var result = await this.sifangItalian(fields, language);
+        // L'immagine e la traduzione procedono insieme. Solo aprendo la scheda, mai
+        // per la riproduzione. Quando la salva, Mangayomi rovina ogni copertina che
+        // non inizia con http: lì resta il logo e l'immagine vera sta accanto
+        // all'episodio.
+        var image = info.picture ? this.sifangPictures([[id, info.picture]], 7000) : {};
+        info.picture = "";
+        var result = await this.italian(fields, language);
+        var picture = (await image)[id];
+        if (picture) for (var chapter of raw.chapters) chapter.thumbnailUrl = picture;
+        if (language === "zh") return raw;
         var detail = Object.assign({}, raw);
         detail.name = this.sifangLabel(raw.name, result, 3);
         var labels = [];
@@ -639,9 +846,8 @@ class DefaultExtension extends MProvider {
                 parts.push((chinese ? "Descrizione originale: " : "") + raw.description);
             }
         }
-        if (result.translated.has(raw.name)) parts.push("Titolo originale: " + raw.name);
+        if (result.translated.has(raw.name) && detail.name !== raw.name) parts.push("Titolo originale: " + raw.name);
         detail.description = parts.join("\n\n");
-        info.localized = { language: language, detail: detail };
         return detail;
     }
 
@@ -654,11 +860,63 @@ class DefaultExtension extends MProvider {
         return "/search_contents/" + encodeURIComponent(query) + "/" + (page > 1 ? page + "/" : "");
     }
 
-    sifangImage(doc) {
-        // Immagine pubblicata dal sito per la condivisione. Attualmente è il logo:
-        // i campi z-image-loader-url non contengono immagini standard per l'app.
+    sifangLogo(doc) {
+        // Immagine pubblicata dal sito per la condivisione: è il logo. Resta dove
+        // la copertina vera non è disponibile.
         var image = this.attr(doc.selectFirst('meta[property="og:image"]'), "content");
         return this.absolute(SIFANG, image);
+    }
+
+    sifangSource(node) {
+        // L'indirizzo dell'immagine cifrata, a volte scritto fra apici inversi.
+        var match = /^[`'"\s]*(https:\/\/[^`'"\s\\]+)[`'"\s]*$/.exec(this.attr(node, "z-image-loader-url"));
+        return match ? match[1] : "";
+    }
+
+    // Riceve [id del post, indirizzo cifrato o ""] e restituisce le copertine
+    // pronte per id. Entro il limite consegna quelle riuscite, senza errori.
+    async sifangPictures(items, limit) {
+        var choice, known = {}, raw = "", found = {}, pictures = {}, changed = false;
+        try {
+            choice = new SharedPreferences().get(SIFANG_COVERS);
+        } catch (e) {}
+        // Sulla TV la griglia scarta le immagini consegnate come dati: resta il logo.
+        if (!items.length || choice === "logo" || Number(choice) === 1 || this.isTV) return {};
+        try {
+            known = JSON.parse(new SharedPreferences().getString(SIFANG_IMAGES, "") || "{}") || {};
+        } catch (e) {}
+        var job = { key: SIFANG_IMAGE.key, iv: SIFANG_IMAGE.iv, side: SIFANG_IMAGE.side, limit: limit };
+        job.items = items.map(function (item) { return [item[0], item[1] || known[item[0]] || ""]; });
+        try {
+            if (typeof evaluateJavascriptViaWebview === "function") {
+                // robots.txt è la pagina più leggera del sito e basta a dare l'origine.
+                var reply = "window.flutter_inappwebview.callHandler('setResponse', ";
+                raw = await evaluateJavascriptViaWebview(SIFANG.base + "/robots.txt", {}, [
+                    "(" + sifangThumbs.toString() + ")(" + JSON.stringify(job) + ").then(function (r) { " +
+                    reply + "r); }, function () { " + reply + "''); });",
+                ], Math.ceil(limit / 1000) + 5);
+            }
+            found = JSON.parse(raw || "{}") || {};
+        } catch (e) {}
+        for (var item of items) {
+            var value = found[item[0]];
+            if (!Array.isArray(value) || String(value[1]).indexOf("data:image/jpeg;base64,") !== 0) continue;
+            pictures[item[0]] = value[1];
+            // Per la classifica ricorda dove sta l'immagine, così la volta dopo non
+            // riapre l'articolo. Salva solo l'indirizzo, non l'immagine.
+            if (!item[1] && known[item[0]] !== value[0]) {
+                known[item[0]] = String(value[0]);
+                changed = true;
+            }
+        }
+        if (changed) {
+            var recent = {};
+            for (var id of Object.keys(known).slice(-200)) recent[id] = known[id];
+            try {
+                new SharedPreferences().setString(SIFANG_IMAGES, JSON.stringify(recent));
+            } catch (e) {}
+        }
+        return pictures;
     }
 
     sifangByline(row, card) {
@@ -680,20 +938,18 @@ class DefaultExtension extends MProvider {
         }
     }
 
-    async sifangList(page, query, popular) {
+    async sifangList(page, query, popular, mixed) {
         // La classifica dei post nella home è unica, non va ripetuta a ogni pagina.
         if (popular && page > 1) return { list: [], hasNextPage: false };
         var url = SIFANG.base + this.sifangPath(page, query, popular);
-        var language = this.sifangLanguage();
-        if (this._sifang && this._sifang.url === url && this._sifang.language === language &&
-            this._sifang.until > Date.now()) return this._sifang.rows;
+        if (this._sifang && this._sifang.url === url && this._sifang.until > Date.now()) return this._sifang.rows;
         var html = await this.html(SIFANG, url);
         var doc = new Document(html);
-        var cover = this.sifangImage(doc);
+        var logo = this.sifangLogo(doc);
         var selector = popular ? "a.rank-card-two[href]" : ".meritvideo-list .xqbj-list-rows";
         var cards = doc.select(selector);
         if (!cards.length && !query && page === 1) throw new Error("SifangKTV: elenco non disponibile.");
-        var list = [], seen = {};
+        var list = [], images = [], seen = {};
         for (var row of cards) {
             var a = popular ? row : row.selectFirst(".xqbj-list-rows-image a[href]");
             var link = this.absolute(SIFANG, this.attr(a, "href"));
@@ -701,10 +957,11 @@ class DefaultExtension extends MProvider {
             // L'indicatore video è presente nei recenti ma non nella ricerca.
             if (!popular && !query && !a.select(".is-video").length) continue;
             var name = popular ? this.text(a.selectFirst(".rank-card-content-content-name")) : this.attr(a, "title");
-            if (!name || this.jav(name)) continue;
+            if (!name || this.jav(name) || this.banned(name)) continue;
             seen[link] = true;
-            var card = { name: name, link: link, imageUrl: cover };
+            var card = { name: name, link: link, imageUrl: logo };
             if (!popular) this.sifangByline(row, card);
+            images.push([SIFANG_POST.exec(link)[1], this.sifangSource(a.selectFirst("img[z-image-loader-url]"))]);
             list.push(card);
         }
         var more = false;
@@ -717,10 +974,16 @@ class DefaultExtension extends MProvider {
                 }
             }
         }
-        var translated = await this.sifangItalian(list.map(function (card) { return card.name; }), language);
-        for (var card of list) card.name = this.sifangLabel(card.name, translated, 3);
+        // Insieme alle altre fonti non trattiene l'elenco troppo a lungo. Da sola
+        // chiede le traduzioni durante l'attesa: italianNames() le trova già pronte.
+        var early = mixed ? null : this.italian(list.map(function (card) { return card.name; }), this.language());
+        var pictures = await this.sifangPictures(images, mixed ? 6000 : 9000);
+        await early;
+        list.forEach(function (card, i) {
+            card.imageUrl = pictures[images[i][0]] || logo;
+        });
         var rows = { list: list, hasNextPage: more };
-        this._sifang = { url: url, language: language, until: Date.now() + 45000, rows: rows };
+        this._sifang = { url: url, until: Date.now() + 45000, rows: rows };
         return rows;
     }
 
@@ -759,10 +1022,11 @@ class DefaultExtension extends MProvider {
             var label = this.text(a);
             if (label && labels.indexOf(label) < 0) labels.push(label);
         }
-        if (this.jav([name, author].concat(labels).join(" "))) throw new Error("Asian: contenuto JAV escluso.");
+        var words = [name, author].concat(labels).join(" ");
+        if (this.jav(words) || this.banned(words)) throw new Error("Asian: contenuto escluso.");
         var files = this.sifangFiles(doc, id);
         if (!files.length) throw new Error("SifangKTV: questo post non offre un video HLS diretto.");
-        var cover = this.sifangImage(doc);
+        var cover = this.sifangLogo(doc);
         var when = Date.parse(this.attr(doc.selectFirst('meta[property="article:published_time"]'), "content"));
         var chapters = [];
         for (var file of files) {
@@ -780,7 +1044,8 @@ class DefaultExtension extends MProvider {
             description: this.attr(doc.selectFirst('meta[property="og:description"]'), "content"),
             genre: labels, status: 1, chapters: chapters,
         };
-        this._last = { url: link, until: Date.now() + 30000, detail: detail, files: files };
+        var picture = this.sifangSource(doc.selectFirst(".text-content img[z-image-loader-url]"));
+        this._last = { url: link, until: Date.now() + 30000, detail: detail, files: files, picture: picture };
         return this._last;
     }
 
@@ -824,7 +1089,7 @@ class DefaultExtension extends MProvider {
         var list = [], seen = {};
         for (var row of data.metas) {
             if (!row || !row.name || !row.id || seen[row.id] || row.type !== "Porn") continue;
-            if (!/(?:^|·)\s*国产原创\s*$/.test(row.description || "") || this.jav(row.name)) continue;
+            if (!/(?:^|·)\s*国产原创\s*$/.test(row.description || "") || this.jav(row.name) || this.banned(row.name)) continue;
             seen[row.id] = true;
             list.push({
                 name: row.name,
@@ -892,7 +1157,7 @@ class DefaultExtension extends MProvider {
                 } else if (site === KORZ) {
                     rows = await this.korzList(page, query, popular, section);
                 } else if (site === SIFANG) {
-                    rows = await this.sifangList(page, query, popular);
+                    rows = await this.sifangList(page, query, popular, !selected);
                 } else {
                     rows = await this.directList(site, page, query, popular);
                 }
@@ -907,6 +1172,7 @@ class DefaultExtension extends MProvider {
                 failed.push(e);
             }
         }
+        await this.italianNames(groups);
         // Alterna le fonti rispettando la classifica o l'ordine di ciascun sito.
         var list = [], seen = {};
         var longest = groups.reduce(function (max, group) {
@@ -943,7 +1209,7 @@ class DefaultExtension extends MProvider {
             if (filter.name === "Fonte") source = choice.value || "";
             if (filter.name === KORZ_SECTION_FILTER) section = choice.value || "all";
         }
-        return this.browse(page, String(query || "").trim(), source, false, section);
+        return this.browse(page, this.original(String(query || "").trim()), source, false, section);
     }
 
     async directInfo(site, url) {
@@ -963,7 +1229,13 @@ class DefaultExtension extends MProvider {
             var label = this.text(tag);
             if (label && labels.indexOf(label) < 0) labels.push(label);
         }
-        if (this.jav([title, url].concat(labels).join(" "))) throw new Error("Asian: contenuto JAV escluso.");
+        if (this.jav([title, url].concat(labels).join(" ")) || this.banned(title)) throw new Error("Asian: contenuto escluso.");
+        // Solo Film coreani pubblica una trama, in inglese, a volte con un'intestazione.
+        var plot = [];
+        for (var part of site.key === "kpm" ? doc.select(".video-description .desc p") : []) {
+            var line = this.text(part);
+            if (line && !/:$/.test(line)) plot.push(line);
+        }
         var cover = this.attr(doc.selectFirst('meta[property="og:image"]'), "content");
         var date = this.attr(doc.selectFirst('meta[property="article:published_time"]'), "content");
         var frame = doc.selectFirst(".video-player iframe");
@@ -995,8 +1267,25 @@ class DefaultExtension extends MProvider {
             detail.description = KBJ_NON_COMPATIBILE + "\n" + detail.description;
         }
         // Non conservare né il documento né la dichiarazione del player su disco.
-        this._last = { url: url, until: Date.now() + 90000, detail: detail, media: media };
+        this._last = { url: url, until: Date.now() + 90000, detail: detail, media: media, authors: authors, plot: plot };
         return this._last;
+    }
+
+    async directDetail(site, url) {
+        var info = await this.directInfo(site, url), raw = info.detail;
+        // I nomi d'arte restano come sono, anche quando il sito li usa come tag.
+        var tags = raw.genre.slice(1).filter(function (tag) { return info.authors.indexOf(tag) < 0; });
+        var english = site.key === "kpm" ? [raw.name].concat(info.plot, tags) : site.key === "cams" ? tags : [];
+        var result = await this.italian([raw.name].concat(tags), this.language(), english);
+        var italian = function (text) { return result.translated.get(text) || text; };
+        var name = italian(raw.name);
+        var notes = [raw.description, info.plot.length ? "Trama: " + info.plot.map(italian).join("\n") : ""];
+        if (name !== raw.name) notes.push("Titolo originale: " + raw.name);
+        notes.push(result.notice);
+        return Object.assign({}, raw, {
+            name: name, description: notes.filter(Boolean).join("\n\n"),
+            genre: raw.genre.map(italian).filter(function (tag, i, all) { return all.indexOf(tag) === i; }),
+        });
     }
 
     async forumInfo(id) {
@@ -1006,10 +1295,11 @@ class DefaultExtension extends MProvider {
         if (!row || row.id !== id || !row.name || !/\bvia 98tang\b/i.test(row.description || "")) {
             throw new Error("98T: scheda non disponibile nella fonte richiesta.");
         }
-        if (this.jav(row.name)) throw new Error("Asian: contenuto JAV escluso.");
+        if (this.jav(row.name) || this.banned(row.name)) throw new Error("Asian: contenuto escluso.");
+        var name = (await this.italian([row.name], this.language())).translated.get(row.name) || row.name;
         var image = this.forumPoster(row.poster);
         var size = /(?:^|\|)\s*([\d.]+\s*[KMGT]B?)\s*\|/i.exec(row.description);
-        var description = "98T · Cina · 国产原创" + (size ? " · " + size[1] : "");
+        var description = "98T · Cina · Originali cinesi" + (size ? " · " + size[1] : "");
         // La scheda non apre il torrent. Le installazioni precedenti con il
         // proprio ID restano compatibili, ma per Asian basta un solo pacchetto.
         var native = this.originMode === "98t";
@@ -1043,10 +1333,11 @@ class DefaultExtension extends MProvider {
         } else {
             description = "Solo catalogo. " + state.message + " Poi aggiorna questa scheda.\n" + description;
         }
+        if (name !== row.name) description = "Titolo originale: " + row.name + "\n" + description;
         return {
-            name: "98T · " + row.name, link: url, imageUrl: image,
+            name: "98T · " + name, link: url, imageUrl: image,
             author: FORUM.name, description: description,
-            genre: ["98T", "Cina", "国产原创"], status: 1, chapters: chapters,
+            genre: ["98T", "Cina", "Originali cinesi"], status: 1, chapters: chapters,
         };
     }
 
@@ -1058,15 +1349,14 @@ class DefaultExtension extends MProvider {
             throw new Error("Korz: scheda non riconosciuta.");
         }
         var post = /^https:\/\/korz\.one\/post_detail\.php\?id=([1-9]\d{0,14})$/.exec(full);
-        if (post) return (await this.korzInfo(post[1])).detail;
+        if (post) return this.korzDetail(post[1]);
         var sf = SIFANG_POST.exec(full);
         if (sf) return this.sifangDetail(sf[1]);
         var id = this.forumId(full, "meta");
         if (id) return this.forumInfo(id);
         var site = this.videoSite(full);
         if (!site) throw new Error("Asian: indirizzo della scheda non riconosciuto.");
-        var info = await this.directInfo(site, full);
-        return info.detail;
+        return this.directDetail(site, full);
     }
 
     video(url, quality, headers) {
@@ -1376,13 +1666,23 @@ class DefaultExtension extends MProvider {
             },
         });
         prefs.push({
-            key: SIFANG_LANGUAGE,
+            key: SIFANG_COVERS,
             listPreference: {
-                title: "SifangKTV · Lingua",
-                summary: "In locale mostra parole chiave in italiano. Solo scegliendo Google invii titoli, descrizioni e tag a Google Translate, anche negli elenchi misti. Dopo la modifica aggiorna la pagina.",
+                title: "SifangKTV · Copertine",
+                summary: "Il sito pubblica immagini pesanti e cifrate. Mostrarle scarica circa 20 MB per pagina e richiede qualche secondo.",
                 valueIndex: 0,
-                entries: ["Italiano locale · parole chiave", "Italiano completo · Google Translate", "Cinese originale"],
-                entryValues: ["local", "google", "zh"],
+                entries: ["Mostra le copertine", "Solo il logo, risparmia dati"],
+                entryValues: ["show", "logo"],
+            },
+        });
+        prefs.push({
+            key: LANGUAGE_KEY,
+            listPreference: {
+                title: "Traduzione in italiano",
+                summary: "Con Google Translate titoli, trame e tag vengono inviati a Google. Le ricerche non vengono inviate. Le parole chiave valgono per SifangKTV e restano sul dispositivo. Dopo una modifica aggiorna la pagina.",
+                valueIndex: 0,
+                entries: ["Italiano · Google Translate", "Solo parole chiave, senza inviare testo", "Testo originale"],
+                entryValues: ["google", "local", "zh"],
             },
         });
         return prefs;
