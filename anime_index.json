@@ -452,14 +452,14 @@
     "hasCloudflare": false,
     "sourceCodeUrl": "https://raw.githubusercontent.com/adam72881/mangayomi-anime-extensions/main/src/asian.js",
     "apiUrl": "https://tpb-adult-addon.click",
-    "version": "1.7.0",
+    "version": "1.7.1",
     "isManga": false,
     "itemType": 1,
     "isFullData": false,
     "appMinVerReq": "0.5.0",
     "additionalParams": "",
     "sourceCodeLanguage": 1,
-    "notes": "Titoli, trame e tag in italiano con Google Translate: quel testo viene inviato a Google, si cambia nelle preferenze di Asian. SifangKTV: le copertine pesano circa 20 MB per pagina, dalle preferenze puoi tornare al logo. 98T su telefono: lascia vuoto Server Stremio per provare il lettore locale o importa il magnet in Biblioteca. Il P2P può esporre il tuo IP ai peer."
+    "notes": "Titoli, trame e tag in italiano con Google Translate: quel testo viene inviato a Google, si cambia nelle preferenze di Asian. SifangKTV: le copertine pesano circa 20 MB per pagina, dalle preferenze puoi tornare al logo. 98T offre solo torrent, che spesso non partono: lo trovi nel filtro Fonte e, se indichi un server Stremio, anche negli elenchi misti. Il P2P può esporre il tuo IP ai peer."
   },
   {
     "name": "XChina",

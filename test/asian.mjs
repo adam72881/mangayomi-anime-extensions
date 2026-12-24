@@ -115,7 +115,8 @@ test("Solo sezioni richieste: niente JAV e nessuna confusione con la parola Java
 });
 
 test("Popolari: soltanto classifiche vere. Recenti: alternanza, fine pagina e niente duplicati", async () => {
-    const { est } = avvia();
+    const memoria = new Map([["asian_stremio_local", "192.168.5.2"]]);
+    const { est } = avvia(false, memoria);
     const lette = [];
     est.directList = async (sito, pagina) => {
         lette.push(sito.key);
@@ -141,6 +142,11 @@ test("Popolari: soltanto classifiche vere. Recenti: alternanza, fine pagina e ni
     esito = await est.getLatestUpdates(1);
     assert.deepEqual(lette, ["kbj", "cams", "kpm", "korz", "sifang", "98t"]);
     assert.equal(esito.list.length, 12);
+    // Senza un server i torrent di 98T partono di rado: restano nel loro filtro.
+    memoria.clear();
+    lette.length = 0;
+    await est.getLatestUpdates(1);
+    assert.deepEqual(lette, ["kbj", "cams", "kpm", "korz", "sifang"]);
 });
 
 test("98T: ricerca cinese paginata, esclusa la sezione mista, nessuna richiesta per episodio", async () => {
@@ -244,6 +250,7 @@ test("98T: se iOS sospende Stremio si ferma prima del flusso e al rinnovo mostra
     assert.deepEqual(richieste, [link]);
     const scheda = await est.getDetail(link);
     assert.equal(scheda.chapters.length, 0);
+    assert.match(scheda.description, /solo torrent e spesso non partono/);
     assert.match(scheda.description, /Stremio non raggiungibile/);
     assert.match(scheda.description, /Streaming Torrent/);
     const ultimaRiga = scheda.description.split("\n").at(-1);
@@ -331,7 +338,7 @@ test("98T: TV senza server o configurazione non valida, nessun episodio non ripr
     }
 });
 
-test("98T: nei Recenti e nella ricerca senza PC basta il catalogo, non viene contattato Stremio", async () => {
+test("98T: senza server si sfoglia solo dal filtro, senza mescolarsi ai video che partono e senza contattare Stremio", async () => {
     const { est, memoria, richieste, controlli } = ambienteTelefono98();
     const vuota = async () => ({ list: [], hasNextPage: false });
     est.directList = vuota;
@@ -341,19 +348,23 @@ test("98T: nei Recenti e nella ricerca senza PC basta il catalogo, non viene con
         richieste.push(url);
         return risposta({ metas: [riga(2)] });
     };
-    for (const modo of ["auto", "library"]) {
+    for (const modo of ["auto", "library", "catalog"]) {
         memoria.set("asian_98t_playback", modo);
-        for (const pagina of [await est.getLatestUpdates(1), await est.search("prova", 1, [])]) {
-            assert.equal(pagina.list.length, 1);
-            assert.equal(pagina.list[0].link, est.forumPath("meta", riga(2).id));
-            assert.equal(pagina.hasNextPage, false);
+        for (const pagina of [await est.getLatestUpdates(1), await est.search("prova", 1, []), await est.getPopular(1)]) {
+            assert.equal(pagina.list.length, 0);
         }
-        assert.equal((await est.getPopular(1)).list.length, 0);
+        const scelta = await est.search("", 1, filtro(est, "98t"));
+        assert.equal(scelta.list.length, 1);
+        assert.equal(scelta.list[0].link, est.forumPath("meta", riga(2).id));
     }
-    memoria.set("asian_98t_playback", "catalog");
-    assert.equal((await est.getLatestUpdates(1)).list.length, 0);
-    assert.equal((await est.search("", 1, filtro(est, "98t"))).list.length, 1);
-    assert.equal(richieste.length, 5);
+    assert.equal(richieste.length, 3);
+    // Con un server indicato in automatico torna anche negli elenchi misti.
+    memoria.set("asian_98t_playback", "auto");
+    memoria.set("asian_stremio_local", "192.168.5.2");
+    for (const pagina of [await est.getLatestUpdates(1), await est.search("prova", 1, [])]) {
+        assert.equal(pagina.list.length, 1);
+        assert.equal(pagina.hasNextPage, false);
+    }
     assert.ok(richieste.every(url => url.startsWith(voce.apiUrl + "/catalog/")));
     assert.equal(controlli.length, 0);
 });
@@ -493,9 +504,7 @@ test("Asian: la fonte all'apertura si può cambiare dai filtri e non cambia mai 
         assert.deepEqual(chiamate, ["popular", "all"]);
         chiamate.length = 0;
         await est.search("", 1, filtro(est, ""));
-        const previste = ["kbj", "cams", "kpm", "korz", "sifang"];
-        if (!tv) previste.push("98t");
-        assert.deepEqual(chiamate, previste);
+        assert.deepEqual(chiamate, ["kbj", "cams", "kpm", "korz", "sifang"]);
         memoria.set(preferenza.key, "valore sconosciuto");
         assert.equal(est.homeSource(), "");
         assert.equal(meta.typeSource, "single");

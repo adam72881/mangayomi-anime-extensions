@@ -9,7 +9,7 @@ const mangayomiSources = [
         "typeSource": "single",
         "isNsfw": true,
         "itemType": 1,
-        "version": "1.7.0",
+        "version": "1.7.1",
         "dateFormat": "",
         "dateFormatLocale": "",
         "pkgPath": "anime/src/it/asian.js"
@@ -1138,10 +1138,12 @@ class DefaultExtension extends MProvider {
         if (selected === FORUM.key) {
             sites.push(FORUM);
         } else if (!selected && !popular) {
-            // La griglia usa solo il catalogo. Nessuna verifica di Stremio,
-            // apertura di un torrent o richiesta per singola copertina.
-            var state = this.serverState();
-            if (state.url || state.device || state.library) sites.push(FORUM);
+            // 98T offre solo torrent. Provati il 24/12/2026 dall'Italia: su 16, solo 5
+            // hanno mandato qualcosa entro tre minuti e nessuno prima di un minuto,
+            // mentre i film liberi partivano in 4 secondi. Senza un server personale
+            // resta quindi nel filtro Fonte, lontano dai video che partono subito.
+            // Nessuna verifica del server, apertura di un torrent o altra richiesta.
+            if (this.serverState().url) sites.push(FORUM);
         }
         var groups = [], failed = [], more = false;
         for (var site of sites) {
@@ -1320,10 +1322,11 @@ class DefaultExtension extends MProvider {
         } else if (state.device || state.library) {
             // L'add-on pubblica metadati JSON. La rete P2P parte solo quando
             // l'utente importa il link in una versione dell'app con Streaming Torrent.
-            var help = state.device ? "Stremio non raggiungibile su questo dispositivo. " : "";
+            var help = "98T offre solo torrent e spesso non partono: chi li condivide risponde poco o per niente. " +
+                "Mangayomi rinuncia dopo 30 secondi.\n" + (state.device ? "Stremio non raggiungibile su questo dispositivo. " : "");
             try {
                 var torrent = await this.forumTorrent(id);
-                description = help + "Copia il link magnet in fondo alla descrizione. " +
+                description = help + "Per provare, copia il link magnet in fondo alla descrizione. " +
                     "In Biblioteca → Anime → ⋮ → Streaming Torrent incollalo in URL torrent e tocca Aggiungi.\n" +
                     description + " · Serve una versione di Mangayomi con supporto BitTorrent e servono peer disponibili.\n" +
                     warning + "\n\n" + this.forumMagnet(torrent);
@@ -1613,8 +1616,8 @@ class DefaultExtension extends MProvider {
             options.push({ type_name: "SelectOption", name: site.name, value: site.key });
         }
         var state = this.serverState();
-        var forumLabel = state.url ? "98T · Cina (Stremio P2P)" : state.device ? "98T · Cina (sul dispositivo)" :
-            state.library ? "98T · Cina (magnet)" : "98T · Cina (solo catalogo)";
+        var forumLabel = state.url ? "98T · Cina (Stremio P2P)" :
+            state.device || state.library ? "98T · Cina (torrent, spesso lenti)" : "98T · Cina (solo catalogo)";
         options.push({ type_name: "SelectOption", name: forumLabel, value: FORUM.key });
         options.push({ type_name: "SelectOption", name: KORZ.name, value: KORZ.key });
         options.push({ type_name: "SelectOption", name: SIFANG.name, value: SIFANG.key });
