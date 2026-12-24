@@ -532,3 +532,44 @@ class DefaultExtension extends MProvider {
         return [];
     }
 }
+
+/*
+# Incarico: completare XChina per Mangayomi
+
+Riprendi l’estensione esistente, non riscriverla da zero. **Voglio premere “Guarda” e vedere il video nel lettore interno di Mangayomi su iPhone.** Nel lettore del sito il video parte; in Mangayomi vedevo copertina e scheda, ma al tocco il caricamento non finiva. Questo sintomo è stato segnalato prima della pubblicazione della 1.0.1: l’esito sul mio iPhone dopo l’aggiornamento non è ancora confermato. La Webview serve come confronto, non è la soluzione. Mantieni Android e Samsung Tizen. Non voglio un PC acceso, un Worker, un server esterno o un’altra estensione.
+
+## Punto di partenza verificato
+
+- Repository: [adam72881/mangayomi-anime-extensions](https://github.com/adam72881/mangayomi-anime-extensions), ramo `main`. [XChina 1.0.1 pubblicata](https://github.com/adam72881/mangayomi-anime-extensions/commit/685dde36a6405edeae6c67d7cb28b5ff34581020), ID `9284011657`. Controlla se nel frattempo ci sono modifiche locali o nuovi commit. Non sovrascriverli.
+- Sorgente: `~/progetti/mangayomi-anime-extensions/src/xchina.js`
+- Prove: `~/progetti/mangayomi-anime-extensions/test/xchina.mjs`
+- Indice: `~/progetti/mangayomi-anime-extensions/anime_index.json` — [indirizzo pubblico letto da Mangayomi](https://raw.githubusercontent.com/adam72881/mangayomi-anime-extensions/main/anime_index.json).
+- Scrivi in italiano, inclusi commenti e messaggi di commit. Prima di modificare il codice, leggi l’indice e due o tre estensioni funzionanti dello stesso repository, per esempio AnimeWorld, LiveCamRips e Asian. Mantieni `mangayomiSources`, `DefaultExtension extends MProvider`, `new Client()` e `new Document(html)`. Non inventare URL, endpoint o selettori.
+
+## Cosa funziona e non va perso
+
+“Popolari” non è più limitato a 12 schede. Alterna le classifiche per visualizzazioni delle sezioni Produzioni cinesi, Film e Altri video. Le lunghezze sono ricavate dal sito: al controllo erano 671, 5 e 8 pagine, per un totale di 684. Non fissare questi numeri nel codice. La verifica ha riguardato otto pagine reali, 150 schede distinte e quattro immagini campione; l’intera sequenza è stata provata con dati simulati. Le 12 proposte della home sono rimaste in “In evidenza sul sito”. Conserva ricerca, recenti, filtri esistenti, miniature, `hasNextPage`, richieste sequenziali e pausa su 429. Non aggiungere altre fonti o filtri.
+
+## Cosa ha già cambiato la 1.0.1
+
+Nel sorgente esamina `waitFor` (riga 156), `hasAppHls` e `info` (351–357), `variantUrl` e `choosePlaylist` (413–427), `getVideoList` e `openVideo` (463–477). I numeri valgono per il commit indicato.
+
+- La scheda non avvia lo stream. Al tocco il modulo mobile rilegge la master, seleziona la qualità più alta e conserva la query della variante. Mantiene la master quando occorre per le tracce separate. Non conservare riferimenti temporanei tra riproduzioni.
+- Su mobile, se la versione dell’app espone `createHlsProxyUrl`, il modulo usa il servizio HLS integrato (“HLS app”), altrimenti passa il flusso pubblicato al lettore (“HLS diretto”). La disponibilità della funzione non dimostra che il servizio si avvii o che il video parta. Su Tizen la master va direttamente ad AVPlay.
+- Il limite di 18 secondi riguarda le operazioni JavaScript dove sono disponibili i timer. Non può interrompere il buffering del lettore dopo che `getVideoList` ha restituito la sorgente.
+
+## Evidenze e problema aperto
+
+Su un campione: scheda, master e variante 720p hanno risposto HTTP 200. La variante conteneva 331 segmenti e `#EXT-X-KEY:METHOD=AES-128`. Una precedente lettura parziale del primo segmento ha dato 206: non è una prova di decodifica. Nella prova diretta controllata con PyAV su PC è arrivato HTTP 403 su una risorsa della playlist prima del primo segmento, con zero fotogrammi. L’unico tag con URI in quella posizione era `#EXT-X-KEY`. È un indizio, non una conferma della causa su iPhone. Non attribuire l’errore a Cloudflare, TLS, cookie o chiave senza prove. Il servizio HLS mobile è stato simulato nei test JS, non provato su dispositivo.
+
+## Prossimi passi, in ordine
+
+1. Verifica versione dell’estensione effettivamente installata, versione dell’app e modalità indicata nella scheda. Se non hai il telefono, chiedimi solo i dati che mancano. Non presumere che il mio iPhone usi AVPlayer o una specifica build di Mangayomi.
+2. Isola il punto di arresto: ingresso e uscita di `getVideoList`, avvio dell’eventuale servizio integrato, apertura della sorgente da parte del player, primo fotogramma e avanzamento del tempo. Distingui un errore JS dal buffering successivo. Usa soltanto diagnostica anonima: fase, durata, stato HTTP e tipo di risorsa, mai URL firmati, cookie, token, chiavi o dati personali.
+3. Confronta il comportamento con un flusso HLS di prova autorizzato nello stesso lettore. Controlla il contratto JS dell’app installata e la gestione nativa delle playlist. Usa solo i metodi supportati. Al primo rifiuto HTTP interrompi la prova: niente tentativi a raffica, aggiramenti dei blocchi o recupero manuale delle chiavi. Se serve una modifica dell’app o un’autorizzazione del servizio, spiega il limite prima di procedere oltre l’estensione.
+4. Correggi la causa riproducibile con la modifica minima. Se il problema persiste, non presentare un timeout, una pagina Webview o una playlist HTTP 200 come video funzionante. Verifica sull’iPhone il primo fotogramma, almeno 30 secondi di riproduzione, audio se presente, salto avanti e riapertura. Distingui chiaramente prove fisiche, simulazioni e verifiche non eseguite.
+5. Valida sintassi JS, JSON, test XChina e suite completa. Baseline confermata: 19 test XChina superati su 19; nel repository 75 su 76. L’errore già presente nel test Asian dipende da Sukebei Nyaa che riusa il vecchio ID Korz `9284011655`. Non cambiare ID, test o fonti estranee per nasconderlo.
+6. Se apporti una correzione, aggiorna in modo coerente sorgente e indice alla successiva versione libera (1.0.2 se ancora disponibile), preserva l’ID XChina e controlla le differenze. Riporta cosa hai risolto e cosa resta da verificare. **Aspetta il mio nuovo OK prima di fare `git commit` e `git push`.** L’approvazione precedente riguardava solo la 1.0.1.
+
+Riferimenti per la verifica: [Apple, playlist multivarianti e multimediali](https://developer.apple.com/documentation/http-live-streaming/multivariant-and-media-playlists) · [RFC 8216](https://www.rfc-editor.org/info/rfc8216/) · [esempio di servizio HLS in Mangayomi-F](https://github.com/mangayomi-forked/mangayomi-f/blob/b115f4a97b53dbe60ed93cd39743d241f29ce10d/packages/mangayomi-core/lib/services/http/hls_proxy.dart#L16-L58). Quest’ultimo è un riferimento, non la prova della versione installata.
+*/
