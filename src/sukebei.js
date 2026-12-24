@@ -9,7 +9,7 @@ const mangayomiSources = [
         "typeSource": "torrent",
         "isNsfw": true,
         "itemType": 1,
-        "version": "1.0.0",
+        "version": "1.0.1",
         "dateFormat": "",
         "dateFormatLocale": "",
         "pkgPath": "anime/src/all/sukebei.js",
@@ -120,14 +120,27 @@ class DefaultExtension extends MProvider {
     // Controlla che un indirizzo sia davvero un'immagine (richiesta di 1 byte).
     async isImage(url) {
         if (!/^https?:\/\//i.test(url)) return false;
-        try {
-            var res = await this.client.get(url, { "User-Agent": UA, "Range": "bytes=0-0" });
+        var ok = function (res) {
             if (!res) return false;
             if (res.statusCode !== 200 && res.statusCode !== 206) return false;
             var h = res.headers || {};
             var ct = "";
             for (var k in h) if (String(k).toLowerCase() === "content-type") ct = String(h[k]).toLowerCase();
             return ct.indexOf("image/") === 0;
+        };
+        // HEAD: nessun corpo. Con GET alcuni host ignorano Range e mandano l'immagine
+        // intera; se il corpo binario non è UTF-8 valido il ponte JS può fallire il JSON.
+        var host = (/^https?:\/\/([^\/]+)/i.exec(url) || [])[1] || "";
+        if (!this._noHead) this._noHead = {};
+        try {
+            var hres = this._noHead[host] ? null : await this.client.head(url, { "User-Agent": UA });
+            if (hres && hres.statusCode === 405) this._noHead[host] = true;
+            if (ok(hres)) return true;
+            if (hres && (hres.statusCode === 404 || hres.statusCode === 410)) return false;
+        } catch (e) {}
+        try {
+            var res = await this.client.get(url, { "User-Agent": UA, "Range": "bytes=0-0" });
+            return ok(res);
         } catch (e) {
             return false;
         }
@@ -530,7 +543,7 @@ class DefaultExtension extends MProvider {
     async fillCovers(items, list) {
         var self = this;
         // 1) Codici JAV / FC2 nel titolo.
-        await this.mapLimit(items, 6, async function (it, i) {
+        await this.mapLimit(items, 12, async function (it, i) {
             var code = self.extractCode(it.name);
             if (!code) return;
             var cover = await self.coverFromCode(code);
@@ -539,7 +552,7 @@ class DefaultExtension extends MProvider {
         // 2) Senza codice (o codice senza copertina): immagine nella descrizione del torrent.
         var missing = [];
         for (var i = 0; i < items.length; i++) if (list[i].imageUrl === this.fallbackIcon()) missing.push(i);
-        await this.mapLimit(missing, 6, async function (i) {
+        await this.mapLimit(missing, 12, async function (i) {
             var html = await self.viewHtml(items[i].id);
             if (!html) return;
             var cover = await self.coverFromDescription(html);
@@ -662,6 +675,7 @@ class DefaultExtension extends MProvider {
             imageUrl: image,
             description: lines.join("\n"),
             genre: info["Category"] ? [info["Category"]] : [],
+            author: info["Submitter"] || "",
             status: 1,
             chapters: [{
                 name: "Torrent" + (info["File size"] ? " · " + info["File size"] : "") + (info["Seeders"] ? " · " + info["Seeders"] + " seeder" : ""),
@@ -686,9 +700,12 @@ class DefaultExtension extends MProvider {
         } else if (/\.torrent(\?|$)/i.test(s)) {
             torrent = this.absolute(s);
         }
+        // Un solo URL: il file .torrent. Contiene già i metadati, quindi il motore
+        // non deve scaricarli dai peer (come fa con il magnet). Il magnet resta
+        // solo se il file .torrent non è disponibile.
         var out = [];
-        if (magnet) out.push({ url: magnet, originalUrl: magnet, quality: "Magnet (streaming torrent)" });
-        if (torrent) out.push({ url: torrent, originalUrl: torrent, quality: "File .torrent (streaming torrent)" });
+        if (torrent) out.push({ url: torrent, originalUrl: torrent, quality: "Torrent (streaming)" });
+        else if (magnet) out.push({ url: magnet, originalUrl: magnet, quality: "Magnet (streaming torrent)" });
         if (!out.length) throw new Error("Sukebei Nyaa: nessun link torrent trovato.");
         return out;
     }
