@@ -474,13 +474,13 @@
     "hasCloudflare": true,
     "sourceCodeUrl": "https://raw.githubusercontent.com/adam72881/mangayomi-anime-extensions/main/src/xchina.js",
     "apiUrl": "",
-    "version": "1.0.2",
+    "version": "1.1.0",
     "isManga": false,
     "itemType": 1,
     "isFullData": false,
     "appMinVerReq": "0.5.0",
     "additionalParams": "",
     "sourceCodeLanguage": 1,
-    "notes": "Popolari: classifiche dei più visti di Produzioni cinesi, Film e Altri video. La selezione della home resta nel filtro In evidenza sul sito. HLS sperimentale: su iPhone e Android, in caso di errore, apri la Webview dalla scheda. Su Tizen la Webview non è disponibile."
+    "notes": "Titoli e trame in italiano con Google Translate: quel testo viene inviato a Google, si disattiva nelle preferenze di XChina. Popolari: classifiche dei più visti di Produzioni cinesi, Film e Altri video. La selezione della home resta nel filtro In evidenza sul sito. Se un video non parte, su iPhone e Android apri la Webview dalla scheda. Su Tizen la Webview non è disponibile."
   }
 ]

@@ -10,7 +10,7 @@ const mangayomiSources = [
         "isNsfw": true,
         "hasCloudflare": true,
         "itemType": 1,
-        "version": "1.0.2",
+        "version": "1.1.0",
         "dateFormat": "",
         "dateFormatLocale": "",
         "pkgPath": "anime/src/it/xchina.js"
@@ -22,6 +22,12 @@ const BASE = mangayomiSources[0].baseUrl;
 const VIDEO_PATH = /^\/video\/([a-f0-9]{13})$/;
 const PHOTO_URL = /^https:\/\/r2\.xchina\.download\/(?:[a-z0-9_-]+\/)*[a-z0-9_-]+\.(?:webp|png|jpe?g)$/i;
 const WAIT_KEY = "xchina_retry_after";
+// Titoli e trame in italiano con Google Translate, se la preferenza lo consente.
+const LANGUAGE_KEY = "xchina_translation";
+const ITALIAN_KEY = "xchina_italian";
+const ITALIAN_WAIT_KEY = "xchina_italian_retry";
+const TRANSLATOR = "https://translate.googleapis.com/translate_a/single?client=gtx&dt=t&dj=1";
+const FOREIGN = /[\u3040-\u30ff\u3400-\u9fff\uac00-\ud7af]/;
 // mpv riconosce solo data:// (con data: cercherebbe un file). L'opzione name
 // viene ignorata, ma le versioni recenti pretendono .m3u8 prima della query.
 const PLAYLIST_DATA = "data://application/vnd.apple.mpegurl;name=video.m3u8?;base64,";
@@ -30,16 +36,54 @@ const SECTIONS = [
     { value: "popular", name: "In evidenza sul sito", path: "/videos" },
     { value: "cn", name: "Produzioni cinesi", path: "/video-category/cn" },
     { value: "movie", name: "Film", path: "/video-category/movie" },
+    { value: "jav", name: "AV giapponesi", path: "/video-category/jav" },
+    { value: "ai", name: "Video IA", path: "/video-category/ai" },
     { value: "other", name: "Altri video", path: "/video-category/other" },
 ];
+// Tag e serie pubblicati dal sito: [indirizzo, nome nei filtri e nella scheda,
+// nome originale]. I nomi coincidono, così l'app abbina un genere al suo filtro.
+const TAGS = [
+    ["sub", "Sottotitoli in cinese", "中文字幕"],
+    ["reduced", "Mosaico rimosso", "马赛克破解"],
+    ["leak", "Versione senza mosaico", "无码流出"],
+    ["vertical", "Video verticali", "竖屏"],
+];
+const SERIES = [
+    ["21", "Madou Media", "麻豆传媒"], ["20", "Tangxin Vlog", "糖心Vlog"], ["70", "Mitao Media", "蜜桃传媒"],
+    ["133", "Xingkong Media", "星空传媒"], ["8", "Banana Video", "香蕉视频"], ["120", "Tianmei Media", "天美传媒"],
+    ["33", "Guodong Media", "果冻传媒"], ["18", "Xingba", "杏吧"], ["42", "Jingdong Pictures", "精东影业"],
+    ["62", "Servizi di modelle", "模特私拍"], ["78", "Aidou Media", "爱豆传媒"], ["95", "Xingshijie", "性视界"],
+    ["60", "ED Mosaic", ""], ["55", "PANS", ""], ["58", "Daxiang Media", "大象传媒"], ["122", "Koukou Media", "扣扣传媒"],
+    ["195", "SA International", "SA国际传媒"], ["44", "Balli", "热舞"], ["54", "Dirette", "直播"], ["15", "Faphouse", ""],
+    ["128", "Douyin 18+", "抖阴"], ["218", "Hulu Pictures", "葫芦影业"], ["171", "Utopia", "乌托邦"],
+    ["292", "Aishen Media", "爱神传媒"], ["99", "Lebo Media", "乐播传媒"], ["38", "JVID", ""],
+    ["5", "AV senza censura", "无码"], ["4", "AV con censura", "有码"],
+    ["61", "Film in cinese", "华语"], ["118", "Occidentali", "欧美"], ["137", "Coreani", "韩国"], ["156", "Giapponesi", "日本"],
+    ["107", "Videoclip e musical", "MV & 音乐剧"], ["169", "Serie brevi", "短剧"],
+];
+const ORDERS = [["", "Più recenti"], ["read", "Più visti"], ["comment", "Più commentati"], ["length", "Più lunghi"]];
+// Voci della scheda del sito da riportare in italiano, nell'ordine di lettura.
+const FACTS = [["片商", "Studio"], ["导演", "Regia"], ["番号", "Codice"], ["原名", "Titolo originale"]];
+// Mai in elenco: titoli o serie che richiamano minori.
+const MINORS = new RegExp([
+    "萝莉|蘿莉|幼女|幼齿|幼齒|未成年|正太|小学生|小學生|中学生|中學生|初中生|高中生|国中生|國中生|高校生|女子高生|女子校生",
+    "[初高][一二三](?:女|妹|学生|學生)|[嫩幼稚]\\S{0,2}(?:学生|學生)|\\bloli(?:ta|con)?\\b",
+    "(?:^|\\D)1[0-7]\\s*[岁歲]|(?:^|[^二三四五六七八九])十[一二三四五六七]?[岁歲]",
+].join("|"), "i");
+// Serie di riprese diffuse o girate senza consenso: nessuna scorciatoia.
+const NO_CONSENT = /门事件|素人泄露|探花/;
+// Mai in elenco neppure i titoli di riprese nascoste, sottratte o ritoccate con l'IA.
+const STOLEN = /偷拍|盗摄|盜攝|针孔|針孔|换脸|換臉|AI\s*(?:脱衣|脫衣|魔改)|泄露|洩露|泄密|洩密|不雅|(?:私密|私拍|视频|視頻|影片|照片|手机|手機)\S{0,4}流出|门事件|門事件|迷奸|迷姦/i;
 
 // Le tre classifiche hanno lunghezze diverse. L'ordine per visualizzazioni
 // è quello dei collegamenti «观看最多» di ogni categoria, non quello dei recenti.
-const CHARTS = SECTIONS.filter(function (section) {
-    return ["cn", "movie", "other"].indexOf(section.value) >= 0;
-}).map(function (section) {
-    return { value: section.value, path: section.path, byViews: true };
-});
+function charts(sort) {
+    return SECTIONS.filter(function (section) {
+        return ["cn", "movie", "other"].indexOf(section.value) >= 0;
+    }).map(function (section) {
+        return { value: section.value, path: section.path, sort: sort, chart: true };
+    });
+}
 
 class DefaultExtension extends MProvider {
     constructor() {
@@ -51,6 +95,7 @@ class DefaultExtension extends MProvider {
         this._last = null;
         this._chartSizes = {};
         this._opening = {};
+        this._italian = null;
     }
 
     get isTV() {
@@ -156,7 +201,7 @@ class DefaultExtension extends MProvider {
             "XChina: completa la verifica richiesta dall’app nella Webview e riprova.");
     }
 
-    async waitFor(operation, step) {
+    async waitFor(operation, step, limit) {
         // Alcuni ambienti JS non espongono i timer. In quel caso resta valido
         // il limite del client nativo. Non avviare altri tentativi allo scadere.
         // Il motore di Mangayomi ha setTimeout ma non clearTimeout: lì il timer
@@ -169,7 +214,7 @@ class DefaultExtension extends MProvider {
                     var error = new Error("XChina: tempo scaduto durante " + step + ".");
                     error.timedOut = true;
                     reject(error);
-                }, 18000);
+                }, limit || 18000);
             });
             return await Promise.race([operation, deadline]);
         } finally {
@@ -195,9 +240,114 @@ class DefaultExtension extends MProvider {
         }
     }
 
+    // Traduzioni già ottenute, dal testo del sito all'italiano. L'app riconosce una
+    // scheda dal nome: elenco e scheda devono usare la stessa traduzione.
+    translations() {
+        if (!this._italian) {
+            try {
+                this._italian = new Map(JSON.parse(new SharedPreferences().getString(ITALIAN_KEY, "") || "[]"));
+            } catch (e) {
+                this._italian = new Map();
+            }
+        }
+        return this._italian;
+    }
+
+    translates() {
+        // Se la preferenza non si legge, la scelta non è nota: nessun invio.
+        try {
+            return new SharedPreferences().get(LANGUAGE_KEY) !== "zh";
+        } catch (e) {
+            return false;
+        }
+    }
+
+    // Una sola richiesta per i testi che mancano. A Google vanno solo titoli e trame
+    // pubblicati dal sito, mai ricerche, indirizzi o dati del lettore.
+    async translate(texts) {
+        if (!this.translates()) return new Map();
+        var known = this.translations(), prefs = new SharedPreferences(), missing = [], lines = [], size = 0;
+        for (var text of texts) {
+            if (!text || !FOREIGN.test(text) || known.has(text) || missing.indexOf(text) >= 0) continue;
+            var line = "[" + (missing.length + 1) + "] " + this.phrase(text);
+            if (missing.length >= 150 || size + line.length > 7000) continue;
+            missing.push(text);
+            lines.push(line);
+            size += line.length + 1;
+        }
+        if (!lines.length || Number(prefs.getString(ITALIAN_WAIT_KEY, "")) > Date.now()) return known;
+        var rows;
+        try {
+            var client = new Client({ followRedirects: false, maxRedirects: 0, connectTimeout: 3, timeout: 8 });
+            var headers = { "Accept": "application/json", "Content-Type": "application/x-www-form-urlencoded;charset=utf-8" };
+            var body = "sl=zh-CN&tl=it&q=" + encodeURIComponent(lines.join("\n"));
+            var response = await this.waitFor(client.post(TRANSLATOR, headers, body), "la traduzione", 8000);
+            if (Number(response.statusCode) !== 200) throw new Error("HTTP " + response.statusCode);
+            rows = JSON.parse(response.body).sentences.map(function (row) { return row.trans || ""; }).join("").trim().split(/\r?\n/);
+        } catch (e) {
+            // Restano i testi del sito. La pausa evita di rallentare ogni pagina e,
+            // dopo un limite di Google, di prolungarne il blocco.
+            var limited = /\b(?:302|403|429)\b/.test(String(e && e.message || ""));
+            prefs.setString(ITALIAN_WAIT_KEY, String(Date.now() + (limited ? 900000 : 120000)));
+            return known;
+        }
+        var pairs = this.pair(rows, missing), used = new Set(known.values());
+        for (var pair of pairs) {
+            // Due titoli diversi con la stessa traduzione aprirebbero la stessa scheda.
+            var value = used.has(pair[1]) ? pair[1] + " (" + pair[0] + ")" : pair[1];
+            used.add(value);
+            known.set(pair[0], value);
+        }
+        if (pairs.length) prefs.setString(ITALIAN_KEY, JSON.stringify(Array.from(known).slice(-1000)));
+        return known;
+    }
+
+    // Una riga per il traduttore. Gli spazi fra ideogrammi separano frasi: senza
+    // punteggiatura Google unisce più titoli e a volte non ne traduce nessuno.
+    phrase(text) {
+        var line = text.replace(/\s+/g, " ").trim()
+            .replace(/([\u3040-\u30ff\u3400-\u9fff）】』」》]) (?=[\u3040-\u30ff\u3400-\u9fff（【『「《])/g, "$1，")
+            // In cinese è l'università, ma Google la rende con «liceo».
+            .replace(/高校/g, "大学");
+        return /[.。!！?？…~]$/.test(line) ? line : line + "。";
+    }
+
+    // Abbina le righe tradotte ai testi. Un numero fuori posto annulla tutto, perché
+    // un titolo finirebbe su un altro video; se ne manca qualcuno basta la posizione.
+    pair(rows, texts) {
+        var pairs = [], numbered = 0;
+        if (rows.length !== texts.length) return pairs;
+        for (var i = 0; i < rows.length; i++) {
+            var row = /^\s*(?:[\[【]\s*(\d+)\s*[\]】])?\s*(.*)$/.exec(rows[i].replace(/\u200b/g, ""));
+            if (row[1] && Number(row[1]) !== i + 1) return [];
+            if (row[1]) numbered++;
+            var value = row[1] ? row[2] : row[2].replace(new RegExp("^" + (i + 1) + "[.)]\\s*"), "");
+            // Il punto finale lo ha aggiunto phrase().
+            if (!/[.。!！?？…~]\s*$/.test(texts[i])) value = value.replace(/\s*[.。]\s*$/, "");
+            var left = value.match(/[\u3400-\u9fff\uac00-\ud7af]/g), before = texts[i].match(/[\u3400-\u9fff\uac00-\ud7af]/g);
+            // Una riga rimasta in cinese non è una traduzione: non va ricordata.
+            if (value.trim() && (left || []).length <= (before || []).length / 2) pairs.push([texts[i], value.trim()]);
+        }
+        return rows.length === 1 || numbered * 2 >= rows.length ? pairs : [];
+    }
+
+    async inItalian(rows) {
+        var italian = await this.translate(rows.list.map(function (row) { return row.name; }));
+        for (var row of rows.list) row.name = italian.get(row.name) || row.name;
+        return rows;
+    }
+
+    // Un titolo italiano, per esempio copiato dalla scheda, torna quello del sito.
+    original(text) {
+        for (var pair of this.translations()) {
+            if (pair[1].toLowerCase() === text.toLowerCase()) return pair[0];
+        }
+        return text;
+    }
+
     path(section, query, page) {
         if (query) return "/search?q=" + encodeURIComponent(query) + "&type=video" + (page > 1 ? "&page=" + page : "");
-        return section.path + (page > 1 ? "/" + page : "") + (section.byViews ? "?sort=read" : "");
+        return section.path + (page > 1 ? "/" + page : "") + (section.sort ? "?sort=" + section.sort : "");
     }
 
     hasNext(doc, section, query, page) {
@@ -244,14 +394,16 @@ class DefaultExtension extends MProvider {
             if (!VIDEO_PATH.test(href) || seen[href]) continue;
             var img = a.selectFirst("img[src]");
             var name = this.attr(img, "alt") || this.text(a.selectFirst("span.mt-2"));
-            if (!name) continue;
+            // La prima etichetta sulla copertina è la serie o la categoria.
+            var words = name + " " + this.text(a.selectFirst("span.cover-pill"));
+            if (!name || MINORS.test(words) || STOLEN.test(words)) continue;
             var image = this.picture(this.attr(img, "src"));
             list.push({ name: name, link: BASE + href, imageUrl: image });
             seen[href] = true;
         }
         if (!list.length && !query && page === 1) throw new Error("XChina: nessuna scheda video riconosciuta.");
         var more = !!list.length && !featured && this.hasNext(doc, section, query, page);
-        if (section.byViews) {
+        if (section.chart) {
             // Non accettare una prima pagina ripetuta o un ordinamento perso.
             var jump = doc.selectFirst("form[data-page-jump]");
             var count = Number(this.attr(jump, "data-total"));
@@ -266,8 +418,8 @@ class DefaultExtension extends MProvider {
         return { list: list, hasNextPage: more };
     }
 
-    // Mangayomi può ricreare l'estensione a ogni pagina. Salva solo il numero
-    // di pagine pubblicato dal sito, non titoli, URL o cronologia dell'utente.
+    // Mangayomi può ricreare l'estensione a ogni pagina. Qui salva solo il numero
+    // di pagine pubblicato dal sito, non URL o cronologia dell'utente.
     chartSize(section) {
         var key = section.value;
         if (!this._chartSizes[key]) {
@@ -288,10 +440,14 @@ class DefaultExtension extends MProvider {
     }
 
     async getPopular(page) {
+        return this.inItalian(await this.ranking(page, "read"));
+    }
+
+    async ranking(page, sort) {
         // Alterna una pagina intera per sezione: Cina, film, altri video.
         // Quando una classifica si esaurisce, proseguono le restanti senza salti.
         var offset = Math.max(1, Math.floor(Number(page) || 1)) - 1;
-        var active = CHARTS.slice(), round = 1;
+        var active = charts(sort), round = 1;
         while (active.length) {
             if (offset < active.length) {
                 var rows = await this.listing(round, active[offset], "");
@@ -314,17 +470,55 @@ class DefaultExtension extends MProvider {
     }
 
     async getLatestUpdates(page) {
-        return this.listing(page, SECTIONS[0], "");
+        return this.inItalian(await this.listing(page, SECTIONS[0], ""));
+    }
+
+    // Pagina del sito per un filtro: una sezione, una serie oppure un tag.
+    place(kind, value) {
+        if (kind === "tag" && TAGS.some(function (t) { return t[0] === value; })) {
+            return { value: value, path: "/video-tag/" + value, sorted: true };
+        }
+        if (kind === "series" && SERIES.some(function (s) { return s[0] === value; })) {
+            return { value: value, path: "/video-series/" + value, sorted: true };
+        }
+        var section = kind === "section" && SECTIONS.find(function (s) { return s.value === value; });
+        if (!section) return null;
+        return { value: section.value, path: section.path, sorted: section.path.indexOf("/video-category/") === 0 };
+    }
+
+    // Toccando un genere alcune versioni dell'app cercano il suo nome.
+    placeNamed(text) {
+        var name = String(text || "").trim().toLowerCase();
+        if (!name) return null;
+        for (var group of [["tag", TAGS], ["series", SERIES]]) {
+            for (var entry of group[1]) {
+                if (entry[1].toLowerCase() === name || entry[2].toLowerCase() === name) return this.place(group[0], entry[0]);
+            }
+        }
+        var section = SECTIONS.find(function (s) { return s.name.toLowerCase() === name; });
+        return section ? this.place("section", section.value) : null;
     }
 
     async search(query, page, filters) {
-        var section = SECTIONS[0];
+        return this.inItalian(await this.find(query, page, filters));
+    }
+
+    async find(query, page, filters) {
+        var chosen = {};
         for (var f of filters || []) {
-            if (!f || f.type_name !== "SelectFilter" || f.name !== "Sezione" || !f.values) continue;
+            if (!f || f.type_name !== "SelectFilter" || !f.values) continue;
             var option = f.values[f.state];
-            if (option) section = SECTIONS.find(function (s) { return s.value === option.value; }) || section;
+            if (option && option.value) chosen[f.name] = option.value;
         }
-        return this.listing(page, section, query);
+        query = String(query || "").trim();
+        var target = query ? this.placeNamed(query) : this.place("tag", chosen["Tag"]) ||
+            this.place("series", chosen["Serie e studi"]) || this.place("section", chosen["Sezione"]) || this.place("section", "new");
+        if (!target) return this.listing(page, SECTIONS[0], this.original(query));
+        var sort = ORDERS.some(function (o) { return o[0] === chosen["Ordine"]; }) ? chosen["Ordine"] : "";
+        // «Ultimi video» non ha un ordine proprio sul sito: usa le classifiche.
+        if (sort && target.value === "new") return this.ranking(page, sort);
+        if (sort && target.sorted) target.sort = sort;
+        return this.listing(page, target, "");
     }
 
     structuredVideo(html, id, link) {
@@ -352,6 +546,65 @@ class DefaultExtension extends MProvider {
         if (seconds >= 60) return "";
         hours += Math.floor(minutes / 60);
         return (hours ? hours + ":" : "") + ("0" + minutes % 60).slice(-2) + ":" + ("0" + seconds).slice(-2);
+    }
+
+    // Categoria, serie e tag della scheda, con gli stessi nomi dei filtri.
+    placement(doc) {
+        var facts = {}, terms = doc.select("main dl dt"), values = doc.select("main dl dd");
+        for (var i = 0; i < terms.length && i < values.length; i++) facts[this.text(terms[i])] = values[i];
+        var self = this, result = { facts: facts, kinds: [], tags: [], series: "" };
+        var name = function (anchor) {
+            var match = /^\/video-(category|series|tag)\/([a-z0-9]+)$/.exec(self.relative(self.attr(anchor, "href")));
+            var site = self.text(anchor);
+            if (!match || !site || MINORS.test(site) || NO_CONSENT.test(site)) return null;
+            var known = match[1] === "category" ? SECTIONS.find(function (s) { return s.value === match[2]; }) :
+                (match[1] === "tag" ? TAGS : SERIES).find(function (e) { return e[0] === match[2]; });
+            return { kind: match[1], name: known ? known.name || known[1] : site };
+        };
+        for (var anchor of facts["系列"] ? facts["系列"].select("a[href]") : []) {
+            var found = name(anchor);
+            if (!found) continue;
+            result.kinds.push(found.name);
+            if (found.kind === "series") result.series = found.name;
+        }
+        for (var link of doc.select('main a[href*="/video-tag/"]')) {
+            var tag = name(link);
+            if (tag && result.tags.indexOf(tag.name) < 0) result.tags.push(tag.name);
+        }
+        return result;
+    }
+
+    day(value) {
+        var match = /^(\d{4})-(\d\d)-(\d\d)/.exec(value || "");
+        return match ? match[3] + "/" + match[2] + "/" + match[1] : "";
+    }
+
+    facts(html, doc, data, place, cast, duration, code) {
+        var lines = [];
+        if (place.kinds.length) lines.push("Categoria: " + place.kinds.join(" › "));
+        if (place.tags.length) lines.push("Tag: " + place.tags.join(", "));
+        if (cast.length) lines.push("Interpreti: " + cast.join(", "));
+        for (var fact of FACTS) {
+            var value = this.text(place.facts[fact[0]]) || (fact[1] === "Codice" ? code : "");
+            if (value) lines.push(fact[1] + ": " + value);
+        }
+        if (duration) lines.push("Durata: " + duration);
+        // Sotto il titolo, per i film e gli AV, c'è anche la data di uscita.
+        var head = /<\/h1>([\s\S]{0,900}?)<\/div>/.exec(html);
+        var release = this.day((/\b\d{4}-\d\d-\d\d\b/.exec(head ? head[1].replace(/<[^>]*>/g, " ") : "") || [])[0]);
+        var published = this.day(data.uploadDate);
+        if (release && release !== published) lines.push("Uscita: " + release);
+        if (published) lines.push("Pubblicato: " + published);
+        var comments = parseInt(this.text(doc.selectFirst('main a[href="#comments"]')), 10);
+        if (comments > 0) lines.push("Commenti: " + comments);
+        return lines.join("\n");
+    }
+
+    // Spesso il sito riempie la descrizione con un testo automatico: non è una
+    // trama e ripete i dati della scheda. I commenti degli utenti non si leggono.
+    plot(data) {
+        var text = typeof data.description === "string" ? data.description.trim() : "";
+        return text === data.name.trim() || text.indexOf("高清在线观看") >= 0 ? "" : text;
     }
 
     async info(input) {
@@ -386,23 +639,36 @@ class DefaultExtension extends MProvider {
             var actor = person && typeof person.name === "string" ? person.name.trim() : "";
             if (actor && cast.indexOf(actor) < 0) cast.push(actor);
         }
-        var notes = [];
-        if (!master) notes.push("La pagina non espone una sorgente HLS compatibile.");
-        if (!this.isTV) notes.push(master ? "Se il video non parte, apri Webview nella scheda per usare il lettore del sito." :
-            "Apri Webview nella scheda per consultare la pagina originale.");
-        if (duration) notes.push("Durata: " + duration);
-        if (cast.length) notes.push("Interpreti: " + cast.join(", "));
-        if (typeof data.description === "string" && data.description.trim() !== data.name.trim()) notes.push(data.description.trim());
+        // Negli elenchi il codice degli AV sta sulla copertina, non nel titolo: con lo
+        // stesso nome l'app riconosce la scheda già aperta o salvata.
+        var name = data.name.trim(), code = this.text(doc.selectFirst("main h1 span"));
+        if (code && name.indexOf(code + " ") === 0) name = name.slice(code.length).trim();
+        else code = "";
+        var place = this.placement(doc);
+        var genre = place.kinds.concat(place.tags, cast).filter(function (name, i, all) { return name && all.indexOf(name) === i; });
         var detail = {
-            name: data.name.trim(), link: link, imageUrl: image, author: "XChina", artist: cast.join(", "),
-            description: notes.filter(Boolean).join("\n"), genre: ["XChina"], status: 1, chapters: chapters,
+            name: name, link: link, imageUrl: image, author: this.text(place.facts["片商"]) || place.series || "XChina", artist: cast.join(", "),
+            genre: genre.length ? genre : ["XChina"], status: 1, chapters: chapters,
         };
-        this._last = { url: link, until: Date.now() + 30000, detail: detail, master: master };
+        this._last = {
+            url: link, until: Date.now() + 30000, detail: detail, master: master,
+            facts: this.facts(html, doc, data, place, cast, duration, code), plot: this.plot(data),
+        };
         return this._last;
     }
 
     async getDetail(url) {
-        return (await this.info(url)).detail;
+        // Solo la scheda passa dal traduttore: la riproduzione legge info().
+        var page = await this.info(url), raw = page.detail;
+        var italian = await this.translate([raw.name, page.plot]);
+        var name = italian.get(raw.name) || raw.name, plot = italian.get(page.plot) || page.plot;
+        var notes = [page.facts, plot && "Trama: " + plot];
+        if (!page.master) notes.unshift("La pagina non espone una sorgente HLS compatibile.");
+        if (name !== raw.name) notes.push("Titolo sul sito: " + raw.name);
+        else if (FOREIGN.test(name) && this.translates()) notes.push("Traduzione non disponibile ora. Aggiorna la scheda più tardi.");
+        if (!this.isTV) notes.push(page.master ? "Se il video non parte, apri Webview nella scheda per usare il lettore del sito." :
+            "Apri Webview nella scheda per consultare la pagina originale.");
+        return Object.assign({}, raw, { name: name, description: notes.filter(Boolean).join("\n\n") });
     }
 
     variantUrl(master, raw) {
@@ -576,19 +842,32 @@ class DefaultExtension extends MProvider {
     }
 
     getFilterList() {
+        var select = function (name, options) {
+            return {
+                type_name: "SelectFilter", name: name, state: 0,
+                values: options.map(function (o) { return { type_name: "SelectOption", name: o[1], value: o[0] }; }),
+            };
+        };
         return [
-            { type_name: "HeaderFilter", name: "Scegli una sezione e lascia vuota la ricerca. Le parole cercate si applicano all’intero catalogo video." },
-            {
-                type_name: "SelectFilter", name: "Sezione", state: 0,
-                values: SECTIONS.map(function (s) {
-                    return { type_name: "SelectOption", name: s.name, value: s.value };
-                }),
-            },
+            { type_name: "HeaderFilter", name: "Il sito non combina i filtri: vale il tag, poi la serie, poi la sezione. Le parole cercate si applicano all’intero catalogo video." },
+            select("Sezione", SECTIONS.map(function (s) { return [s.value, s.name]; })),
+            select("Serie e studi", [["", "Tutte"]].concat(SERIES)),
+            select("Tag", [["", "Tutti"]].concat(TAGS)),
+            select("Ordine", ORDERS),
         ];
     }
 
     getSourcePreferences() {
-        return [];
+        return [{
+            key: LANGUAGE_KEY,
+            listPreference: {
+                title: "Traduzione in italiano",
+                summary: "Titoli e trame passano da Google Translate, che riceve quel testo. Le ricerche non vengono inviate. Dopo una modifica aggiorna la pagina.",
+                valueIndex: 0,
+                entries: ["Italiano · Google Translate", "Cinese originale"],
+                entryValues: ["google", "zh"],
+            },
+        }];
     }
 }
 
@@ -599,7 +878,9 @@ Il video non partiva perché il sito nega la chiave AES-128 (HTTP 403) al serviz
 
 - Su telefono e computer l’estensione legge master, variante e chiave e consegna al lettore una playlist completa come `data://`. Il lettore chiede solo i segmenti. `createHlsProxyUrl` non viene più usato. Su Tizen non cambia nulla.
 - L’indirizzo deve iniziare con `data://`, altrimenti mpv cerca un file, e avere `.m3u8` prima del punto interrogativo, altrimenti le versioni recenti di FFmpeg non riconoscono la playlist.
-- Provato su PC con la libreria di rete e il libmpv originali di Mangayomi 1.0.0-rc e con mpv 0.36 e FFmpeg 6.0, le versioni della libreria iOS: avvio, oltre 30 secondi, audio, salto e riapertura. La prova sull’iPhone resta da fare.
+- Provato su PC con la libreria di rete e il libmpv originali di Mangayomi 1.0.0-rc e con mpv 0.36 e FFmpeg 6.0, le versioni della libreria iOS: avvio, oltre 30 secondi, audio, salto e riapertura. Sull’iPhone il video parte, confermato da Adam con la 1.0.2.
+- Dalla 1.1.0 ci sono, su sua richiesta, tutte le categorie, le serie, i tag e gli ordini del sito, e la descrizione usa i dati della scheda. Restano fuori le serie e i titoli che richiamano minori o riprese senza consenso.
+- Sempre dalla 1.1.0 titoli e trame sono in italiano. Passano da Google Translate con una richiesta per pagina, poi restano salvati sul dispositivo. Dalle preferenze dell’estensione si torna al cinese. La riproduzione non aspetta mai il traduttore.
 
 Dove l’incarico qui sotto dice altro, vale questo aggiornamento.
 

@@ -40,8 +40,12 @@ function avvia(tv = false, memoria = new Map()) {
         async get() {
             throw new Error("Rete disattivata nelle prove");
         }
+        async post() {
+            throw new Error("Traduttore disattivato nelle prove");
+        }
     }
     class SharedPreferences {
+        get(k) { return memoria.get(k); }
         getString(k, d) { return memoria.get(k) ?? d; }
         setString(k, v) { memoria.set(k, v); }
     }
@@ -122,7 +126,11 @@ test("XChina: voce indipendente, ID univoco e dati allineati", () => {
     assert.equal(meta.isNsfw, true);
     assert.equal(meta.typeSource, "single");
     assert.equal(est.supportsLatest, true);
-    assert.equal(est.getSourcePreferences().length, 0);
+    const [lingua, ...altre] = est.getSourcePreferences();
+    assert.equal(altre.length, 0);
+    assert.equal(lingua.key, "xchina_translation");
+    assert.equal(lingua.listPreference.entryValues[lingua.listPreference.valueIndex], "google");
+    assert.match(lingua.listPreference.summary, /Google Translate/);
 });
 
 function sezione(contesto, scelta) {
@@ -287,7 +295,7 @@ test("XChina: scheda e Webview conservano l’indirizzo della pagina, il master 
     const video = await est.getVideoList(scheda.chapters[0].url);
     assert.equal(video.length, 1);
     assert.equal(video[0].originalUrl, traccia + queryProva);
-    assert.match(scheda.description, /^Se il video non parte/);
+    assert.match(scheda.description, /\n\nSe il video non parte/);
     assert.equal(video[0].quality, "720p · XChina");
     for (const richiesta of richieste.slice(1)) assert.equal(richiesta.headers.Referer, link);
     assert.equal(video[0].headers.Referer, link);
@@ -546,4 +554,266 @@ test("XChina: i timer fermano l'attesa JS, anche senza clearTimeout come nell'ap
             assert.equal((await est.getVideoList(link))[0].originalUrl, traccia + queryProva);
         }
     }
+});
+
+function scegli(est, scelte) {
+    const filtri = est.getFilterList();
+    for (const [nome, valore] of Object.entries(scelte)) {
+        const filtro = filtri.find(f => f.name === nome);
+        filtro.state = filtro.values.findIndex(v => v.value === valore);
+        assert.ok(filtro.state >= 0, nome + ": " + valore);
+    }
+    return filtri;
+}
+
+test("XChina: sezioni, serie, tag e ordini usano gli indirizzi del sito, uno per volta", async () => {
+    const contesto = avvia();
+    const { est } = contesto;
+    paginaElenco(contesto, "");
+    const richieste = [];
+    est.client.get = async url => {
+        richieste.push(url.replace(base, ""));
+        return { statusCode: 200, body: "Elenco" };
+    };
+    await est.search("", 1, scegli(est, { "Sezione": "jav" }));
+    await est.search("", 3, scegli(est, { "Serie e studi": "38", "Ordine": "length" }));
+    await est.search("", 1, scegli(est, { "Sezione": "cn", "Serie e studi": "38", "Tag": "sub", "Ordine": "read" }));
+    await est.search("", 1, scegli(est, { "Sezione": "popular", "Ordine": "read" }));
+    // Un genere toccato nella scheda può arrivare come testo, anche originale.
+    await est.search(" jvid ", 1, scegli(est, { "Ordine": "comment" }));
+    await est.search("中文字幕", 2, []);
+    await est.search("AV giapponesi", 1, []);
+    await est.search("Altro titolo", 1, []);
+    assert.deepEqual(richieste, [
+        "/video-category/jav", "/video-series/38/3?sort=length", "/video-tag/sub?sort=read", "/videos",
+        "/video-series/38?sort=comment", "/video-tag/sub/2", "/video-category/jav", "/search?q=Altro%20titolo&type=video",
+    ]);
+});
+
+test("XChina: l'ordine sugli ultimi video usa le classifiche delle sezioni", async () => {
+    const contesto = avvia();
+    const { est } = contesto;
+    const richieste = [];
+    est.client.get = async url => {
+        const { pathname, search } = new URL(url);
+        richieste.push(pathname + search);
+        const [, radice, numero] = /^(\/video-category\/[a-z]+)(?:\/(\d+))?$/.exec(pathname);
+        const n = Number(numero || 1);
+        paginaElenco(contesto, n < 2 ? radice + "/2" + search : "", {
+            "data-first": radice + search, "data-current": String(n), "data-total": "2",
+        });
+        return { statusCode: 200, body: "Classifica" };
+    };
+    for (let pagina = 1; pagina <= 6; pagina++) {
+        const esito = await est.search("", pagina, scegli(est, { "Ordine": "length" }));
+        assert.equal(esito.hasNextPage, pagina < 6);
+    }
+    assert.deepEqual(richieste, ["cn", "movie", "other", "cn/2", "movie/2", "other/2"].map(p => `/video-category/${p}?sort=length`));
+});
+
+test("XChina: descrizione in italiano e generi con gli stessi nomi dei filtri", async () => {
+    const collegamento = (href, testo) => nodo({ href }, testo);
+    const scheda = async (voci, tag = [], modifiche = {}, dopoTitolo = "", tv = false, codice = "") => {
+        const contesto = avvia(tv);
+        paginaVideo(contesto, hls, modifiche);
+        const lettura = contesto.est.client.get;
+        contesto.est.client.get = async (url, headers) => {
+            const risposta = await lettura(url, headers);
+            if (url === link) risposta.body += `<h1>Titolo</h1><div><span>${dopoTitolo}</span></div>`;
+            return risposta;
+        };
+        const figli = {
+            'div[id="video-player"]': [nodo({ "data-src": hls })],
+            "main dl dt": voci.map(v => nodo({}, v[0])),
+            "main dl dd": voci.map(v => nodo({}, v[1], { "a[href]": v[2] || [] })),
+            'main a[href*="/video-tag/"]': tag,
+            'main a[href="#comments"]': [nodo({}, "3 条评论")],
+            "main h1 span": codice ? [nodo({}, codice)] : [],
+        };
+        contesto.Document = class { constructor() { return nodo({}, "", figli); } };
+        return { dettaglio: await contesto.est.getDetail(link), est: contesto.est };
+    };
+    const { dettaglio, est } = await scheda([
+        ["系列", "日本AV › 有码", [collegamento("/video-category/jav", "日本AV"), collegamento("/video-series/4", "有码")]],
+        ["原名", "Titolo giapponese"], ["片商", "Studio Uno"], ["导演", "Regista"], ["Voce ignota", "Ignorata"],
+    ], [collegamento("/video-tag/sub", "中文字幕")], { description: "Titolo di prova，有码，2026-03-01 发布。高清在线观看。" }, "时长 55:02 2025-11-09");
+    assert.equal(dettaglio.description, [
+        "Categoria: AV giapponesi › AV con censura", "Tag: Sottotitoli in cinese", "Interpreti: Interprete",
+        "Studio: Studio Uno", "Regia: Regista", "Titolo originale: Titolo giapponese", "Durata: 55:02",
+        "Uscita: 09/11/2025", "Pubblicato: 01/03/2026", "Commenti: 3", "",
+        "Se il video non parte, apri Webview nella scheda per usare il lettore del sito.",
+    ].join("\n"));
+    assert.deepEqual(Array.from(dettaglio.genre), ["AV giapponesi", "AV con censura", "Sottotitoli in cinese", "Interprete"]);
+    assert.equal(dettaglio.author, "Studio Uno");
+    // L'app cerca il genere fra le opzioni dei filtri: nomi unici e presenti.
+    const nomi = est.getFilterList().filter(f => f.values && f.name !== "Ordine").flatMap(f => f.values.filter(v => v.value).map(v => v.name.toLowerCase()));
+    assert.equal(new Set(nomi).size, nomi.length);
+    for (const genere of dettaglio.genre.slice(0, 3)) assert.ok(nomi.includes(genere.toLowerCase()), genere);
+
+    const film = await scheda([["系列", "电影", [collegamento("/video-category/movie", "电影")]]], [], { description: "Una trama vera.", actor: [] }, "", true);
+    assert.match(film.dettaglio.description, /^Categoria: Film\n[\s\S]*\n\nTrama: Una trama vera\.$/);
+    // Il codice degli AV non fa parte del titolo negli elenchi: lì l'app deve ritrovare lo stesso nome.
+    const av = await scheda([["片商", "Studio Uno"]], [], { name: "ABC-123 Titolo di prova" }, "", false, "ABC-123");
+    assert.equal(av.dettaglio.name, "Titolo di prova");
+    assert.match(av.dettaglio.description, /\nStudio: Studio Uno\nCodice: ABC-123\n/);
+    // Una serie nuova conserva il nome del sito; quelle senza consenso non diventano scorciatoie.
+    const altra = await scheda([["系列", "国产", [collegamento("/video-series/999", "新系列"), collegamento("/video-series/77", "门事件")]]]);
+    assert.deepEqual(Array.from(altra.dettaglio.genre), ["新系列", "Interprete"]);
+});
+
+test("XChina: titoli e serie che richiamano minori o riprese senza consenso non entrano negli elenchi né nei filtri", async () => {
+    const contesto = avvia();
+    const voce = (n, titolo, serie) => nodo({ href: "/video/" + String(n).repeat(13) }, "", {
+        "img[src]": [nodo({ src: copertina, alt: titolo })], "span.cover-pill": [nodo({}, serie)],
+    });
+    contesto.Document = class {
+        constructor() {
+            return nodo({}, "", { main: [nodo({}, "Elenco", { "a[href]": [
+                voce(1, "普通标题", "JVID"), voce(2, "萝莉标题", "JVID"), voce(3, "普通标题", "萝莉社"), voce(4, "Lolita", "国产"),
+                voce(5, "普通标题", "门事件"), voce(6, "偷拍标题", "国产"), voce(7, "无码流出", "有码"),
+                voce(8, "十七岁", "国产"), voce(9, "二十岁", "国产"),
+            ] })] });
+        }
+    };
+    contesto.est.client.get = async () => ({ statusCode: 200, body: "Elenco" });
+    const elenco = await contesto.est.getLatestUpdates(1);
+    assert.deepEqual(Array.from(elenco.list, v => v.link), [1, 7, 9].map(n => base + "/video/" + String(n).repeat(13)));
+    const nomi = JSON.stringify(contesto.est.getFilterList());
+    for (const escluso of ["139", "77", "208", "27"]) assert.ok(!nomi.includes(`"value":"${escluso}"`));
+});
+
+// Traduttore finto: a ogni riga numerata, chiusa dal punto, risponde con la voce
+// del dizionario e lo stesso punto, come fa il servizio vero.
+function traduttore(contesto, voci, modifica = testo => ({ statusCode: 200, body: JSON.stringify({ sentences: [{ trans: testo }, {}] }) })) {
+    const chiamate = [];
+    contesto.Client = class {
+        constructor(opzioni) { this.opzioni = opzioni; }
+        async post(url, headers, corpo) {
+            const modulo = new URLSearchParams(corpo);
+            chiamate.push({ url, headers, modulo, opzioni: this.opzioni });
+            return modifica(modulo.get("q").replace(/^(\[\d+\] )(.*)。$/gm, (_, numero, testo) => numero + voci[testo] + "."));
+        }
+    };
+    return chiamate;
+}
+
+// Elenco con un video per titolo, nell'ordine indicato.
+function elencoTitoli(contesto, titoli) {
+    const schede = titoli.map((titolo, n) => nodo({ href: "/video/" + String(n).repeat(13) }, "", {
+        "img[src]": [nodo({ src: copertina, alt: titolo })],
+    }));
+    contesto.Document = class {
+        constructor() { return nodo({}, "", { main: [nodo({}, "Elenco", { "a[href]": schede })] }); }
+    };
+    const richieste = [];
+    contesto.est.client.get = async url => {
+        richieste.push(url.replace(base, ""));
+        return { statusCode: 200, body: "Elenco" };
+    };
+    return richieste;
+}
+
+const vociXChina = { "海边散步": "Passeggiata al mare", "两位朋友拍摄日出": "Due amici riprendono l’alba", "日出": "Alba", "清晨": "Alba" };
+
+test("XChina: titoli e trame in italiano, una POST per pagina e la stessa traduzione nella scheda", async () => {
+    for (const tv of [false, true]) {
+        const memoria = new Map();
+        const contesto = avvia(tv, memoria);
+        elencoTitoli(contesto, ["海边散步", "Titolo", "海边散步"]);
+        const chiamate = traduttore(contesto, vociXChina);
+        for (const elenco of [await contesto.est.getLatestUpdates(1), await contesto.est.search("prova", 1, [])]) {
+            assert.deepEqual(Array.from(elenco.list, v => v.name), ["Passeggiata al mare", "Titolo", "Passeggiata al mare"]);
+        }
+        assert.equal(chiamate.length, 1);
+        assert.equal(new URL(chiamate[0].url).origin, "https://translate.googleapis.com");
+        assert.deepEqual([...chiamate[0].modulo], [["sl", "zh-CN"], ["tl", "it"], ["q", "[1] 海边散步。"]]);
+        assert.deepEqual(Object.keys(chiamate[0].headers).sort(), ["Accept", "Content-Type"]);
+        assert.equal(chiamate[0].opzioni.followRedirects, false);
+
+        // L'app crea un motore nuovo a ogni apertura: la traduzione viene ritrovata.
+        const altro = avvia(tv, memoria);
+        paginaVideo(altro, hls, { name: "海边散步", description: "两位朋友拍摄日出。" });
+        const nuove = traduttore(altro, vociXChina);
+        const scheda = await altro.est.getDetail(link);
+        assert.equal(scheda.name, "Passeggiata al mare");
+        assert.match(scheda.description, /\n\nTrama: Due amici riprendono l’alba\.\n\nTitolo sul sito: 海边散步(?:\n\n|$)/);
+        assert.equal(scheda.artist, "Interprete");
+        assert.deepEqual(nuove.map(c => c.modulo.get("q")), ["[1] 两位朋友拍摄日出。"]);
+        assert.equal((await altro.est.getDetail(link)).name, "Passeggiata al mare");
+        assert.equal(nuove.length, 1);
+    }
+});
+
+test("XChina: la riproduzione non passa dal traduttore e si può tornare al cinese", async () => {
+    const contesto = avvia();
+    paginaVideo(contesto, hls, { name: "海边散步" });
+    const chiamate = traduttore(contesto, vociXChina);
+    assert.equal((await contesto.est.getVideoList(link)).length, 1);
+    const originale = avvia(false, new Map([["xchina_translation", "zh"]]));
+    paginaVideo(originale, hls, { name: "海边散步", description: "两位朋友拍摄日出。" });
+    const altre = traduttore(originale, vociXChina);
+    const scheda = await originale.est.getDetail(link);
+    assert.equal(scheda.name, "海边散步");
+    assert.match(scheda.description, /\n\nTrama: 两位朋友拍摄日出。\n\nSe il video/);
+    // Se la scelta non si può leggere, il testo non viene inviato.
+    originale.SharedPreferences = class { get() { throw new Error("Preferenza non disponibile"); } };
+    assert.equal(originale.est.translates(), false);
+    assert.equal(chiamate.length + altre.length, 0);
+});
+
+test("XChina: traduttore fermo o righe scambiate, restano i titoli del sito senza insistere a ogni pagina", async () => {
+    const righe = testo => ({ statusCode: 200, body: JSON.stringify({ sentences: [{ trans: testo }] }) });
+    for (const [risposta, minuti] of [
+        [() => ({ statusCode: 429, headers: {}, body: "" }), 15],
+        [() => ({ statusCode: 302, headers: {}, body: "" }), 15],
+        [() => ({ statusCode: 200, body: "<html></html>" }), 2],
+        [() => { throw new Error("Rete assente"); }, 2],
+        [() => righe("[2] Alba\n[1] Passeggiata"), 0],
+        [() => righe("[1] 海边散步。\n[2] 日出。"), 0],
+    ]) {
+        const memoria = new Map();
+        const contesto = avvia(false, memoria);
+        elencoTitoli(contesto, ["海边散步", "日出"]);
+        const chiamate = traduttore(contesto, vociXChina, risposta);
+        const elenco = await contesto.est.getLatestUpdates(1);
+        assert.deepEqual(Array.from(elenco.list, v => v.name), ["海边散步", "日出"]);
+        assert.ok(!memoria.has("xchina_italian"));
+        const attesa = (Number(memoria.get("xchina_italian_retry")) || Date.now()) - Date.now();
+        assert.equal(Math.round(attesa / 60000), minuti);
+        assert.ok(!memoria.has("xchina_retry_after"));
+        const altro = avvia(false, memoria);
+        paginaVideo(altro, hls, { name: "海边散步" });
+        const nuove = traduttore(altro, vociXChina, risposta);
+        const scheda = await altro.est.getDetail(link);
+        assert.equal(scheda.name, "海边散步");
+        assert.match(scheda.description, /Traduzione non disponibile ora/);
+        assert.equal(scheda.chapters.length, 1);
+        assert.deepEqual([chiamate.length, nuove.length], [1, minuti ? 0 : 1]);
+    }
+});
+
+test("XChina: un numero perso dal traduttore non lascia l'intera pagina in cinese", async () => {
+    const { est } = avvia();
+    assert.equal(est.phrase("海边 散步  4K"), "海边，散步 4K。");
+    assert.equal(est.phrase("两位朋友。"), "两位朋友。");
+    const testi = ["海边散步", "日出。", "第三"];
+    const coppie = righe => Array.from(est.pair(righe, testi), c => c[1]);
+    assert.deepEqual(coppie(["[1] Mare.", "2. Alba.", "【3】 Terzo\u200b."]), ["Mare", "Alba.", "Terzo"]);
+    assert.deepEqual(coppie(["[1] Mare.", "Alba.", "[3] 第三."]), ["Mare", "Alba."]);
+    for (const errate of [["[2] Alba.", "[1] Mare.", "[3] Terzo."], ["Mare.", "Alba.", "[3] Terzo."], ["[1] Mare.", "[2] Alba."]]) {
+        assert.equal(coppie(errate).length, 0);
+    }
+});
+
+test("XChina: due titoli con la stessa traduzione restano distinti e un titolo italiano si può cercare", async () => {
+    const contesto = avvia();
+    const richieste = elencoTitoli(contesto, ["日出", "清晨"]);
+    traduttore(contesto, vociXChina);
+    const elenco = await contesto.est.getLatestUpdates(1);
+    // L'app apre la scheda dal nome: due nomi uguali aprirebbero lo stesso video.
+    assert.deepEqual(Array.from(elenco.list, v => v.name), ["Alba", "Alba (清晨)"]);
+    await contesto.est.search("alba (清晨)", 1, []);
+    await contesto.est.search("ALBA", 2, []);
+    await contesto.est.search("Altro", 1, []);
+    assert.deepEqual(richieste.slice(1), ["清晨", "日出", "Altro"].map((q, i) => "/search?q=" + encodeURIComponent(q) + "&type=video" + (i === 1 ? "&page=2" : "")));
 });
