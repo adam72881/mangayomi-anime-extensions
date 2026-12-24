@@ -352,28 +352,6 @@
     "notes": ""
   },
   {
-    "name": "SOOP",
-    "id": 7720431959,
-    "baseUrl": "https://play.sooplive.com",
-    "lang": "it",
-    "typeSource": "single",
-    "iconUrl": "https://res.sooplive.com/favicon.ico",
-    "dateFormat": "",
-    "dateFormatLocale": "",
-    "isNsfw": true,
-    "hasCloudflare": false,
-    "sourceCodeUrl": "https://raw.githubusercontent.com/adam72881/mangayomi-anime-extensions/main/src/soop.js",
-    "apiUrl": "",
-    "version": "1.0.2",
-    "isManga": false,
-    "itemType": 1,
-    "isFullData": false,
-    "appMinVerReq": "0.5.0",
-    "additionalParams": "",
-    "sourceCodeLanguage": 1,
-    "notes": ""
-  },
-  {
     "name": "NoodleMagazine",
     "id": 9031841650,
     "baseUrl": "https://noodlemagazine.com",
@@ -504,27 +482,5 @@
     "additionalParams": "",
     "sourceCodeLanguage": 1,
     "notes": "Popolari: classifiche dei più visti di Produzioni cinesi, Film e Altri video. La selezione della home resta nel filtro In evidenza sul sito. HLS sperimentale: su iPhone e Android, in caso di errore, apri la Webview dalla scheda. Su Tizen la Webview non è disponibile."
-  },
-  {
-    "name": "Sukebei Nyaa",
-    "id": 9284011655,
-    "baseUrl": "https://sukebei.nyaa.si",
-    "lang": "all",
-    "typeSource": "torrent",
-    "iconUrl": "https://sukebei.nyaa.si/static/favicon.png",
-    "dateFormat": "",
-    "dateFormatLocale": "",
-    "isNsfw": true,
-    "hasCloudflare": false,
-    "sourceCodeUrl": "https://raw.githubusercontent.com/adam72881/mangayomi-anime-extensions/main/src/sukebei.js",
-    "apiUrl": "",
-    "version": "1.0.1",
-    "isManga": false,
-    "itemType": 1,
-    "isFullData": false,
-    "appMinVerReq": "0.5.0",
-    "additionalParams": "",
-    "sourceCodeLanguage": 1,
-    "notes": "Torrent: usa il motore torrent di Mangayomi (PC, Android, iPhone); non disponibile sulla TV Tizen. Copertine dalla descrizione del torrent o dal codice JAV/FC2 nel titolo. Su rete P2P il tuo IP è visibile agli altri peer."
   }
 ]

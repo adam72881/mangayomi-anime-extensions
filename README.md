@@ -22,7 +22,6 @@ Estensioni anime e video per l'app [Mangayomi](https://github.com/kodjodevf/mang
 > | Chaturbate 🔞 | chaturbate.com | any | live cams: popular, new, search, gender and hashtag filters, followed rooms with your account |
 > | Stripchat 🔞 | stripchat.com | any | live cams: popular, new, gender and category filters, name search, quality picker |
 > | BongaCams 🔞 | bongacams.com | any | live cams: most viewers first, new, gender and language filters (Italian speakers…), name search, up to 1080p |
-| SOOP 🔞 | sooplive.com (ex AfreecaTV) | KO | live streams without games or sports: most viewers, just started, talk, music, radio, mukbang; one «Diretta» at the highest quality |
 > | PandaTV 🔞 | pandalive.co.kr | KO | live: most viewers, newest, site sorts and categories, BJ or title search; one “Diretta” at the highest quality; 19+, fan, paid and password rooms stay closed; minor terms blocked |
 > | JAV Guru 🔞 | jav.guru | EN | paginated most-viewed, latest, search, all site categories; detail with cover, description and tags; stream up to 1080p |
 > | Rule34TV 🔞 | rule34tv.com | EN | 3D (MMD, Blender, SFM, Koikatsu): featured, hot, latest, artists, series, tags, search; one episode; minor terms blocked |
@@ -134,7 +133,6 @@ Tutte le versioni: [CHANGELOG](CHANGELOG.md) · Stato tecnico e come continuare:
 | **Rule34Video** | 1.0.0 | rule34video.com | EN | Archivio 3D 18+: più visti, recenti, voti, artisti, utenti, tag, personaggi; MP4 fino a 4K; un solo episodio; minori esclusi |
 | **NoodleMagazine** | 1.0.3 | noodlemagazine.com | EN | Video 18+: mese, recenti, categorie, ricerca; un solo video fino a 720p; minori esclusi |
 | **Pervertium** | 1.0.1 | pervertium.com | EN | Video fetish 18+: più visti, ultimi, tutte le categorie del sito tranne Teens, ricerca; un solo video; minori esclusi |
-| **SOOP** | 1.0.1 | sooplive.com | KO | Dirette 18+ senza giochi né sport: più spettatori, appena iniziate, talk, musica, radio, mangiate; «Diretta» alla qualità più alta |
 | **PandaTV** | 1.0.1 | pandalive.co.kr | KO | Dirette 18+: più spettatori, recenti, categorie del sito, ricerca BJ o titolo; un solo «Diretta» alla qualità più alta; 19+, fan, pagamento e password chiusi; minori esclusi |
 
 Se un sito cambia dominio: apri le impostazioni della sorgente e aggiorna il campo **Dominio**.
