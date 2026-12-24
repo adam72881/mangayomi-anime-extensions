@@ -10,7 +10,7 @@ const mangayomiSources = [
         "isNsfw": true,
         "hasCloudflare": true,
         "itemType": 1,
-        "version": "1.0.1",
+        "version": "1.0.2",
         "dateFormat": "",
         "dateFormatLocale": "",
         "pkgPath": "anime/src/it/xchina.js"
@@ -22,6 +22,9 @@ const BASE = mangayomiSources[0].baseUrl;
 const VIDEO_PATH = /^\/video\/([a-f0-9]{13})$/;
 const PHOTO_URL = /^https:\/\/r2\.xchina\.download\/(?:[a-z0-9_-]+\/)*[a-z0-9_-]+\.(?:webp|png|jpe?g)$/i;
 const WAIT_KEY = "xchina_retry_after";
+// mpv riconosce solo data:// (con data: cercherebbe un file). L'opzione name
+// viene ignorata, ma le versioni recenti pretendono .m3u8 prima della query.
+const PLAYLIST_DATA = "data://application/vnd.apple.mpegurl;name=video.m3u8?;base64,";
 const SECTIONS = [
     { value: "new", name: "Ultimi video", path: "/videos/new" },
     { value: "popular", name: "In evidenza sul sito", path: "/videos" },
@@ -156,7 +159,9 @@ class DefaultExtension extends MProvider {
     async waitFor(operation, step) {
         // Alcuni ambienti JS non espongono i timer. In quel caso resta valido
         // il limite del client nativo. Non avviare altri tentativi allo scadere.
-        if (typeof setTimeout !== "function" || typeof clearTimeout !== "function") return operation;
+        // Il motore di Mangayomi ha setTimeout ma non clearTimeout: lì il timer
+        // scade a vuoto, senza effetti su un'operazione già conclusa.
+        if (typeof setTimeout !== "function") return operation;
         var timer;
         try {
             var deadline = new Promise(function (_, reject) {
@@ -168,7 +173,7 @@ class DefaultExtension extends MProvider {
             });
             return await Promise.race([operation, deadline]);
         } finally {
-            if (timer !== undefined) clearTimeout(timer);
+            if (timer !== undefined && typeof clearTimeout === "function") clearTimeout(timer);
         }
     }
 
@@ -177,7 +182,8 @@ class DefaultExtension extends MProvider {
         if (this._pending[url]) return this._pending[url];
         var self = this;
         var task = this._queue.then(function () {
-            var step = url.indexOf(BASE + "/hls/") === 0 ? "la lettura della playlist" : "la lettura della pagina";
+            var step = url.indexOf(BASE + "/hls/key/") === 0 ? "la lettura della chiave" :
+                url.indexOf(BASE + "/hls/") === 0 ? "la lettura della playlist" : "la lettura della pagina";
             return self.waitFor(self.read(url, headers), step);
         });
         this._pending[url] = task;
@@ -348,12 +354,6 @@ class DefaultExtension extends MProvider {
         return (hours ? hours + ":" : "") + ("0" + minutes % 60).slice(-2) + ":" + ("0" + seconds).slice(-2);
     }
 
-    hasAppHls() {
-        // La funzione dipende dalla versione di Mangayomi. Su Tizen è solo
-        // un'interfaccia compatibile che non avvia il servizio locale.
-        return !this.isTV && typeof createHlsProxyUrl === "function";
-    }
-
     async info(input) {
         var path = this.relative(input);
         var match = VIDEO_PATH.exec(path);
@@ -387,12 +387,7 @@ class DefaultExtension extends MProvider {
             if (actor && cast.indexOf(actor) < 0) cast.push(actor);
         }
         var notes = [];
-        if (!master) {
-            notes.push("La pagina non espone una sorgente HLS compatibile.");
-        } else if (!this.isTV) {
-            notes.push(this.hasAppHls() ? "HLS app: servizio integrato disponibile." :
-                "HLS diretto: questa versione non espone il servizio HLS integrato.");
-        }
+        if (!master) notes.push("La pagina non espone una sorgente HLS compatibile.");
         if (!this.isTV) notes.push(master ? "Se il video non parte, apri Webview nella scheda per usare il lettore del sito." :
             "Apri Webview nella scheda per consultare la pagina originale.");
         if (duration) notes.push("Durata: " + duration);
@@ -460,6 +455,81 @@ class DefaultExtension extends MProvider {
         return { url: grouped ? master : this.variantUrl(master, best.ref), label: label };
     }
 
+    denied(resource, status) {
+        var error = new Error("XChina: accesso negato " + resource + " (HTTP " + status + "). Verifica la pagina in Webview.");
+        error.status = status;
+        return error;
+    }
+
+    absolute(ref, from) {
+        if (/^https:\/\/[^\s"]+$/i.test(ref)) return ref;
+        if (!ref || /^[a-z][a-z0-9+.-]*:|^\/\/|[\s"\\]/i.test(ref)) {
+            throw new Error("XChina: indirizzo non riconosciuto nella playlist.");
+        }
+        if (ref[0] === "/") return BASE + ref;
+        return from.split("?")[0].replace(/[^/]*$/, "") + ref.replace(/^\.\//, "");
+    }
+
+    // Un carattere per byte: il motore dell'app non ha btoa.
+    base64(bytes) {
+        var abc = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+        var out = [];
+        for (var i = 0; i < bytes.length; i += 3) {
+            var a = bytes.charCodeAt(i), b = bytes.charCodeAt(i + 1), c = bytes.charCodeAt(i + 2);
+            out.push(abc[a >> 2] + abc[(a & 3) << 4 | b >> 4] +
+                (i + 1 < bytes.length ? abc[(b & 15) << 2 | c >> 6] : "=") +
+                (i + 2 < bytes.length ? abc[c & 63] : "="));
+        }
+        return out.join("");
+    }
+
+    async readKey(url, headers) {
+        if (url.indexOf(BASE + "/") !== 0) throw new Error("XChina: indirizzo della chiave non riconosciuto.");
+        var key;
+        try {
+            key = await this.request(url, headers);
+        } catch (e) {
+            if (e && (e.status === 401 || e.status === 403)) throw this.denied("alla chiave del video", e.status);
+            throw e;
+        }
+        // Sono 16 byte, che il client dell'app consegna come testo.
+        if (key.length !== 16 || /[^\u0000-\u00ff]/.test(key)) throw new Error("XChina: chiave del video non valida.");
+        return "data:application/octet-stream;base64," + this.base64(key);
+    }
+
+    // Il sito rilascia la chiave al client dell'estensione, ma la nega (HTTP 403)
+    // al servizio HLS e al lettore dell'app, che restano in caricamento senza dire
+    // perché. Qui la playlist viene completata prima di consegnarla: la chiave è
+    // già dentro, gli indirizzi sono assoluti e il lettore chiede solo i segmenti.
+    async completePlaylist(body, url, headers) {
+        var playlist = String(body || "").trim();
+        if (!/^#EXTM3U\b/.test(playlist) || !/^#EXTINF:/m.test(playlist)) {
+            throw new Error("XChina: traccia HLS vuota o non riconosciuta.");
+        }
+        var lines = [], keys = {};
+        for (var raw of playlist.split(/\r?\n/)) {
+            var line = raw.trim();
+            var uri = line[0] === "#" ? /\bURI="([^"]*)"/.exec(line) : null;
+            if (/^#EXT-X-KEY:/.test(line) && !/\bMETHOD=NONE\b/.test(line)) {
+                if (!uri || !/\bMETHOD=AES-128\b/.test(line)) throw new Error("XChina: cifratura del video non supportata.");
+                var address = this.absolute(uri[1], url);
+                if (!keys[address]) keys[address] = await this.readKey(address, headers);
+                line = line.replace(uri[0], 'URI="' + keys[address] + '"');
+            } else if (uri) {
+                line = line.replace(uri[0], 'URI="' + this.absolute(uri[1], url) + '"');
+            } else if (line && line[0] !== "#") {
+                line = this.absolute(line, url);
+            }
+            lines.push(line);
+        }
+        // I caratteri fuori da ASCII diventano byte UTF-8 prima della codifica.
+        return (lines.join("\n") + "\n").replace(/[^\u0000-\u007f]+/g, function (part) {
+            return encodeURIComponent(part).replace(/%([0-9A-F]{2})/g, function (_, hex) {
+                return String.fromCharCode(parseInt(hex, 16));
+            });
+        });
+    }
+
     async getVideoList(url) {
         var path = this.relative(url);
         if (!VIDEO_PATH.test(path)) throw new Error("XChina: indirizzo della scheda non riconosciuto.");
@@ -479,8 +549,8 @@ class DefaultExtension extends MProvider {
         if (!page.master) throw new Error("XChina: questa scheda non offre una sorgente HLS compatibile.");
         var master = page.master;
         var headers = { "User-Agent": UA, "Referer": page.url };
-        // Su Tizen è AVPlay a leggere direttamente il master. La Webview e il
-        // servizio HLS locale delle versioni mobili non sono presenti sulla TV.
+        // Su Tizen è AVPlay a leggere direttamente il master, e non accetta una
+        // playlist consegnata come dati.
         if (this.isTV) return [{ url: master, originalUrl: master, quality: "HLS · XChina", headers: headers }];
         var manifest;
         try {
@@ -488,32 +558,21 @@ class DefaultExtension extends MProvider {
         } catch (e) {
             // Distingui il rifiuto della playlist da un errore successivo del
             // lettore. L'estensione non riceve le sue risposte di rete interne.
-            if (e && (e.status === 401 || e.status === 403)) {
-                var error = new Error("XChina: accesso negato alla playlist principale (HTTP " + e.status + "). Verifica la pagina in Webview.");
-                error.status = e.status;
-                throw error;
-            }
+            if (e && (e.status === 401 || e.status === 403)) throw this.denied("alla playlist principale", e.status);
             throw e;
         }
-        var selected = this.choosePlaylist(manifest, master);
-        var appHls = this.hasAppHls();
-        var quality = selected.label + (appHls ? "HLS app" : "HLS diretto") + " · XChina";
-        if (!appHls) {
-            return [{ url: selected.url, originalUrl: selected.url, quality: quality, headers: headers }];
+        var selected = this.choosePlaylist(manifest, master), track = manifest;
+        if (selected.url !== master) {
+            track = await this.request(selected.url, headers);
+        } else if (/^#EXT-X-STREAM-INF:/m.test(manifest)) {
+            // Con audio o sottotitoli separati serve la master, letta dal lettore.
+            return [{ url: master, originalUrl: master, quality: selected.label + "HLS · XChina", headers: headers }];
         }
-        // Solo il servizio nativo di Mangayomi. La gestione delle risorse
-        // interne della playlist rimane interamente al lettore dell'app.
-        var local;
-        try {
-            local = await this.waitFor(createHlsProxyUrl(selected.url, headers), "l’avvio del servizio HLS");
-        } catch (e) {
-            if (e && e.timedOut) throw e;
-            throw new Error("XChina: impossibile avviare il lettore HLS integrato. Apri Webview nella scheda.");
-        }
-        if (typeof local !== "string" || !/^http:\/\/127\.0\.0\.1:\d{1,5}\//.test(local)) {
-            throw new Error("XChina: servizio HLS dell’app non disponibile. Prova Webview.");
-        }
-        return [{ url: local, originalUrl: selected.url, quality: quality, headers: {} }];
+        var playlist = await this.completePlaylist(track, selected.url, headers);
+        return [{
+            url: PLAYLIST_DATA + this.base64(playlist), originalUrl: selected.url,
+            quality: selected.label + "XChina", headers: headers,
+        }];
     }
 
     getFilterList() {
@@ -534,6 +593,16 @@ class DefaultExtension extends MProvider {
 }
 
 /*
+# Aggiornamento 1.0.2
+
+Il video non partiva perché il sito nega la chiave AES-128 (HTTP 403) al servizio HLS integrato e al lettore dell’app, che restano in caricamento senza mostrare l’errore. La rilascia invece al client dell’estensione, `new Client()`, con le stesse intestazioni e senza cookie.
+
+- Su telefono e computer l’estensione legge master, variante e chiave e consegna al lettore una playlist completa come `data://`. Il lettore chiede solo i segmenti. `createHlsProxyUrl` non viene più usato. Su Tizen non cambia nulla.
+- L’indirizzo deve iniziare con `data://`, altrimenti mpv cerca un file, e avere `.m3u8` prima del punto interrogativo, altrimenti le versioni recenti di FFmpeg non riconoscono la playlist.
+- Provato su PC con la libreria di rete e il libmpv originali di Mangayomi 1.0.0-rc e con mpv 0.36 e FFmpeg 6.0, le versioni della libreria iOS: avvio, oltre 30 secondi, audio, salto e riapertura. La prova sull’iPhone resta da fare.
+
+Dove l’incarico qui sotto dice altro, vale questo aggiornamento.
+
 # Incarico: completare XChina per Mangayomi
 
 Riprendi l’estensione esistente, non riscriverla da zero. **Voglio premere “Guarda” e vedere il video nel lettore interno di Mangayomi su iPhone.** Nel lettore del sito il video parte; in Mangayomi vedevo copertina e scheda, ma al tocco il caricamento non finiva. Questo sintomo è stato segnalato prima della pubblicazione della 1.0.1: l’esito sul mio iPhone dopo l’aggiornamento non è ancora confermato. La Webview serve come confronto, non è la soluzione. Mantieni Android e Samsung Tizen. Non voglio un PC acceso, un Worker, un server esterno o un’altra estensione.

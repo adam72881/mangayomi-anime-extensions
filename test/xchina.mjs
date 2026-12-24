@@ -17,6 +17,22 @@ const copertina = "https://r2.xchina.download/prove/locandina.webp";
 const traccia = base + hls.replace("master.m3u8", "index.m3u8");
 const queryProva = "?esempio=caso%2Buno%3D&valore=due+tre";
 const playlist = "#EXTM3U\n#EXT-X-VERSION:3\n#EXT-X-STREAM-INF:BANDWIDTH=676095,RESOLUTION=1280x720\nindex.m3u8" + queryProva;
+const chiave = base + "/hls/key/" + id + ".1.prova";
+// Sedici caratteri, uno per byte, con i valori più facili da rovinare.
+const byteChiave = "\u0000\u00ff\u0080\n\r\"\\ ABCDEFGH";
+const segmento = "https://cdn.xchina.download/v/prova/seg_0.ts?expires=1&md5=a_b-c";
+const segmenti = [
+    "#EXTM3U", "#EXT-X-VERSION:3", "#EXT-X-TARGETDURATION:6",
+    `#EXT-X-KEY:METHOD=AES-128,URI="${new URL(chiave).pathname}",IV=0x${"0a".repeat(16)}`,
+    "#EXTINF:6,", segmento, "#EXTINF:6,", "seg_1.ts", "#EXT-X-ENDLIST",
+].join("\n");
+
+// La playlist viaggia dentro l'indirizzo: la decodifica come farà il lettore.
+function contenuto(indirizzo) {
+    const inizio = "data://application/vnd.apple.mpegurl;name=video.m3u8?;base64,";
+    assert.ok(indirizzo.startsWith(inizio));
+    return Buffer.from(indirizzo.slice(inizio.length), "base64").toString("utf8");
+}
 
 function avvia(tv = false, memoria = new Map()) {
     class MProvider {}
@@ -88,6 +104,8 @@ function paginaVideo(contesto, sorgente = hls, modifiche = {}) {
         richieste.push({ url, headers });
         if (url === link) return { statusCode: 200, body: html };
         if (url === base + hls) return { statusCode: 200, body: playlist };
+        if (url === traccia + queryProva) return { statusCode: 200, body: segmenti };
+        if (url === chiave) return { statusCode: 200, body: byteChiave };
         throw new Error("Risorsa non prevista");
     };
     return richieste;
@@ -268,46 +286,38 @@ test("XChina: scheda e Webview conservano l’indirizzo della pagina, il master 
     assert.ok(!JSON.stringify(scheda).includes(".m3u8"));
     const video = await est.getVideoList(scheda.chapters[0].url);
     assert.equal(video.length, 1);
-    assert.equal(video[0].url, traccia + queryProva);
-    assert.match(scheda.description, /^HLS diretto:/);
-    assert.equal(video[0].quality, "720p · HLS diretto · XChina");
-    assert.equal(richieste[1].headers.Referer, link);
+    assert.equal(video[0].originalUrl, traccia + queryProva);
+    assert.match(scheda.description, /^Se il video non parte/);
+    assert.equal(video[0].quality, "720p · XChina");
+    for (const richiesta of richieste.slice(1)) assert.equal(richiesta.headers.Referer, link);
     assert.equal(video[0].headers.Referer, link);
     assert.equal(richieste[0].headers["User-Agent"], video[0].headers["User-Agent"]);
-    assert.deepEqual(richieste.map(v => v.url), [link, base + hls]);
+    assert.deepEqual(richieste.map(v => v.url), [link, base + hls, traccia + queryProva, chiave]);
 });
 
-test("XChina: il servizio nativo riceve solo la playlist pubblicata e non viene contattato su Tizen", async () => {
+test("XChina: su telefono la playlist è completa di chiave, su Tizen la master va al lettore", async () => {
     for (const tv of [false, true]) {
         const contesto = avvia(tv);
         const richieste = paginaVideo(contesto);
-        const locale = "http://127.0.0.1:42000/prova/playlist.m3u8";
-        const servizio = [];
-        contesto.createHlsProxyUrl = async (url, headers) => {
-            servizio.push({ url, headers });
-            return locale;
-        };
-        const scheda = await contesto.est.getDetail(link);
-        assert.equal(scheda.description.includes("HLS app:"), !tv);
-        assert.equal(servizio.length, 0);
-        const video = await contesto.est.getVideoList(link);
-        assert.equal(video[0].quality, tv ? "HLS · XChina" : "720p · HLS app · XChina");
-        assert.equal(video[0].url, tv ? base + hls : locale);
-        assert.equal(video[0].originalUrl, tv ? base + hls : traccia + queryProva);
-        assert.equal(servizio.length, tv ? 0 : 1);
-        assert.equal(richieste.length, tv ? 1 : 2);
-        if (!tv) {
-            assert.equal(servizio[0].url, traccia + queryProva);
-            assert.equal(servizio[0].headers.Referer, link);
-            assert.equal(richieste[1].headers.Referer, link);
-            assert.equal(servizio[0].headers["User-Agent"], richieste[1].headers["User-Agent"]);
-            assert.deepEqual(Object.keys(servizio[0].headers).sort(), ["Referer", "User-Agent"]);
-            assert.equal(Object.keys(video[0].headers).length, 0);
-            contesto.createHlsProxyUrl = async () => "https://example.invalid/esterna.m3u8";
-            await assert.rejects(contesto.est.getVideoList(link), /servizio HLS/);
-        } else {
+        let servizio = 0;
+        contesto.createHlsProxyUrl = async () => { servizio++; };
+        const [video] = await contesto.est.getVideoList(link);
+        // Il sito nega la chiave al servizio HLS dell'app, che non va più usato.
+        assert.equal(servizio, 0);
+        if (tv) {
+            assert.equal(video.url, base + hls);
+            assert.equal(video.originalUrl, base + hls);
+            assert.equal(video.quality, "HLS · XChina");
+            assert.equal(richieste.length, 1);
             assert.equal(Object.keys(richieste[0].headers).length, 0);
+            continue;
         }
+        const testo = contenuto(video.url);
+        const dati = /URI="data:application\/octet-stream;base64,([^"]+)",IV=0x(?:0a){16}/.exec(testo);
+        assert.equal(Buffer.from(dati[1], "base64").toString("latin1"), byteChiave);
+        assert.ok(!testo.includes("/hls/key/"));
+        assert.deepEqual(testo.split("\n").filter(r => r && r[0] !== "#"), [segmento, base + "/hls/" + id + "/seg_1.ts"]);
+        assert.deepEqual(Object.keys(video.headers).sort(), ["Referer", "User-Agent"]);
     }
 });
 
@@ -343,15 +353,12 @@ test("XChina: 403, controllo del browser, master vuoto o errato fermano la lettu
         const { est } = contesto;
         await est.getDetail(link);
         let letture = 0;
-        let aperture = 0;
         est.client.get = async () => {
             letture++;
             return risposta;
         };
-        contesto.createHlsProxyUrl = async () => { aperture++; };
         await assert.rejects(est.getVideoList(link), atteso);
         assert.equal(letture, 1);
-        assert.equal(aperture, 0);
     }
 });
 
@@ -385,30 +392,60 @@ test("XChina: eccezioni del client, solo la conferma esplicita richiede la Webvi
     await assert.rejects(est.getDetail(link), /completa la verifica/);
 });
 
-test("XChina: errore del lettore locale senza comunicare il suo indirizzo o cambiare sorgente", async () => {
-    const contesto = avvia();
-    const richieste = paginaVideo(contesto);
-    let chiamate = 0;
-    contesto.createHlsProxyUrl = async () => {
-        chiamate++;
-        throw new Error("Dettaglio interno non destinato alla scheda");
-    };
-    await assert.rejects(contesto.est.getVideoList(link), /impossibile avviare il lettore HLS integrato/);
-    assert.equal(chiamate, 1);
-    assert.deepEqual(richieste.map(r => r.url), [link, base + hls]);
+test("XChina: chiave negata o rovinata, un solo tentativo e nessun indirizzo nell'errore", async () => {
+    for (const [risposta, atteso] of [
+        [{ statusCode: 403, headers: {}, body: "" }, /accesso negato alla chiave del video \(HTTP 403\)/],
+        [{ statusCode: 200, headers: {}, body: "troppo corta" }, /chiave del video non valida/],
+        [{ statusCode: 200, headers: {}, body: "\ufffd".repeat(16) }, /chiave del video non valida/],
+    ]) {
+        const contesto = avvia();
+        const richieste = paginaVideo(contesto);
+        const lettura = contesto.est.client.get;
+        let letture = 0;
+        contesto.est.client.get = async (url, headers) => {
+            if (url !== chiave) return lettura(url, headers);
+            letture++;
+            return risposta;
+        };
+        await assert.rejects(contesto.est.getVideoList(link), e => atteso.test(e.message) && !/\/hls\/|https?:/.test(e.message));
+        assert.equal(letture, 1);
+        assert.deepEqual(richieste.map(r => r.url), [link, base + hls, traccia + queryProva]);
+    }
 });
 
-test("XChina: la qualità riporta il percorso effettivo anche quando il servizio non è disponibile al tocco", async () => {
+test("XChina: completa solo playlist note, legge una volta ogni chiave e rifiuta il resto", async () => {
     const contesto = avvia();
     const richieste = paginaVideo(contesto);
-    contesto.createHlsProxyUrl = async () => "http://127.0.0.1:42000/prova/playlist.m3u8";
-    const scheda = await contesto.est.getDetail(link);
-    assert.match(scheda.description, /^HLS app:/);
-    delete contesto.createHlsProxyUrl;
-    const elenco = await contesto.est.getVideoList(scheda.chapters[0].url);
-    assert.equal(elenco[0].quality, "720p · HLS diretto · XChina");
-    assert.equal(elenco[0].url, traccia + queryProva);
-    assert.deepEqual(richieste.map(r => r.url), [link, base + hls]);
+    const { est } = contesto;
+    const riga = segmenti.split("\n")[3];
+    const mista = segmenti
+        .replace("#EXTINF:6,\nseg_1.ts", riga + "\n#EXTINF:6,Titolo 电影\n./seg_1.ts\n#EXT-X-KEY:METHOD=NONE\n#EXTINF:6,\n/hls/finale.ts")
+        .replace("#EXTINF:6,", '#EXT-X-MAP:URI="init.mp4"\n#EXTINF:6,');
+    const completa = Buffer.from(await est.completePlaylist(mista, traccia + queryProva, {}), "latin1").toString("utf8");
+    assert.deepEqual(richieste.map(r => r.url), [chiave]);
+    assert.equal(completa.match(/URI="data:/g).length, 2);
+    assert.ok(completa.includes(`#EXT-X-MAP:URI="${base}/hls/${id}/init.mp4"`));
+    assert.ok(completa.includes("#EXT-X-KEY:METHOD=NONE\n") && completa.includes("Titolo 电影"));
+    assert.ok(completa.includes(`${base}/hls/${id}/seg_1.ts`) && completa.includes(base + "/hls/finale.ts"));
+    for (const [prima, dopo, atteso] of [
+        ["METHOD=AES-128", "METHOD=SAMPLE-AES", /cifratura/],
+        [new URL(chiave).pathname, "https://example.invalid/chiave", /indirizzo della chiave/],
+        ["seg_1.ts", "file:///etc/passwd", /non riconosciuto nella playlist/],
+        ["#EXTINF:6,", "", /vuota o non riconosciuta/],
+    ]) {
+        await assert.rejects(est.completePlaylist(segmenti.replaceAll(prima, dopo), traccia, {}), atteso);
+    }
+    // Con l'audio separato il lettore deve ricevere la master originale.
+    const lettura = est.client.get;
+    const audio = '#EXT-X-MEDIA:TYPE=AUDIO,GROUP-ID="audio",NAME="it",URI="audio.m3u8"\n#EXT-X-STREAM-INF';
+    est.client.get = async (url, headers) => {
+        const risposta = await lettura(url, headers);
+        if (url === base + hls) risposta.body = playlist.replace("#EXT-X-STREAM-INF", audio);
+        return risposta;
+    };
+    const [separato] = await est.getVideoList(link);
+    assert.equal(separato.url, base + hls);
+    assert.equal(separato.quality, "Auto fino a 720p · HLS · XChina");
 });
 
 test("XChina: usa la risoluzione massima e conserva la query senza riscriverla", async () => {
@@ -457,58 +494,56 @@ test("XChina: rifiuta varianti estranee, ambigue o ricorsive", () => {
     }
 });
 
-test("XChina: un doppio tocco usa un solo avvio; alla riapertura la variante viene riletta", async () => {
+test("XChina: un doppio tocco usa un solo avvio; alla riapertura variante e chiave vengono rilette", async () => {
     const contesto = avvia();
     const richieste = paginaVideo(contesto);
     const { est } = contesto;
-    const effettive = [];
     const lettura = est.client.get;
     let aperture = 0;
     est.client.get = async (url, headers) => {
+        if (url.startsWith(traccia)) {
+            richieste.push({ url, headers });
+            return { statusCode: 200, body: segmenti };
+        }
         const risposta = await lettura(url, headers);
         if (url === base + hls) risposta.body = playlist.replace(queryProva, "?lettura=" + (++aperture));
         return risposta;
     };
-    contesto.createHlsProxyUrl = async url => {
-        effettive.push(url);
-        return "http://127.0.0.1:42000/prova/playlist.m3u8";
-    };
-    await Promise.all([est.getVideoList(link), est.getVideoList(percorso)]);
-    assert.deepEqual(effettive, [traccia + "?lettura=1"]);
-    await est.getVideoList(link);
-    assert.deepEqual(effettive, [traccia + "?lettura=1", traccia + "?lettura=2"]);
-    assert.deepEqual(richieste.map(r => r.url), [link, base + hls, base + hls]);
+    const primi = await Promise.all([est.getVideoList(link), est.getVideoList(percorso)]);
+    assert.deepEqual(primi.map(v => v[0].originalUrl), [traccia + "?lettura=1", traccia + "?lettura=1"]);
+    assert.equal((await est.getVideoList(link))[0].originalUrl, traccia + "?lettura=2");
+    assert.deepEqual(richieste.map(r => r.url), [
+        link, base + hls, traccia + "?lettura=1", chiave, base + hls, traccia + "?lettura=2", chiave,
+    ]);
 });
 
-test("XChina: i timer fermano l'attesa JS senza generare nuove richieste di rete", async () => {
-    for (const punto of ["playlist", "servizio"]) {
-        const contesto = avvia();
-        const { est } = contesto;
-        const richieste = paginaVideo(contesto);
-        await est.getDetail(link);
-        const lettura = est.client.get;
-        const attese = [];
-        contesto.setTimeout = (fn, durata) => {
-            attese.push(durata);
-            return setTimeout(fn, 4);
-        };
-        contesto.clearTimeout = clearTimeout;
-        const bloccata = () => new Promise(() => {});
-        if (punto === "playlist") {
-            est.client.get = async (url, headers) => {
-                await lettura(url, headers);
-                return bloccata();
+test("XChina: i timer fermano l'attesa JS, anche senza clearTimeout come nell'app", async () => {
+    for (const punto of ["playlist", "chiave"]) {
+        for (const annullabili of [true, false]) {
+            const contesto = avvia();
+            const { est } = contesto;
+            const richieste = paginaVideo(contesto);
+            await est.getDetail(link);
+            const lettura = est.client.get;
+            const attese = [];
+            contesto.setTimeout = (fn, durata) => {
+                attese.push(durata);
+                return setTimeout(fn, 4);
             };
-        } else {
-            contesto.createHlsProxyUrl = bloccata;
+            if (annullabili) contesto.clearTimeout = clearTimeout;
+            const bloccata = punto === "chiave" ? chiave : base + hls;
+            est.client.get = async (url, headers) => {
+                const risposta = await lettura(url, headers);
+                return url === bloccata ? new Promise(() => {}) : risposta;
+            };
+            await assert.rejects(est.getVideoList(link), new RegExp("tempo scaduto.*" + punto));
+            const previste = [link, base + hls, traccia + queryProva, chiave];
+            assert.deepEqual(richieste.map(r => r.url), previste.slice(0, previste.indexOf(bloccata) + 1));
+            assert.ok(attese.length > 0 && attese.every(ms => ms === 18000));
+            assert.equal(Object.keys(est._pending).length, 0);
+            assert.equal(Object.keys(est._opening).length, 0);
+            est.client.get = lettura;
+            assert.equal((await est.getVideoList(link))[0].originalUrl, traccia + queryProva);
         }
-        await assert.rejects(est.getVideoList(link), new RegExp("tempo scaduto.*" + punto));
-        assert.deepEqual(richieste.map(r => r.url), [link, base + hls]);
-        assert.ok(attese.length > 0 && attese.every(ms => ms === 18000));
-        assert.equal(Object.keys(est._pending).length, 0);
-        assert.equal(Object.keys(est._opening).length, 0);
-        est.client.get = lettura;
-        delete contesto.createHlsProxyUrl;
-        assert.equal((await est.getVideoList(link))[0].url, traccia + queryProva);
     }
 });
