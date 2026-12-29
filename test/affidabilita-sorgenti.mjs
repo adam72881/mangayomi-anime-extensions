@@ -149,6 +149,82 @@ test("PMVHaven: massima di default, qualità salvata e varianti mancanti", async
     }
 });
 
+function ricercaDaModulo() {
+    const motore = carica("linkuniversale");
+    motore.mangayomi = { has: nome => nome === "http" || nome === "webview" };
+    const { est } = motore;
+    const sito = "https://example.org";
+    const home = '<form action="/video/search" method="get"><input name="search"></form>';
+    const ricerca = sito + "/video/search?search=music";
+    est.siteFromFilters = () => sito;
+    est.categoryMatch = () => "";
+    est.cardsOf = html => html === home ? [] : Array.from({ length: 6 }, (_, i) => ({
+        link: sito + "/video/" + (1000 + i), name: "Voce " + i, imageUrl: "",
+    }));
+    const richieste = [];
+    const risposta = { statusCode: 200, body: "<title>Music</title>" };
+    est.client.get = async url => {
+        richieste.push(url);
+        if (url === sito + "/") return { statusCode: 200, body: home };
+        if (url === ricerca) return risposta;
+        return { statusCode: 404, body: "" };
+    };
+    return { est, sito, ricerca, richieste, risposta };
+}
+
+test("Link universale: modulo confermato, risultati per tag e nessuna doppia lettura", async () => {
+    const { est, sito, ricerca, richieste } = ricercaDaModulo();
+    const prima = await est.search("music", 1, []);
+    assert.equal(prima.list.length, 6);
+    assert.deepEqual(richieste, [sito + "/", ricerca]);
+    await est.search("music", 1, []);
+    assert.deepEqual(richieste, [sito + "/", ricerca, ricerca]);
+});
+
+test("Link universale: intestazioni immagini specifiche, mai sul sito sbagliato", () => {
+    const motore = carica("linkuniversale");
+    const { est } = motore;
+    const esempio = "https://pix-cdn77.phncdn.com/";
+    assert.equal(Object.keys(est.getImageHeaders(esempio)).length, 0);
+    motore.mangayomi = { has: nome => nome === "imageHeaders" };
+    for (const host of ["pix-cdn77.phncdn.com", "pix-fl.phncdn.com", "ei.phncdn.com"]) {
+        const h = est.getImageHeaders("https://" + host + "/");
+        assert.equal(h.Referer, "https://www.pornhub.com/");
+        assert.equal(h["User-Agent"], est.getHeaders()["User-Agent"]);
+    }
+    for (const url of ["", "https://example.org/", "https://pix-cdn77.phncdn.com.example.org/", "https://www.pornhub.com/"]) {
+        assert.equal(Object.keys(est.getImageHeaders(url)).length, 0);
+    }
+});
+
+test("Link universale: la ricerca ordinata non confonde le risposte di due indirizzi", async () => {
+    const { est, sito, ricerca, richieste } = ricercaDaModulo();
+    const indirizzo = ricerca + "&o=mv";
+    est.orderKind = () => "views";
+    est.sortLink = () => indirizzo;
+    const leggi = est.client.get;
+    est.client.get = async url => {
+        if (url !== indirizzo) return leggi(url);
+        richieste.push(url);
+        return { statusCode: 200, body: "<title>Ordinate</title>" };
+    };
+    const schede = est.cardsOf;
+    est.cardsOf = html => schede(html).map(c => ({ ...c, name: html.includes("Ordinate") ? "Ordinate" : c.name }));
+    const risultato = await est.search("music", 1, []);
+    assert.equal(risultato.list.length, 6);
+    assert.ok(risultato.list[0].name.includes("Ordinate"));
+    assert.deepEqual(richieste, [sito + "/", ricerca, indirizzo]);
+});
+
+test("Link universale: un limite o rifiuto del modulo ferma la ricerca", async () => {
+    for (const stato of [429, 403]) {
+        const { est, sito, ricerca, richieste, risposta } = ricercaDaModulo();
+        risposta.statusCode = stato;
+        await assert.rejects(est.search("music", 1, []), stato === 429 ? /429/ : /verifica/);
+        assert.deepEqual(richieste, [sito + "/", ricerca]);
+    }
+});
+
 test("Stripchat: una sola ricerca per la scheda, niente richieste video su stanze private", async () => {
     const { est } = carica("stripchat");
     let chiamate = 0;

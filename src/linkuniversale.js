@@ -8,7 +8,7 @@ const mangayomiSources = [
         "typeSource": "single",
         "isNsfw": true,
         "itemType": 1,
-        "version": "1.4.25",
+        "version": "1.4.26",
         "dateFormat": "",
         "dateFormatLocale": "",
         "pkgPath": "anime/src/it/linkuniversale.js",
@@ -783,6 +783,12 @@ class DefaultExtension extends MProvider {
         return { "User-Agent": UA };
     }
 
+    getImageHeaders(url) {
+        if (!this.hasApi("imageHeaders")) return {};
+        if (!/^https:\/\/(?:pix-cdn77|pix-fl|ei)\.phncdn\.com\//i.test(String(url || ""))) return {};
+        return { "User-Agent": UA, "Referer": "https://www.pornhub.com/" };
+    }
+
     headers(referer) {
         var h = { "Accept-Language": "it-IT,it;q=0.9,en;q=0.8" };
         if (referer) h["Referer"] = referer;
@@ -1547,10 +1553,11 @@ class DefaultExtension extends MProvider {
                 }
             }
         }
-        var first = await this.searchUrl(site, text);
+        var received = {};
+        var first = await this.searchUrl(site, text, received);
         if (order && first) {
             try {
-                var sortedPage = await this.fetchHtml(first, site + "/");
+                var sortedPage = received.url === first ? received.html : await this.fetchHtml(first, site + "/");
                 var alt = this.sortLink(sortedPage, first, order);
                 if (alt) first = alt;
             } catch (e) {
@@ -1558,9 +1565,9 @@ class DefaultExtension extends MProvider {
             }
         }
         if (!first) return { list: [], hasNextPage: false };
-        var res = await this.listing(first, page, false);
+        var res = await this.listing(first, page, false, received);
         // Molti siti mettono sopra i risultati i video della home («consigliati»).
-        var home = await this.homeLinks(site);
+        var home = await this.homeLinks(site, received.home);
         // …ma solo se ne restano abbastanza: su alcuni siti i risultati sono
         // davvero anche in home (YouPorn), e toglierli lascerebbe solo i canali.
         var kept = res.list.filter(function (c) { return !home[c.link]; });
@@ -1594,17 +1601,18 @@ class DefaultExtension extends MProvider {
         var late = {};
         var perSite = await Promise.all(sites.map(function (site) {
             var job = (async function () {
+                var received = {};
                 var first = sitePage > 1 ?
                     (self.readJson(PREF_NEXT, {})["goon:" + site + "|" + word] || "") :
-                    await self.searchUrl(site, word);
+                    await self.searchUrl(site, word, received);
                 if (!first) return [];
                 if (sitePage === 1) {
                     var np = self.readJson(PREF_NEXT, {});
                     np["goon:" + site + "|" + word] = first;
                     self.prefs.setString(PREF_NEXT, JSON.stringify(np));
                 }
-                var res = await self.listing(first, sitePage, false);
-                var home = await self.homeLinks(site);
+                var res = await self.listing(first, sitePage, false, received);
+                var home = await self.homeLinks(site, received.home);
                 var name = self.siteName(site);
                 return res.list.filter(function (c) {
                     if (home[c.link] || SIDE_PATH.test(String(c.link).replace(/^https?:\/\/[^\/]+/, ""))) return false;
@@ -1635,12 +1643,12 @@ class DefaultExtension extends MProvider {
         return { list: list, hasNextPage: text ? list.length > 0 : true };
     }
 
-    async homeLinks(site) {
+    async homeLinks(site, home) {
         this._home = this._home || {};
         if (!this._home[site]) {
             var set = {};
             try {
-                this.cardsOf(await this.fetchHtml(site + "/", site + "/"), site + "/").forEach(function (c) { set[c.link] = true; });
+                this.cardsOf(home || await this.fetchHtml(site + "/", site + "/"), site + "/").forEach(function (c) { set[c.link] = true; });
             } catch (e) {}
             this._home[site] = set;
         }
@@ -1649,7 +1657,7 @@ class DefaultExtension extends MProvider {
 
     // Come cerca il sito: il modulo di ricerca della home, altrimenti gli
     // indirizzi più comuni. Quello che funziona resta salvato per il sito.
-    async searchUrl(site, text) {
+    async searchUrl(site, text, received) {
         var cache = this.readJson(PREF_SEARCH, {});
         var q = encodeURIComponent(text);
         var qPlus = q.replace(/%20/g, "+");
@@ -1664,6 +1672,7 @@ class DefaultExtension extends MProvider {
         var formCount = 0;
         try {
             home = await this.fetchHtml(site + "/", site + "/");
+            if (received) received.home = home;
             var forms = home.match(/<form\b[\s\S]*?<\/form>/gi) || [];
             for (var i = 0; i < forms.length; i++) {
                 var f = forms[i];
@@ -1709,7 +1718,7 @@ class DefaultExtension extends MProvider {
             if (js) patterns.push(site + js[1] + "{q}");
             formCount = patterns.length;
         } catch (e) {
-            if (/verifica/.test(String(e && e.message))) throw e;
+            if (/verifica|429/.test(String(e && e.message))) throw e;
         }
         patterns = patterns.concat([
             site + "/search/{path}",
@@ -1738,15 +1747,25 @@ class DefaultExtension extends MProvider {
         var tryOne = function (j) {
             var url = fill(patterns[j]);
             return self.client.get(url, self.headers(site + "/")).then(function (res) {
+                if (res.statusCode === 429 || (j < formCount && res.statusCode === 403)) return { stop: res, url: url };
                 if (res.statusCode >= 400) return null;
-                var found = self.cardsOf(String(res.body || ""), url);
+                var html = String(res.body || "");
+                var found = self.cardsOf(html, url);
                 if (!found.length) return null;
                 var same = found.filter(function (c) { return homeLinks[c.link]; }).length;
                 if (same >= 6 && same >= found.length / 2) return null;
                 var hits = found.filter(function (c) {
                     return (c.name + " " + c.link).toLowerCase().indexOf(word) !== -1;
                 }).length;
-                return { score: hits / found.length + (j < formCount && found.length >= 3 ? 0.3 : 0), index: j, url: url };
+                // Un modulo del sito può cercare anche nei tag, non solo nei titoli.
+                // Se la pagina conferma la query, non provare altri indirizzi.
+                var form = j < formCount && found.length >= 3;
+                var title = form ? pageTitle(html).toLowerCase() : "";
+                var confirmed = form && res.statusCode === 200 && text.length >= 3 &&
+                    title !== pageTitle(home).toLowerCase() && title.indexOf(text.toLowerCase()) !== -1 &&
+                    !isGatePage(html) && !self.pageIsAgeWall(html, url);
+                var score = hits / found.length + (form ? 0.3 : 0);
+                return { score: confirmed ? 1 : score, index: j, url: url, response: confirmed ? res : null };
             }).catch(function () { return null; });
         };
         var groups = [];
@@ -1761,12 +1780,19 @@ class DefaultExtension extends MProvider {
             var good = null;
             results.forEach(function (r) {
                 if (!r) return;
+                if (r.stop) self.assertReachable(r.stop, String(r.stop.body || ""), r.url);
                 if (!best || r.score > best.score) best = r;
                 if (r.score >= 0.5 && (!good || r.index < good.index)) good = r;
             });
             if (good) { best = good; break; }
         }
         if (best && best.score >= 0.15) {
+            if (received && best.response) {
+                var html = String(best.response.body || "");
+                this.assertReachable(best.response, html, best.url);
+                received.url = best.url;
+                received.html = html;
+            }
             cache[site] = patterns[best.index];
             this.prefs.setString(PREF_SEARCH, JSON.stringify(cache));
             return best.url;
@@ -1806,12 +1832,15 @@ class DefaultExtension extends MProvider {
         }
     }
 
-    async listing(start, page, withSelf) {
+    async listing(start, page, withSelf, received) {
         var nextPages = this.readJson(PREF_NEXT, {});
         var url = page > 1 ? nextPages[start + "#" + page] : start;
         if (!url) return { list: [], hasNextPage: false };
 
-        var html = await this.fetchHtml(url, originOf(url) + "/");
+        // La prima risposta appartiene a questa sola ricerca: non riusarla per
+        // un ordinamento diverso, una pagina successiva o un nuovo aggiornamento.
+        var html = page === 1 && received && received.url === url ? received.html :
+            await this.fetchHtml(url, originOf(url) + "/");
         try { this.noteCategories(originOf(url) || url, html, url); } catch (e) {}
         html = await this.withLazyList(html, url);
         var list = [];
