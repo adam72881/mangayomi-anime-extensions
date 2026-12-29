@@ -1783,6 +1783,7 @@ test("API 4: Popolari e Recenti inoltrano la scelta in tutte le sorgenti", async
         animesaturn: ["Ordine", "az"],
         hentaisaturn: ["Ordine", "az"],
         hentaiworld: ["Ordine", "a-z"],
+        hypnotube: ["Tipo", "playlist"],
         gofile: ["Cosa cerco", "gofile-feed"],
         iwara: ["Ordine", "views"],
         livecamrips: ["Iniziale del profilo", "A"],
@@ -1823,5 +1824,26 @@ test("API 4: Popolari e Recenti inoltrano la scelta in tutte le sorgenti", async
             assert.equal(chiamate, 1, nome + " " + metodo);
             assert.equal(JSON.stringify(filtri), originali);
         }
+    }
+});
+
+test("API 4: le liste ordinarie restano disponibili dopo Reset e sulle build senza filtri in elenco", () => {
+    const nomi = [
+        "hypnotube",
+    ];
+    for (const nome of nomi) {
+        const est = caricaApi4(nome);
+        const filtri = est.getFilterList();
+        assert.equal(est.filteredList(filtri), false, nome);
+        assert.equal(est.filteredList([]), false, nome);
+        assert.equal(est.filteredList(), false, nome);
+        const selezione = filtri.find(f => f.type_name === "SelectFilter" && f.values.length > 1);
+        selezione.state = 1;
+        assert.equal(est.filteredList(filtri), true, nome);
+        assert.equal(est.filteredList(est.getFilterList()), false, nome);
+        for (const opzioni of [{ build: 134 }, { build: null }, { senza: ["filtersOnLists"] }]) {
+            assert.equal(caricaApi4(nome, ambienteApi4(opzioni)).filteredList(filtri), false, nome);
+        }
+        assert.equal(carica(nome, true).est.filteredList(filtri), false, nome);
     }
 });
