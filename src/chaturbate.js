@@ -8,7 +8,7 @@ const mangayomiSources = [
         "typeSource": "single",
         "isNsfw": true,
         "itemType": 1,
-        "version": "1.3.8",
+        "version": "1.3.9",
         "dateFormat": "",
         "dateFormatLocale": "",
         "pkgPath": "anime/src/it/chaturbate.js",
@@ -86,13 +86,21 @@ class DefaultExtension extends MProvider {
         return { "User-Agent": UA };
     }
 
+    supportsVerification() {
+        return !this.onTv() && this.hasApi("webview") && this.hasApi("login") &&
+            Number(mangayomi.apiVersion) >= 4 && Number(mangayomi.build) >= 135;
+    }
+
     headers(origin) {
-        return {
-            "User-Agent": UA,
+        var headers = {
             "Referer": (origin || BASE) + "/",
             "Accept": "application/json",
             "Accept-Language": "it-IT,it;q=0.9,en;q=0.8",
         };
+        // Quando la sessione è gestita dall'app non sovrascrivere lo User-Agent
+        // che ha salvato insieme ai cookie della pagina di verifica.
+        if (!this.supportsVerification()) headers["User-Agent"] = UA;
+        return headers;
     }
 
     // La sessione è gestita dall'app. Un controllo esplicito del sito o un
@@ -149,6 +157,30 @@ class DefaultExtension extends MProvider {
         return this.onTv() ? "Premi «Accesso»" : "Tocca Webview";
     }
 
+    verificationError(origin, fallback) {
+        if (!this.supportsVerification()) return new Error(fallback);
+        // Più schede possono incontrare lo stesso controllo assieme. Limita solo
+        // gli avvisi: ogni nuova richiesta deve comunque essere accettata dal sito.
+        var key = "cb_verification_prompt", now = Date.now(), ttl = 15000;
+        var until = this._promptUntil || 0;
+        var cache = this.hasApi("cache") && mangayomi.cache;
+        if (cache) {
+            try { until = Math.max(until, Number(cache.get(key)) || 0); } catch (e) {}
+        }
+        if (until > now) {
+            var seconds = Math.ceil((until - now) / 1000);
+            return new Error("Chaturbate: verifica ancora richiesta. Se hai chiuso la pagina, riprova tra " + seconds + " s.");
+        }
+        this._promptUntil = now + ttl;
+        if (cache) {
+            try { cache.set(key, String(this._promptUntil), ttl); } catch (e) {}
+        }
+        // L'app apre solo il sito ufficiale e riprova se la sessione cambia.
+        // Non passare alla finestra URL letti dalla risposta o parametri next.
+        var host = origin === "https://it.chaturbate.com" ? origin : BASE;
+        return new Error("NEEDS_USER_VERIFICATION " + host + "/");
+    }
+
     async jsonFrom(url, origin) {
         var res;
         try {
@@ -175,15 +207,16 @@ class DefaultExtension extends MProvider {
         // parole simili: controlliamo gli errori del sito, non i titoli.
         if ((!isJson && /verify your age|age[ _-]?verif|visitors in italy|yoti|agekey|face ?scan|age_gate|agegate/i.test(body.slice(0, 200000))) ||
             (isJson && /"(?:code|error|detail|status)"\s*:\s*"[^"]*(?:age[ _-]?verif|verify your age|age_gate)|"user_age_gated"\s*:\s*true/i.test(body.slice(0, 2000)))) {
-            throw new Error(this.erroreEta());
+            throw this.verificationError(origin, this.erroreEta());
         }
         if (!isJson && /<title>\s*(just a moment|attention required)|cf-chl-|checking your browser/i.test(body)) {
-            throw new Error(this.erroreControllo());
+            throw this.verificationError(origin, this.erroreControllo());
         }
         if (status === 301 || status === 302) {
             var where = String(res.headers && (res.headers.location || res.headers.Location) || "");
             if (/^(?:https:\/\/(?:it\.)?chaturbate\.com)?\/\?next=/.test(where)) {
-                throw new Error("Chaturbate chiede di continuare sul sito. " + this.accessPage() + " e completa la verifica richiesta.");
+                throw this.verificationError(origin, "Chaturbate chiede di continuare sul sito. " +
+                    this.accessPage() + " e completa la verifica richiesta.");
             }
         }
         if (status === 401) throw new Error("Chaturbate richiede l'accesso. " + this.accessPage() + " e accedi sul sito.");
