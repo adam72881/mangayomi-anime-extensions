@@ -8,7 +8,7 @@ const mangayomiSources = [
         "typeSource": "single",
         "isNsfw": true,
         "itemType": 1,
-        "version": "1.4.0",
+        "version": "1.5.0",
         "dateFormat": "",
         "dateFormatLocale": "",
         "pkgPath": "anime/src/it/simpcity.js",
@@ -125,7 +125,7 @@ class DefaultExtension extends MProvider {
 
     constructor() {
         super();
-        this.client = new Client();
+        this.client = new Client({ verifyCertificates: true });
         this._queue = Promise.resolve();
         this._pending = {};
         this._paused = 0;
@@ -145,7 +145,132 @@ class DefaultExtension extends MProvider {
         return { "User-Agent": UA, "Referer": BASE + "/" };
     }
 
-    // L'accesso avviene sul sito. Non si salvano password o cookie nelle preferenze.
+    // La build 135 gestisce i campi e il salvataggio sicuro della sessione.
+    supportsLogin() {
+        return !this.onTv();
+    }
+
+    getLoginFields() {
+        return [
+            { key: "username", label: "Nome utente o email", type: "text" },
+            { key: "password", label: "Password", type: "password" },
+        ];
+    }
+
+    // Il metodo chiamato dall'app è login(fields). Mantieni l'intera operazione
+    // sulla stessa coda del forum, senza riutilizzare pagine anonime già lette.
+    async login(fields) {
+        var self = this;
+        var task = this._queue.then(function () { return self.loginSource(fields); });
+        this._queue = task.then(function () {}, function () {});
+        return task;
+    }
+
+    async loginSource(fields) {
+        var username = String(fields && fields.username || "").trim();
+        var password = String(fields && fields.password || "");
+        if (!username || !password) throw new Error("SimpCity: inserisci nome utente o email e password.");
+
+        var client = new Client({ followRedirects: false, verifyCertificates: true });
+        var cookies = Object.create(null), self = this;
+        function cookieHeader() {
+            return Object.keys(cookies).map(function (key) { return key + "=" + cookies[key]; }).join("; ");
+        }
+        // Il bridge può unire più Set-Cookie. Non dividere alla virgola di
+        // Expires, né ai segni '=' interni; non salvare Path, Domain o altri attributi.
+        function updateCookies(headers) {
+            for (var key of Object.keys(headers || {})) {
+                if (key.toLowerCase() !== "set-cookie") continue;
+                var values = [].concat(headers[key]);
+                for (var value of values) {
+                    for (var part of String(value).split(/,(?=\s*[^\s;,=]+=)|[\r\n]+/)) {
+                        var pair = /^\s*([a-z0-9_-]+)=([^;,\s]*)/i.exec(part);
+                        if (!pair || !/(?:^|_)(?:csrf|session|user)$/i.test(pair[1])) continue;
+                        var expires = /;\s*expires=([^;]+)/i.exec(part);
+                        if (!pair[2] || /;\s*max-age\s*=\s*(?:0+|-\d+)\b/i.test(part) || (expires && Date.parse(expires[1]) <= Date.now())) {
+                            delete cookies[pair[1]];
+                        } else {
+                            cookies[pair[1]] = pair[2];
+                        }
+                    }
+                }
+            }
+        }
+        var verification = "SimpCity richiede un controllo aggiuntivo. Completa la verifica sul sito prima di riprovare.";
+        async function send(path, body) {
+            await self.waitForum();
+            var headers = self.getHeaders();
+            headers.Accept = "text/html,application/xhtml+xml";
+            if (cookieHeader()) headers.Cookie = cookieHeader();
+            if (body) {
+                headers["Content-Type"] = "application/x-www-form-urlencoded; charset=UTF-8";
+                headers.Origin = BASE;
+                headers.Referer = BASE + "/login";
+            }
+            var res;
+            try {
+                res = body ? await client.post(BASE + "/login/login", headers, body, 9000, { retry: false })
+                    : await client.get(BASE + path, headers, 9000, { retry: false });
+            } catch (e) {
+                var response = e && (e.response || e);
+                if (Number(response && (response.statusCode || response.status)) === 429) throw self.pauseForum(response);
+                if (/cloudflare (?:verification required|browser check)/i.test(String(e && e.message || e))) {
+                    throw new Error(verification);
+                }
+                throw new Error("SimpCity: connessione non riuscita durante l’accesso.");
+            }
+            var status = Number(res && (res.statusCode || res.status)) || 0;
+            var html = String(res && res.body || "");
+            if (status === 429) throw self.pauseForum(res);
+            if (/challenge/i.test(self.headerOf(res, "cf-mitigated")) ||
+                /<title[^>]*>\s*(?:Just a moment|Attention Required)|data-template=["'](?:login_two_step|captcha)/i.test(html)) {
+                throw new Error(verification);
+            }
+            if (status === 401) throw new Error("LOGIN_FAILED");
+            if (status < 200 || status >= 400) throw new Error("SimpCity: accesso non disponibile" + (status ? " (HTTP " + status + ")." : "."));
+            updateCookies(res.headers);
+            if (status < 300) return { html: html };
+            var to = self.forumPath(self.headerOf(res, "location"));
+            if (/^\/(?:captcha|login\/two-step|two-step)(?:[/?]|$)/i.test(to)) throw new Error(verification);
+            if (!to) throw new Error("SimpCity: reindirizzamento di accesso non valido.");
+            return { to: to };
+        }
+
+        var form = await send("/login");
+        if (form.to === "/login/") form = await send("/login/");
+        if (form.to || /<html\b[^>]*\sdata-logged-in\s*=\s*["']true["']/i.test(form.html)) {
+            throw new Error("SimpCity: modulo di accesso non disponibile. Se hai già una sessione, esci prima di cambiare account.");
+        }
+        var input = new Document(form.html).selectFirst('input[name="_xfToken"]');
+        var token = input && input.attr("value");
+        if (!token) throw new Error("SimpCity: modulo di accesso incompleto. Riprova più tardi.");
+        var body = [
+            "login=" + encodeURIComponent(username),
+            "password=" + encodeURIComponent(password),
+            "remember=1",
+            "_xfToken=" + encodeURIComponent(token),
+        ].join("&");
+        var result = await send("/login/login", body);
+        // XenForo può rispondere con un redirect. Conferma sulla home dello
+        // stesso forum con un GET: non inoltrare mai password o URL esterni.
+        if (result.to && !/^\/login(?:[/?]|$)/i.test(result.to)) result = await send("/");
+        if (!result.html || !/<html\b[^>]*\sdata-logged-in\s*=\s*["']true["']/i.test(result.html)) {
+            throw new Error("LOGIN_FAILED");
+        }
+        if (!Object.keys(cookies).some(function (k) { return /(?:^|_)(?:session|user)$/i.test(k); })) {
+            throw new Error("SimpCity: il sito non ha restituito una sessione da salvare.");
+        }
+        this.clearSession();
+        return { cookies: cookieHeader() };
+    }
+
+    async logout() {
+        this.clearSession();
+        this.forgetResume();
+        this.writeStore(PROGRESS_KEY, "");
+    }
+
+    // Solo stato della schermata. Password e cookie non vanno nelle preferenze.
     clearSession() {
         this._next = null;
         this._home = null;
@@ -229,16 +354,15 @@ class DefaultExtension extends MProvider {
     }
 
     loginError() {
+        var expired = !!this._viewer;
         this.clearSession();
         this.writeStore(PROGRESS_KEY, "");
         this.forgetResume();
-        if (!this.onTv() && this.hasApi("webview")) {
-            return new Error("SimpCity richiede una sessione valida. L’accesso interattivo non è disponibile in questa versione dell’app.");
+        if (this.supportsLogin()) {
+            var prefix = expired && this.hasApi("login") ? "NOT_LOGGED_IN: " : "";
+            return new Error(prefix + "SimpCity: premi «Accedi» nelle impostazioni dell’estensione e riprova.");
         }
-        var help = this.onTv()
-            ? "Premi «Accesso», entra su SimpCity, poi torna indietro e riprova."
-            : "Apri la WebView, accedi a SimpCity e torna qui per riprovare.";
-        return new Error("SimpCity richiede l'accesso. " + help);
+        return new Error("SimpCity richiede l'accesso. Premi «Accesso», entra su SimpCity, poi torna indietro e riprova.");
     }
 
     checkError() {

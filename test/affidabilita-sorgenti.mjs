@@ -1478,3 +1478,95 @@ test("SimpCity: testo, citazioni e media in ordine, ID video condiviso, niente c
     assert.equal(semplice.episodes.length, 0);
     assert.equal(memoria.size, 0);
 });
+
+// Build 135: il provider riceve i campi una volta e restituisce la sessione
+// all'app. Questi client non fanno rete e non leggono dati del dispositivo.
+function accessoFittizio(nome, risposte = []) {
+    const memoria = new Map(), richieste = [];
+    const motore = carica(nome, false, memoria);
+    motore.mangayomi = ambienteApi4();
+    const { est } = motore;
+    motore.Client = class {
+        constructor(opzioni) { this.opzioni = opzioni; }
+        get(url, headers, timeout, options) {
+            return this.invia('GET', url, headers, null, timeout, options);
+        }
+        post(url, headers, body, timeout, options) {
+            return this.invia('POST', url, headers, body, timeout, options);
+        }
+        async invia(method, url, headers, body, timeout, options) {
+            richieste.push({ method, url, headers, body, timeout, options, client: this.opzioni });
+            const risposta = risposte.shift();
+            if (risposta instanceof Error) throw risposta;
+            if (!risposta) throw new Error('Richiesta inattesa');
+            return risposta;
+        }
+    };
+    if (nome === 'simpcity') {
+        motore.Document = class {
+            constructor(testo) { this.html = testo; }
+            selectFirst(selettore) {
+                if (selettore !== 'input[name="_xfToken"]') return null;
+                const trovato = /<input name="_xfToken" value="([^"]+)"/.exec(this.html);
+                return trovato ? { attr: k => k === 'value' ? trovato[1] : '' } : null;
+            }
+        };
+    }
+    return { motore, est, memoria, richieste };
+}
+
+const campiDemo = { username: '  prova + è  ', email: ' demo+test@example.invalid ', password: ' p +&=%è ' };
+const moduloForum = {
+    statusCode: 200,
+    body: '<html data-logged-in="false"><form><input name="_xfToken" value="prova+/="></form></html>',
+    headers: { 'Set-Cookie': 'xf_csrf=csrf-demo; Secure; Path=/, xf_session=iniziale; HttpOnly' },
+};
+
+test('SimpCity: token del modulo, cookie aggiornati dopo il redirect e verifica della pagina autenticata', async () => {
+    const { est, memoria, richieste } = accessoFittizio('simpcity', [
+        moduloForum,
+        { statusCode: 303, headers: {
+            location: 'https://simpcity.cr/',
+            'set-cookie': [
+                'xf_user=utente-demo==; Expires=Tue, 01 Jan 2097 00:00:00 GMT; HttpOnly',
+                'xf_session=nuova; Path=/; Secure',
+            ],
+        } },
+        { statusCode: 200, body: '<html data-logged-in="true"></html>', headers: { 'set-cookie': 'xf_session=ultima; Path=/' } },
+    ]);
+    const dati = await est.login(campiDemo);
+    assert.deepEqual(richieste.map(r => [r.method, r.url]), [
+        ['GET', 'https://simpcity.cr/login'], ['POST', 'https://simpcity.cr/login/login'], ['GET', 'https://simpcity.cr/'],
+    ]);
+    assert.ok(richieste.every(r => !r.client.followRedirects && r.client.verifyCertificates && !r.options.retry));
+    assert.equal(richieste[1].headers.Cookie, 'xf_csrf=csrf-demo; xf_session=iniziale');
+    assert.equal(richieste[1].headers.Origin, 'https://simpcity.cr');
+    assert.equal(richieste[1].headers.Referer, 'https://simpcity.cr/login');
+    assert.deepEqual(Object.fromEntries(new URLSearchParams(richieste[1].body)), {
+        login: campiDemo.username.trim(), password: campiDemo.password, remember: '1', _xfToken: 'prova+/=',
+    });
+    assert.match(richieste[2].headers.Cookie, /xf_session=nuova/);
+    assert.equal(dati.cookies, 'xf_csrf=csrf-demo; xf_session=ultima; xf_user=utente-demo==');
+    assert.deepEqual(Object.keys(dati), ['cookies']);
+    await est.logout();
+    assert.doesNotMatch(JSON.stringify([...memoria]), /csrf-demo|utente-demo|prova|xf_|ultima/);
+    assert.match(est.loginError().message, /Accedi.*impostazioni/);
+});
+
+test('SimpCity: non autentica un ospite, un redirect esterno o una verifica; rispetta il limite del forum', async () => {
+    for (const [risposte, errore, numero] of [
+        [[{ statusCode: 200, body: '<html></html>' }], /incompleto/i, 1],
+        [[moduloForum, { statusCode: 200, body: '<html data-logged-in="false"></html>' }], /LOGIN_FAILED/, 2],
+        [[moduloForum, { statusCode: 302, headers: { location: 'https://example.invalid/' } }], /reindirizzamento/, 2],
+        [[moduloForum, { statusCode: 302, headers: { location: '//example.invalid/' } }], /reindirizzamento/, 2],
+        [[moduloForum, { statusCode: 303, headers: { location: '/login/two-step' } }], /verifica/, 2],
+        [[{ statusCode: 403, headers: { 'cf-mitigated': 'challenge' } }], /verifica/, 1],
+        [[{ statusCode: 403 }], /403/, 1],
+        [[{ statusCode: 429, headers: { 'Retry-After': '30' } }], /limitato/, 1],
+    ]) {
+        const { est, richieste } = accessoFittizio('simpcity', risposte);
+        await assert.rejects(est.login(campiDemo), errore);
+        if (est.pausedUntil()) await assert.rejects(est.login(campiDemo), /limitato/);
+        assert.equal(richieste.length, numero);
+    }
+});
