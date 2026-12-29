@@ -8,7 +8,7 @@ const mangayomiSources = [
         "typeSource": "single",
         "isNsfw": true,
         "itemType": 1,
-        "version": "1.0.3",
+        "version": "1.0.4",
         "dateFormat": "",
         "dateFormatLocale": "",
         "pkgPath": "anime/src/it/hentaisaturn.js",
@@ -459,7 +459,8 @@ class DefaultExtension extends MProvider {
         return this.parseList(await this.doc("/filter/" + page + "?sort=most_viewed"));
     }
 
-    async getLatestUpdates(page) {
+    async getLatestUpdates(page, filters) {
+        if (this.activeFilters(filters)) return this.search("", page, filters);
         return this.parseList(await this.doc("/newest/" + page));
     }
 

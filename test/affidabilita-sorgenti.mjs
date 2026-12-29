@@ -1781,6 +1781,7 @@ test("API 4: Popolari e Recenti inoltrano la scelta in tutte le sorgenti", async
     const casi = {
         animeworld: ["Ordine", "1"],
         animesaturn: ["Ordine", "az"],
+        hentaisaturn: ["Ordine", "az"],
         gofile: ["Cosa cerco", "gofile-feed"],
         iwara: ["Ordine", "views"],
         livecamrips: ["Iniziale del profilo", "A"],
