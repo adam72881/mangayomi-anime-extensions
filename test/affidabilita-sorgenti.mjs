@@ -225,6 +225,14 @@ test("Link universale: un limite o rifiuto del modulo ferma la ricerca", async (
     }
 });
 
+test("Gofile e Stripchat: la diagnosi riporta la versione effettiva del pacchetto", () => {
+    for (const nome of ["gofile", "stripchat"]) {
+        const { est, meta } = carica(nome);
+        assert.ok(est.diagText().includes(meta.version), nome);
+        if (nome === "stripchat") assert.ok(est.guestCard(null).name.includes(meta.version));
+    }
+});
+
 test("Stripchat: una sola ricerca per la scheda, niente richieste video su stanze private", async () => {
     const { est } = carica("stripchat");
     let chiamate = 0;
