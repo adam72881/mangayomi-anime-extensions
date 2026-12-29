@@ -8,7 +8,7 @@ const mangayomiSources = [
         "typeSource": "single",
         "isNsfw": true,
         "itemType": 1,
-        "version": "1.4.8",
+        "version": "1.4.9",
         "dateFormat": "",
         "dateFormatLocale": "",
         "pkgPath": "anime/src/it/hypnotube.js",
@@ -609,10 +609,6 @@ class DefaultExtension extends MProvider {
         return /Checking access|JavaScript is required/.test(String(html || ""));
     }
 
-    hasCards(html) {
-        return /class="item-col col/.test(String(html || "")) || /playlist-item/.test(String(html || ""));
-    }
-
     // Il form risponde con l'URL già pronto (anche con spazi). Non ricodificarlo.
     decodePath(path) {
         path = String(path || "");
@@ -660,7 +656,7 @@ class DefaultExtension extends MProvider {
         });
     }
 
-    // 10 secondi solo tra due ricerche: il POST di searchgate e la pagina N.
+    // 10 secondi solo tra due ricerche: il POST a /search e la pagina N.
     // Liste, schede, playlist e getVideoList non passano di qui.
     async paceSearch() {
         var last = this._lastSearchAt || 0;
@@ -746,92 +742,96 @@ class DefaultExtension extends MProvider {
             { timeZone: "UTC", languages: ["en"] },
         );
         this.rememberCookies(gated);
-        var getHeaders = this.headers();
-        getHeaders["Referer"] = this.getBaseUrl() + "/searchgate.php";
-        return this.searchGet(this.urlFor(path), getHeaders);
+        var results = await this.searchRequest(path, this.getBaseUrl() + "/search");
+        return String(results.body || "");
     }
 
-    // GET della stessa ricerca: niente attesa. L'attesa sta solo prima di searchgate e della pagina N.
-    async searchGet(url, headers) {
-        var res = await this.client.get(url, headers);
-        this.checkLimit(res);
-        this.rememberCookies(res);
-        var html = res && res.body ? String(res.body) : "";
-        if (/Search error/.test(html)) {
-            await this.sleep(10000);
-            this._lastSearchAt = Date.now();
-            res = await this.client.get(url, headers);
+    // POST e GET condividono la gestione degli errori e l'unico tentativo
+    // aggiuntivo dopo 10 secondi se il sito risponde «Search error».
+    async searchRequest(path, referer, form) {
+        var url = this.urlFor(path);
+        for (var attempt = 0; attempt < 2; attempt++) {
+            var headers = this.headers(referer);
+            if (form) {
+                headers["Content-Type"] = "application/x-www-form-urlencoded";
+                headers["Origin"] = this.getBaseUrl();
+            }
+            var res;
+            try {
+                res = form ? await this.client.post(url, headers, form) : await this.client.get(url, headers);
+            } catch (e) {
+                throw new Error("HypnoTube: ricerca non riuscita. Controlla la connessione e riprova.");
+            }
             this.checkLimit(res);
+            var status = Number(res && (res.statusCode || res.status));
+            if (!res || status === 0) throw new Error("HypnoTube: nessuna risposta alla ricerca. Riprova.");
+            if (status >= 400) throw new Error("HypnoTube: ricerca non riuscita (HTTP " + status + "). Riprova più tardi.");
             this.rememberCookies(res);
-            html = res && res.body ? String(res.body) : "";
-        }
-        return html;
-    }
-
-    // Stessa sequenza della 1.1.1: POST searchgate, poi l'URL del server.
-    // I 10 secondi sono solo tra due ricerche (questo POST e la pagina N).
-    async loadSearch(query, type, page, random, sort) {
-        var headers = this.headers();
-        headers["Content-Type"] = "application/x-www-form-urlencoded";
-        headers["Origin"] = this.getBaseUrl();
-        await this.paceSearch();
-        var posted = await this.client.post(
-            this.getBaseUrl() + "/searchgate.php",
-            headers,
-            this.formBody(query, type),
-        );
-        this.rememberCookies(posted);
-        var html = posted && posted.body ? String(posted.body) : "";
-        if (/Search error/.test(html)) {
-            await this.sleep(10000);
-            this._lastSearchAt = Date.now();
-            headers = this.headers();
-            headers["Content-Type"] = "application/x-www-form-urlencoded";
-            headers["Origin"] = this.getBaseUrl();
-            posted = await this.client.post(
-                this.getBaseUrl() + "/searchgate.php",
-                headers,
-                this.formBody(query, type),
-            );
-            this.rememberCookies(posted);
-            html = posted && posted.body ? String(posted.body) : "";
-        }
-        var path = this.decodePath(this.pathOf(this.headerOf(posted, "location")) || this.returnPath(html));
-        if (!path) {
-            var canon = html.match(/rel="canonical"\s+href="([^"]+)"/);
-            if (canon) path = this.decodePath(this.pathOf(canon[1]));
-        }
-        if (path && (this.isGate(html) || !this.hasCards(html))) {
-            html = await this.openGated(path);
-            if (!this.returnPath(html)) {
-                var canon2 = html.match(/rel="canonical"\s+href="([^"]+)"/);
-                if (canon2) path = this.pathOf(canon2[1]);
+            if (!/Search error/i.test(String(res.body || ""))) return res;
+            if (!attempt) {
+                await this.sleep(10000);
+                this._lastSearchAt = Date.now();
             }
         }
+        throw new Error("HypnoTube: ricerca temporaneamente non disponibile. Riprova più tardi.");
+    }
+
+    searchResults(html, type) {
+        if (this.isGate(html)) throw new Error("HypnoTube: completa la verifica sul sito e riprova la ricerca.");
+        var doc = new Document(html);
+        var selector = type === "members" ? 'a[href*="/user/"]' :
+            type === "playlists" ? 'div.playlist-item a[href*="/playlist/"]' : 'div.item-col a[href*="/video/"]';
+        // La scritta «No results found» compare anche nel modulo delle pagine piene.
+        if (!doc.selectFirst(selector) && !doc.selectFirst(".notification.empty")) {
+            throw new Error("HypnoTube: pagina dei risultati non riconosciuta. Riprova la ricerca.");
+        }
+        return doc;
+    }
+
+    async loadSearch(query, type, page, random, sort) {
+        var endpoint = this.getBaseUrl() + "/search";
+        await this.paceSearch();
+        var posted = await this.searchRequest("/search", endpoint, this.formBody(query, type));
+        var html = String(posted.body || "");
+        // Alcuni client seguono già il 303: in quel caso usa la pagina ricevuta.
+        var location = this.headerOf(posted, "location");
+        var canon = html.match(/<link\b[^>]*\brel=["']canonical["'][^>]*\bhref=["']([^"']+)["']/i);
+        var path = location || this.returnPath(html) || (canon && canon[1]) || posted.finalUrl || posted.url ||
+            (posted.request && posted.request.url) || "";
+        path = String(path);
+        if (path.indexOf(this.getBaseUrl() + "/") === 0) path = path.slice(this.getBaseUrl().length);
+        if (!/^\/search\/[^/]/.test(path) || /[\\\r\n]/.test(path)) {
+            throw new Error("HypnoTube: il sito non ha restituito un indirizzo valido per i risultati della ricerca.");
+        }
+        if (location) {
+            var results = await this.searchRequest(path, endpoint);
+            html = String(results.body || "");
+        }
+        if (this.isGate(html)) html = await this.openGated(path);
+        var doc = this.searchResults(html, type);
         var want = page > 1 ? page : 0;
-        if (random && path) {
+        if (random) {
             // Pagina di partenza a caso a pagina 1, poi avanti in ordine.
             var saved = this.readPref(PREF_SEARCH_RANDOM).split("|");
             var start = saved[0] === path ? parseInt(saved[1], 10) || 0 : 0;
             if (page <= 1 || !start) {
-                var max = this.maxPage(new Document(html));
+                var max = this.maxPage(doc);
                 start = 1 + Math.floor(Math.random() * Math.max(1, max - 5));
                 this.writePref(PREF_SEARCH_RANDOM, path + "|" + start);
             }
             want = start + (page > 1 ? page - 1 : 0);
         }
-        if ((want > 1 || sort) && path) {
+        if (want > 1 || sort) {
             var base = path.charAt(path.length - 1) === "/" ? path : path + "/";
             if (sort) base += sort;
             var pagePath = want > 1 ? base + "page" + want + ".html" : base;
             await this.paceSearch();
-            var pageHeaders = this.headers();
-            pageHeaders["Referer"] = this.urlFor(base);
-            var pageHtml = await this.searchGet(this.urlFor(pagePath), pageHeaders);
-            if (!this.hasCards(pageHtml)) pageHtml = await this.openGated(pagePath);
-            if (this.hasCards(pageHtml)) html = pageHtml;
+            var next = await this.searchRequest(pagePath, this.urlFor(base));
+            var pageHtml = String(next.body || "");
+            if (this.isGate(pageHtml)) pageHtml = await this.openGated(pagePath);
+            doc = this.searchResults(pageHtml, type);
         }
-        return new Document(html);
+        return doc;
     }
 
     async getPopular(page) {
