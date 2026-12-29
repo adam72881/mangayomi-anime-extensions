@@ -1522,6 +1522,21 @@ const moduloForum = {
     headers: { 'Set-Cookie': 'xf_csrf=csrf-demo; Secure; Path=/, xf_session=iniziale; HttpOnly' },
 };
 
+test('Login nativo: solo i due campi previsti, password mascherata, nessuna credenziale nelle preferenze', async () => {
+    for (const [nome, campo, tipo] of [
+        ['simpcity', 'username', 'text'], ['pmvhaven', 'email', 'email'], ['hypnotube', 'username', 'text'],
+    ]) {
+        const { est, richieste } = accessoFittizio(nome);
+        assert.equal(est.supportsLogin(), true);
+        assert.deepEqual(Array.from(est.getLoginFields(), f => [f.key, f.type]), [[campo, tipo], ['password', 'password']]);
+        assert.ok(est.getLoginFields().every(f => f.label && !f.optional));
+        assert.ok(est.getSourcePreferences().every(p => !/username|email|password|_session/.test(p.key)));
+        await assert.rejects(est.login({ [campo]: 'prova' }), /password/i);
+        await assert.rejects(est.login({ [campo]: '   ', password: 'demo' }), /password/i);
+        assert.equal(richieste.length, 0);
+    }
+});
+
 test('SimpCity: token del modulo, cookie aggiornati dopo il redirect e verifica della pagina autenticata', async () => {
     const { est, memoria, richieste } = accessoFittizio('simpcity', [
         moduloForum,
@@ -1595,4 +1610,45 @@ test('PMVHaven: Better Auth, sessione nativa, profilo e preferiti invitano ad Ac
         assert.doesNotMatch(messaggio, /webview|password/i);
     }
     await assert.rejects(est.toggleFavorite('demo'), /NOT_LOGGED_IN.*Accedi/);
+});
+
+test('HypnoTube: accetta solo conferma del sito con sessione, anche con più Set-Cookie', async () => {
+    const { est, memoria, richieste } = accessoFittizio('hypnotube', [{
+        statusCode: 302, headers: { location: '/my-profile', 'Set-Cookie': ['lingua=it', 'PHPSESSID=demo; Secure'] },
+    }]);
+    const sessione = await est.login(campiDemo);
+    assert.equal(sessione.cookies, 'PHPSESSID=demo');
+    assert.equal(richieste.length, 1);
+    assert.equal(richieste[0].url, 'https://hypnotube.com/login');
+    assert.ok(!richieste[0].client.followRedirects && richieste[0].client.verifyCertificates);
+    assert.deepEqual(Object.fromEntries(new URLSearchParams(richieste[0].body)), {
+        ahd_username: campiDemo.username.trim(), ahd_password: campiDemo.password, Submit: 'Login',
+    });
+    await est.logout();
+    assert.equal(est.headers().Cookie, undefined);
+    assert.equal(memoria.size, 0);
+});
+
+test('Login nativo: nessun invio a domini modificati, nessun salvataggio con credenziali errate o risposta incompleta', async () => {
+    for (const nome of ['pmvhaven', 'hypnotube']) {
+        const prova = accessoFittizio(nome);
+        prova.memoria.set(nome + '_base_url', 'https://example.invalid');
+        await assert.rejects(prova.est.login(campiDemo), /dominio ufficiale/);
+        assert.equal(prova.richieste.length, 0);
+        for (const [risposta, messaggio] of [
+            [{ statusCode: 401 }, /LOGIN_FAILED/],
+            [{ statusCode: 429 }, /429/],
+            [{ statusCode: 200, body: '' }, /sessione|LOGIN_FAILED/],
+            [{ statusCode: 302, headers: { location: 'https://example.invalid/my-profile', 'set-cookie': 'PHPSESSID=demo' } }, /302|LOGIN_FAILED/],
+        ]) {
+            const { est, memoria, richieste } = accessoFittizio(nome, [risposta]);
+            await assert.rejects(est.login(campiDemo), messaggio);
+            assert.equal(richieste.length, 1);
+            assert.equal(memoria.size, 0);
+        }
+    }
+    for (const nome of ['simpcity', 'pmvhaven', 'hypnotube']) {
+        const { est } = accessoFittizio(nome, [new Error('non mostrare ' + campiDemo.password)]);
+        await assert.rejects(est.login(campiDemo), e => /connessione/i.test(e.message) && !e.message.includes(campiDemo.password));
+    }
 });

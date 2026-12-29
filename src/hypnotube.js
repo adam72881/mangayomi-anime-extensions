@@ -8,7 +8,7 @@ const mangayomiSources = [
         "typeSource": "single",
         "isNsfw": true,
         "itemType": 1,
-        "version": "1.4.9",
+        "version": "1.5.0",
         "dateFormat": "",
         "dateFormatLocale": "",
         "pkgPath": "anime/src/it/hypnotube.js",
@@ -20,9 +20,6 @@ const PREF_BASE = "hypnotube_base_url";
 const PREF_PROFILES = "hypnotube_recent_profiles";
 const PREF_SURPRISE = "hypnotube_surprise_popular";
 const PREF_POPULAR_PICK = "hypnotube_popular_pick";
-const PREF_USER = "hypnotube_username";
-const PREF_PASS = "hypnotube_password";
-const PREF_SESSION = "hypnotube_session";
 const PREF_QUALITY = "hypnotube_quality";
 const PREF_PL_RANDOM = "hypnotube_playlist_random";
 const PREF_PL_SEEN = "hypnotube_playlist_seen";
@@ -204,7 +201,7 @@ class DefaultExtension extends MProvider {
 
     constructor() {
         super();
-        this.client = new Client();
+        this.client = new Client({ verifyCertificates: true });
     }
 
     getPreference(key) {
@@ -322,10 +319,6 @@ class DefaultExtension extends MProvider {
     }
 
     cookieHeader() {
-        if (!this._cookie && this.credentials()) {
-            var saved = this.readPref(PREF_SESSION);
-            if (saved) this._cookie = { PHPSESSID: saved };
-        }
         var c = this._cookie;
         if (!c) return "";
         var bits = [];
@@ -340,7 +333,6 @@ class DefaultExtension extends MProvider {
         if (!m) return;
         if (!this._cookie) this._cookie = {};
         this._cookie.PHPSESSID = m[1];
-        if (this.credentials()) this.writePref(PREF_SESSION, m[1]);
     }
 
     // Valori delle impostazioni della sorgente: si leggono con get().
@@ -360,43 +352,75 @@ class DefaultExtension extends MProvider {
         try { new SharedPreferences().setString(key, value); } catch (e) {}
     }
 
-    credentials() {
-        var user = this.settingValue(PREF_USER);
-        var pass = this.settingValue(PREF_PASS);
-        return user && pass ? { user: user, pass: pass } : null;
+    supportsLogin() {
+        return true;
     }
 
-    isLoggedIn(html) {
-        return /href="[^"]*\/logout"/.test(String(html || ""));
+    getLoginFields() {
+        return [
+            { key: "username", label: "Nome utente", type: "text" },
+            { key: "password", label: "Password", type: "password" },
+        ];
     }
 
-    // Login con il modulo del sito (ahd_username / ahd_password). Riuscito = 302
-    // verso /my-profile con un nuovo PHPSESSID, che dura 3 giorni e viene salvato.
-    async login() {
-        var cred = this.credentials();
-        if (!cred) return false;
-        var h = { "User-Agent": UA, "Referer": this.getBaseUrl() + "/login",
-            "Origin": this.getBaseUrl(), "Content-Type": "application/x-www-form-urlencoded" };
-        var body = "ahd_username=" + encodeURIComponent(cred.user) +
-            "&ahd_password=" + encodeURIComponent(cred.pass) + "&Submit=Login";
-        var res = await new Client({ followRedirects: false }).post(this.getBaseUrl() + "/login", h, body);
-        var loc = this.headerOf(res, "location");
-        var html = res && res.body ? String(res.body) : "";
-        var ok = /my-profile/.test(loc) || this.isLoggedIn(html);
-        // App per TV (Tizen): il reindirizzamento arriva senza «Location» e i cookie della
-        // risposta non si leggono, ma la TV può averli salvati da sola. Allora si controlla
-        // sulla home se c'è il link di uscita, cioè se l'accesso è riuscito.
-        var tv = !ok && res && res.statusCode >= 300 && res.statusCode < 400 && !loc;
-        if (!ok && !tv) return false;
-        this._cookie = null;
-        this.rememberCookies(res);
-        if (this._cookie && this._cookie.PHPSESSID) return true;
-        try {
-            var home = await new Client().get(this.getBaseUrl() + "/", { "User-Agent": UA });
-            return this.isLoggedIn(home && home.body);
-        } catch (e) {
-            return false;
+    async login(fields) {
+        return this.loginSource(fields);
+    }
+
+    // Usa il modulo già previsto dal sito; solo l'app conserva la sessione.
+    async loginSource(fields) {
+        var username = String(fields && fields.username || "").trim();
+        var password = String(fields && fields.password || "");
+        if (!username || !password) throw new Error("HypnoTube: inserisci nome utente e password.");
+        if (this.getBaseUrl() !== DEFAULT_BASE) {
+            throw new Error("HypnoTube: per accedere ripristina il dominio ufficiale " + DEFAULT_BASE + ".");
         }
+        var client = new Client({ followRedirects: false, verifyCertificates: true });
+        var headers = {
+            "User-Agent": UA,
+            "Referer": DEFAULT_BASE + "/login",
+            "Origin": DEFAULT_BASE,
+            "Content-Type": "application/x-www-form-urlencoded",
+        };
+        var body = "ahd_username=" + encodeURIComponent(username) +
+            "&ahd_password=" + encodeURIComponent(password) + "&Submit=Login";
+        var res;
+        try {
+            res = await client.post(DEFAULT_BASE + "/login", headers, body, 15000, { retry: false });
+        } catch (e) {
+            throw new Error("HypnoTube: connessione non riuscita durante l’accesso.");
+        }
+        this.checkLimit(res);
+        var status = Number(res && (res.statusCode || res.status)) || 0;
+        var location = this.headerOf(res, "location");
+        var html = String(res && res.body || "");
+        if (this.isGate(html) || /age-gate/i.test(location) || /challenge/i.test(this.headerOf(res, "cf-mitigated"))) {
+            throw new Error("HypnoTube richiede una verifica sul sito prima dell’accesso.");
+        }
+        if (status === 401) throw new Error("LOGIN_FAILED");
+        if (status < 200 || status >= 400) throw new Error("HypnoTube: accesso non riuscito (HTTP " + status + ").");
+        var profile = /^(?:https:\/\/hypnotube\.com)?\/my-profile\/?(?:[?#].*)?$/.test(location);
+        var loggedIn = status < 300 && /href=["'][^"']*\/logout\/?["']/i.test(html);
+        if (!(status >= 300 && profile) && !loggedIn) throw new Error("LOGIN_FAILED");
+        var session = "";
+        var parts = this.headerOf(res, "set-cookie").split(/,(?=\s*[\w.-]+=)|[\r\n]+/);
+        for (var part of parts) {
+            var match = /^\s*PHPSESSID=([^;,\s]*)/i.exec(part);
+            if (!match) continue;
+            var expires = /;\s*expires=([^;]+)/i.exec(part);
+            var expired = /;\s*max-age\s*=\s*(?:0|-\d+)\b/i.test(part) || (expires && Date.parse(expires[1]) <= Date.now());
+            session = expired ? "" : match[1];
+        }
+        if (!session) throw new Error("HypnoTube: il sito non ha restituito una sessione valida.");
+        this._cookie = null;
+        return { cookies: "PHPSESSID=" + session };
+    }
+
+    async logout() {
+        this._cookie = null;
+        this._sessionReady = false;
+        this._gateAttempted = false;
+        this._gateRetried = false;
     }
 
     filterValue(filters, name) {
@@ -473,6 +497,7 @@ class DefaultExtension extends MProvider {
         for (var i = 0; i < keys.length; i++) {
             if (String(keys[i]).toLowerCase() === name) {
                 var val = h[keys[i]];
+                if (name === "set-cookie" && Array.isArray(val)) return val.join(", ");
                 return Array.isArray(val) ? String(val[0] || "") : String(val || "");
             }
         }
@@ -1102,15 +1127,8 @@ class DefaultExtension extends MProvider {
         var pageUrl = raw.indexOf("http") === 0 ? raw : this.getBaseUrl() + raw;
 
         var html = String(await this.getPage(pageUrl, this.headers()) || "");
-        // Il 720p arriva solo con l'accesso (anche gratuito). Con utente e password
-        // nelle impostazioni, se la sessione è scaduta si rientra da soli una volta.
-        var loginFailed = false;
-        if (this.credentials() && !this.isLoggedIn(html)) {
-            var ok = false;
-            try { ok = await this.login(); } catch (e) {}
-            if (ok) html = String(await this.getPage(pageUrl, this.headers()) || "");
-            loginFailed = !this.isLoggedIn(html);
-        }
+        // Il client aggiunge la sessione dell'app, se presente. Gli ospiti
+        // continuano a ricevere le qualità pubbliche, senza tentativi di login.
         var headers = this.headers(pageUrl);
 
         // Il player riceve l'elenco delle qualità («sources: [...]»). Senza accesso
@@ -1145,7 +1163,6 @@ class DefaultExtension extends MProvider {
                 if (streams[q].quality.indexOf("480") === 0) { streams.unshift(streams.splice(q, 1)[0]); break; }
             }
         }
-        if (loginFailed) streams[0].quality += " (accesso non riuscito: controlla utente e password)";
         return streams;
     }
 
@@ -1207,30 +1224,10 @@ class DefaultExtension extends MProvider {
                 key: PREF_QUALITY,
                 listPreference: {
                     title: "Qualità preferita",
-                    summary: "Quella che parte aprendo un video. Il 720p arriva solo con l'accesso (anche gratuito); il 480p consuma meno dati.",
+                    summary: "Per il 720p premi «Accedi» nelle impostazioni dell’estensione. Il 480p consuma meno dati.",
                     valueIndex: 0,
                     entries: ["Più alta disponibile (720p)", "480p"],
                     entryValues: ["high", "480"],
-                },
-            },
-            {
-                key: PREF_USER,
-                editTextPreference: {
-                    title: "Nome utente",
-                    summary: "Account HypnoTube (anche gratuito): serve per il 720p. Vuoto = nessun accesso automatico.",
-                    value: "",
-                    dialogTitle: "Nome utente HypnoTube",
-                    dialogMessage: "Lo stesso che usi sul sito",
-                },
-            },
-            {
-                key: PREF_PASS,
-                editTextPreference: {
-                    title: "Password",
-                    summary: "Salvata solo su questo dispositivo, nelle impostazioni di Mangayomi.",
-                    value: "",
-                    dialogTitle: "Password HypnoTube",
-                    dialogMessage: "Usa una password che non usi altrove",
                 },
             },
             {
