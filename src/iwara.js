@@ -8,7 +8,7 @@ const mangayomiSources = [
         "typeSource": "single",
         "isNsfw": true,
         "itemType": 1,
-        "version": "1.1.1",
+        "version": "1.1.2",
         "dateFormat": "",
         "dateFormatLocale": "",
         "pkgPath": "anime/src/it/iwara.js",
@@ -79,11 +79,47 @@ class DefaultExtension extends MProvider {
         return h;
     }
 
+    // Il limite dell'app è per l'intera operazione. Evita di arrivarci ancora
+    // in attesa di una delle ripetizioni automatiche del client HTTP.
     async getJson(path) {
-        var res = await this.client.get(API + path, this.hdr());
-        if (!res || res.statusCode === 403) throw new Error("Iwara non risponde (403): forse è bloccato dalla rete.");
-        if (res.statusCode !== 200) throw new Error("Iwara non risponde (" + res.statusCode + ").");
-        try { return JSON.parse(String(res.body || "")); } catch (e) { throw new Error("Iwara ha dato una risposta non valida."); }
+        var timer, res, failure = "";
+        try {
+            var request = this.client.get(API + path, this.hdr(), 12000, { retry: false });
+            if (typeof setTimeout === "function") {
+                var deadline = new Promise(function (_, reject) {
+                    timer = setTimeout(function () { reject(new Error("timeout")); }, 15000);
+                });
+                request = Promise.race([request, deadline]);
+            }
+            res = await request;
+        } catch (e) {
+            res = e && (e.response || e);
+            failure = String(e && (e.message || e.code) || e || "");
+        } finally {
+            if (timer != null && typeof clearTimeout === "function") clearTimeout(timer);
+        }
+        var code = Number(res && (res.statusCode || res.status)) || 0;
+        var status = /\b(?:HTTP(?:\/[\d.]+)?|status(?:\s*code)?)\s*[:=]?\s*([45]\d\d)\b/i.exec(failure);
+        if (!code && status) code = Number(status[1]);
+        if (code === 429) throw new Error("Iwara: troppe richieste (HTTP 429). Riprova più tardi.");
+        var headers = res && res.headers || {};
+        var challenge = Object.keys(headers).some(function (key) {
+            return key.toLowerCase() === "cf-mitigated" && /\bchallenge\b/i.test(headers[key]);
+        });
+        var body = res && res.body;
+        if (challenge || /cloudflare (?:verification required|browser check)|resolve challenge/i.test(failure) ||
+            (typeof body === "string" && /^\s*</.test(body) && /<title[^>]*>\s*(?:Just a moment|Attention Required)|_cf_chl_opt/i.test(body))) {
+            throw new Error("Iwara: verifica Cloudflare richiesta. Se appare la notifica dell’app, completa la verifica e riprova.");
+        }
+        if (code === 403) throw new Error("Iwara: accesso negato (HTTP 403).");
+        if (code && code !== 200) throw new Error("Iwara: richiesta non riuscita (HTTP " + code + ").");
+        if (/timed?\s*out|ETIMEDOUT|-1001\b/i.test(failure)) throw new Error("Iwara: tempo di attesa scaduto. Riprova tra poco.");
+        if (failure || !code) throw new Error("Iwara: connessione non riuscita. Controlla la rete e riprova.");
+        if (typeof body === "string") {
+            try { body = JSON.parse(body); } catch (e) { body = null; }
+        }
+        if (!body || typeof body !== "object" || Array.isArray(body)) throw new Error("Iwara: risposta non valida.");
+        return body;
     }
 
     // Copertina: miniatura personalizzata se c'è, altrimenti il frame scelto dal video.
@@ -105,7 +141,8 @@ class DefaultExtension extends MProvider {
 
     mapList(data) {
         var self = this;
-        return ((data && data.results) || [])
+        if (!data || !Array.isArray(data.results)) throw new Error("Iwara: elenco non riconosciuto. Riprova più tardi.");
+        return data.results
             .filter(function (v) { return v && v.id && !v.private && v.file && v.file.id; })
             .map(function (v) { return self.card(v); });
     }

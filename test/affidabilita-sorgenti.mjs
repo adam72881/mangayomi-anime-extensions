@@ -1716,3 +1716,24 @@ test('Gofile: una WebView vuota non genera quattro letture e non salva una carte
     assert.ok(scheda.imageUrl);
     assert.equal(est.filesMap().Prova135, undefined);
 });
+
+test('Iwara: una richiesta bloccata termina prima del limite della build 135', { timeout: 1500 }, async () => {
+    const motore = carica('iwara');
+    motore.mangayomi = ambienteApi4();
+    const tempi = [];
+    motore.setTimeout = (fn, ms) => {
+        tempi.push(ms);
+        return setImmediate(fn);
+    };
+    motore.clearTimeout = clearImmediate;
+    let chiamate = 0;
+    motore.est.client.get = (url, headers, timeout, opzioni) => {
+        chiamate++;
+        assert.ok(timeout > 0 && timeout < 40000);
+        assert.equal(opzioni.retry, false);
+        return new Promise(() => {});
+    };
+    await assert.rejects(motore.est.getPopular(1), /tempo di attesa/);
+    assert.equal(chiamate, 1);
+    assert.ok(tempi.length === 1 && tempi[0] < 40000);
+});
