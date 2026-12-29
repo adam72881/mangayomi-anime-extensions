@@ -8,7 +8,7 @@ const mangayomiSources = [
         "typeSource": "single",
         "isNsfw": false,
         "itemType": 1,
-        "version": "1.5.2",
+        "version": "1.5.3",
         "dateFormat": "",
         "dateFormatLocale": "",
         "pkgPath": "anime/src/it/animeworld.js",
@@ -167,7 +167,8 @@ class DefaultExtension extends MProvider {
     // Il link porta all'episodio: si tiene quello della serie, una volta sola
     // (anche tra pagine diverse). «/filter?sort=5» ordinava le serie per data di
     // uscita e non combaciava con la home.
-    async getLatestUpdates(page) {
+    async getLatestUpdates(page, filters) {
+        if (this.activeFilters(filters)) return this.search("", page, filters);
         var parsed = this.parseList(await this.doc("/updated?page=" + page), page);
         var shown = page > 1 ? this.readStore(LATEST_SEEN).split(" ") : [];
         var seen = {};

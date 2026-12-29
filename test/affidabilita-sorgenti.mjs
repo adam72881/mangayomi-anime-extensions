@@ -1774,3 +1774,51 @@ test('LiveCamRips: distingue problemi DNS, TLS, rete e risposta del server senza
         await assert.rejects(est.getPopular(1), e => messaggio.test(e.message) && !e.message.includes('private.invalid'));
     }
 });
+
+// La build 135 applica il foglio Filtri senza cambiare scheda. Simuliamo
+// il passaggio JSON del bridge, inclusa una pagina successiva alla prima.
+test("API 4: Popolari e Recenti inoltrano la scelta in tutte le sorgenti", async () => {
+    const casi = {
+        animeworld: ["Ordine", "1"],
+        gofile: ["Cosa cerco", "gofile-feed"],
+        iwara: ["Ordine", "views"],
+        livecamrips: ["Iniziale del profilo", "A"],
+        asian: ["Fonte", "korz"],
+        xchina: ["Sezione", "cn"],
+    };
+    for (const [nome, [campo, valore]] of Object.entries(casi)) {
+        for (const metodo of ["getPopular", "getLatestUpdates"]) {
+            const est = caricaApi4(nome);
+            const filtri = JSON.parse(JSON.stringify(est.getFilterList()));
+            scegliBk(filtri, campo, valore);
+            const originali = JSON.stringify(filtri);
+            const risultati = { list: [{ name: "Prova", link: "/prova" }], hasNextPage: true };
+            let chiamate = 0;
+            est.search = async (testo, pagina, ricevuti) => {
+                chiamate++;
+                assert.equal(testo, "");
+                assert.equal(pagina, 2);
+                assert.equal(JSON.stringify(ricevuti), originali);
+                return risultati;
+            };
+            // Queste due fonti filtrano direttamente nel rispettivo catalogo.
+            if (nome === "asian") {
+                est.browse = async (pagina, testo, fonte) => {
+                    chiamate++;
+                    assert.deepEqual([pagina, testo, fonte], [2, "", valore]);
+                    return risultati;
+                };
+            } else if (nome === "iwara") {
+                est.browse = async (ordine, contenuti, categoria, pagina) => {
+                    chiamate++;
+                    assert.deepEqual([ordine, pagina], [valore, 2]);
+                    return risultati;
+                };
+            }
+            const risposta = await est[metodo](2, filtri);
+            assert.equal(risposta, risultati, nome + " " + metodo);
+            assert.equal(chiamate, 1, nome + " " + metodo);
+            assert.equal(JSON.stringify(filtri), originali);
+        }
+    }
+});
