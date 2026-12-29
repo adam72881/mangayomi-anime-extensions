@@ -9,7 +9,7 @@ const mangayomiSources = [
         "typeSource": "single",
         "isNsfw": true,
         "itemType": 1,
-        "version": "1.8.0",
+        "version": "1.9.0",
         "dateFormat": "",
         "dateFormatLocale": "",
         "pkgPath": "anime/src/it/asian.js"
@@ -948,7 +948,7 @@ class DefaultExtension extends MProvider {
     }
 
     sifangPath(page, query, popular) {
-        if (popular) return "/";
+        if (popular) return page > 1 ? "/page/" + page + "/" : "/";
         if (!query) return "/order/today/" + (page > 1 ? "page/" + page + "/" : "");
         if (/^\.{1,2}$|[\\/\u0000-\u001f]/.test(query)) throw new Error("SifangKTV: cerca un titolo, non un percorso.");
         // La scheda generale di ricerca mostra solo tre risultati. La sezione
@@ -1035,34 +1035,58 @@ class DefaultExtension extends MProvider {
     }
 
     async sifangList(page, query, popular, mixed) {
-        // La classifica dei post nella home è unica, non va ripetuta a ogni pagina.
-        if (popular && page > 1) return { list: [], hasNextPage: false };
         var url = SIFANG.base + this.sifangPath(page, query, popular);
         if (this._sifang && this._sifang.url === url && this._sifang.until > Date.now()) return this._sifang.rows;
         var html = await this.html(SIFANG, url);
         var doc = new Document(html);
         var logo = this.sifangLogo(doc);
-        var selector = popular ? "a.rank-card-two[href]" : ".meritvideo-list .xqbj-list-rows";
-        var cards = doc.select(selector);
-        if (!cards.length && !query && page === 1) throw new Error("SifangKTV: elenco non disponibile.");
-        var list = [], images = [], seen = {};
-        for (var row of cards) {
-            var a = popular ? row : row.selectFirst(".xqbj-list-rows-image a[href]");
-            var link = this.absolute(SIFANG, this.attr(a, "href"));
-            if (!SIFANG_POST.test(link) || seen[link]) continue;
-            // L'indicatore video è presente nei recenti ma non nella ricerca.
-            if (!popular && !query && !a.select(".is-video").length) continue;
-            var name = popular ? this.text(a.selectFirst(".rank-card-content-content-name")) : this.attr(a, "title");
-            if (!name || this.jav(name) || this.banned(name)) continue;
+        // Nella home ci sono due elenchi distinti: prima la classifica, poi
+        // gli articoli video. Solo questi ultimi continuano su /page/2/ ecc.
+        var ranking = popular && page === 1 ? doc.select("a.rank-card-two[href]") : [];
+        var articles = doc.select(".meritvideo-list .xqbj-list-rows");
+        if (!ranking.length && !articles.length && !query && page === 1) {
+            throw new Error("SifangKTV: elenco non disponibile.");
+        }
+        // Evita di riproporre un articolo in classifica anche nelle pagine
+        // successive. Solo ID e numero di pagina, separati da Recenti e ricerca.
+        var cache = popular && this.hasApi("cache") && mangayomi.cache;
+        var key = "sifang:popular:ids", shown = {};
+        if (popular && page > 1) {
+            shown = this._sifangPopular || {};
+            if (cache && !this._sifangPopular) {
+                try { shown = JSON.parse(cache.get(key) || "{}") || {}; } catch (e) {}
+            }
+        }
+        var list = [], images = [], seen = {}, self = this;
+        function add(row, ranked) {
+            var a = ranked ? row : row.selectFirst(".xqbj-list-rows-image a[href]");
+            var link = self.absolute(SIFANG, self.attr(a, "href"));
+            var match = SIFANG_POST.exec(link);
+            if (!match || seen[link]) return;
+            var id = match[1];
+            if (shown[id] && shown[id] < page) return;
+            // L'indicatore video non compare nei risultati di ricerca o in classifica.
+            if (!ranked && !query && !a.select(".is-video").length) return;
+            var name = ranked ? self.text(a.selectFirst(".rank-card-content-content-name")) : self.attr(a, "title");
+            if (!name || self.jav(name) || self.banned(name)) return;
             seen[link] = true;
+            if (popular) shown[id] = page;
             var card = { name: name, link: link, imageUrl: logo };
-            if (!popular) this.sifangByline(row, card);
-            images.push([SIFANG_POST.exec(link)[1], this.sifangSource(a.selectFirst("img[z-image-loader-url]"))]);
+            if (!ranked) self.sifangByline(row, card);
+            images.push([id, self.sifangSource(a.selectFirst("img[z-image-loader-url]"))]);
             list.push(card);
         }
+        for (var ranked of ranking) add(ranked, true);
+        for (var article of articles) add(article, false);
+        if (popular) {
+            this._sifangPopular = shown;
+            if (cache) {
+                try { cache.set(key, JSON.stringify(shown), 180000); } catch (e) {}
+            }
+        }
         var more = false;
-        if (!popular && list.length) {
-            var next = SIFANG.base + this.sifangPath(page + 1, query, false);
+        if (list.length) {
+            var next = SIFANG.base + this.sifangPath(page + 1, query, popular);
             for (var a of doc.select(".van-pagination1 a[href]")) {
                 if (this.absolute(SIFANG, this.attr(a, "href")) === next) {
                     more = true;

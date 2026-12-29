@@ -8,7 +8,7 @@ const mangayomiSources = [
         "typeSource": "single",
         "isNsfw": true,
         "itemType": 1,
-        "version": "2.7.0",
+        "version": "2.8.0",
         "dateFormat": "",
         "dateFormatLocale": "",
         "pkgPath": "anime/src/it/gofile.js",
@@ -62,6 +62,8 @@ const BUNKR_SEARCH_HOST = "bunkrsearch.link";
 const BK_CATALOG = "https://bunkrsearch.com";
 const BK_THUMBS = "https://cdn.bunkrsearch.com";
 const BK_HOME_PREF = "gofile_bk_home";
+const GOFILE_FEED_URL = "https://raw.githubusercontent.com/zeichi126-dot/gofile-feed/main/data/gofile-feed.json";
+const GOFILE_FEED_TTL = 15 * 60000;
 const BK_CATEGORY_FILTER = "Categoria Bunkr Search";
 const BK_COVERS = "gofile_bk_covers_2";
 const BK_PROGRESS = "gofile_bk_category_1_";
@@ -73,7 +75,7 @@ const FILES_TTL = 6 * 3600000;
 const READ_V = 2;
 const VIDEO_EXT = /\.(mp4|mkv|webm|mov|m4v|avi|ts|m3u8)$/i;
 const UA = "Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.0 Mobile/15E148 Safari/604.1";
-const VERSION = "2.7.0";
+const VERSION = "2.8.0";
 
 // Anche quando l'API non risponde, conserva l'indirizzo della sottocartella
 // dalla riga già disegnata. Non seguire il link durante la lettura del padre.
@@ -1972,6 +1974,7 @@ class DefaultExtension extends MProvider {
         track(this.eromeHome(page));
         track(this.findrHome(page, true));
         track(this.dougaHome("new", page));
+        track(this.gofileFeed("", page));
         var tally = function () {
             var doneN = 0, have = 0, count = 0;
             for (var j = 0; j < slots.length; j++) {
@@ -2009,7 +2012,7 @@ class DefaultExtension extends MProvider {
         }
         if (!any) throw new Error(this.hasApi("http")
             ? "Gofile: nessun servizio ha restituito album. Riprova o controlla Registro estensione."
-            : "Bunkr, Erome, findr e Gofile-douga non rispondono: forse sono bloccati dall'operatore");
+            : "Bunkr, Erome, findr, Gofile-douga e Gofile Feed non rispondono: forse sono bloccati dall'operatore");
         return { list: this.mixThree(lists), hasNextPage: next || pending };
     }
 
@@ -2145,6 +2148,7 @@ class DefaultExtension extends MProvider {
         if (rec === "zh" || rec === "ko" || rec === "sea" || rec === "ja" || rec === "ss" || rec === "pub" || rec === "exo" || rec === "it" || rec === "hk" || rec === "xt") return this.chineseAlbums(q, page || 1, rec);
         if (!q && rec) q = rec;
         if (!q) return this.homeSearch(mode, page || 1);
+        if (mode === "gofile-feed") return this.gofileFeed(q, page || 1);
         if (mode === "erome") return this.eromeSearch(q, page || 1);
         if (mode === "findr") return this.findrSearch(q, page || 1);
         if (mode === "bunkr-title") return this.bunkrTitleSearch(q, page || 1);
@@ -2157,6 +2161,7 @@ class DefaultExtension extends MProvider {
     async homeSearch(mode, page) {
         page = page || 1;
         if (mode === "bk-categories") return this.bkAlbumGrid("_latest", page);
+        if (mode === "gofile-feed") return this.gofileFeed("", page);
         if (mode === "douga") return this.dougaHome("new", page);
         if (mode === "bunkr-new") return this.freebunkrLatest(page);
         if (mode === "erome") return this.eromeHome(page);
@@ -2743,17 +2748,18 @@ class DefaultExtension extends MProvider {
             {
                 type_name: "SelectFilter",
                 name: "Cosa cerco",
-                state: 5, // predefinito: «Tutti» (Bunkr + Erome + findr), non il solo Bunkr
+                state: 5, // predefinito: «Tutti» (compreso Gofile Feed), non il solo Bunkr
                 values: [
                     { type_name: "SelectOption", name: "Album su Bunkr (con video)", value: "album" },
                     { type_name: "SelectOption", name: "Titoli album Bunkr", value: "bunkr-title" },
                     { type_name: "SelectOption", name: "Video su Bunkr (singoli)", value: "video" },
                     { type_name: "SelectOption", name: "Album su Erome", value: "erome" },
                     { type_name: "SelectOption", name: "findr (tutti i servizi)", value: "findr" },
-                    { type_name: "SelectOption", name: "Tutti (Bunkr + Erome + findr)", value: "all" },
+                    { type_name: "SelectOption", name: "Tutti (Bunkr + Erome + findr + Gofile Feed)", value: "all" },
                     { type_name: "SelectOption", name: "Bunkr: ultimi (novità)", value: "bunkr-new" },
                     { type_name: "SelectOption", name: "Gofile-douga", value: "douga" },
                     { type_name: "SelectOption", name: "Bunkr Search · album", value: "bk-categories" },
+                    { type_name: "SelectOption", name: "Gofile Feed · novità e titoli", value: "gofile-feed" },
                 ],
             },
             {
@@ -2910,7 +2916,7 @@ class DefaultExtension extends MProvider {
                 ? "Scegli una categoria e applica il filtro: vedrai gli album con le loro copertine. Non serve cambiare «Cosa cerco»."
                 : "Dopo il primo caricamento di Popolari, premi Reset nei filtri o riapri Gofile per vedere le categorie del sito.";
             filters.push({ type_name: "HeaderFilter", name: hint });
-            filters.push({ type_name: "HeaderFilter", name: "Senza testo vedi gli ultimi album del filtro scelto. Con una parola cerchi. «Tutti» alterna Bunkr, Erome e findr. «Gofile-douga» sfoglia i video Gofile (non cerca per parola) e usa l'ordine qui sotto. «Consigliati»: in cima c’è Video estremi (anale estremo, fisting, dilatazioni, gaping, prolasso e il resto che è troppo), poi Prostitute (hooker, escort, prostitute, squillo e gli equivalenti), poi Album italiani, Album cinesi (semplificato e tradizionale), coreani, thai (Thailandia, Vietnam, Filippine, Indonesia, Malesia, Cambogia, Laos, Myanmar) e giapponesi, poi Sissy (sissy, femboy, 伪娘, 女装 e gli equivalenti), Esibizionismo cinese (titoli cinesi con 露出 o in pubblico) ed Esibizionismo (pubblico e all'aperto, senza titoli asiatici). Bunkr, Erome e findr insieme. Gli altri termini cercano con il motore impostato in «Cosa cerco» (Album su Bunkr, Tutti, findr…). Un link incollato si apre subito." });
+            filters.push({ type_name: "HeaderFilter", name: "Senza testo vedi gli ultimi album del filtro scelto. Con una parola cerchi. «Tutti» alterna Bunkr, Erome, findr e Gofile Feed. «Gofile Feed» cerca nei titoli delle cartelle. «Gofile-douga» sfoglia i video Gofile (non cerca per parola) e usa l'ordine qui sotto. «Consigliati»: in cima c’è Video estremi (anale estremo, fisting, dilatazioni, gaping, prolasso e il resto che è troppo), poi Prostitute (hooker, escort, prostitute, squillo e gli equivalenti), poi Album italiani, Album cinesi (semplificato e tradizionale), coreani, thai (Thailandia, Vietnam, Filippine, Indonesia, Malesia, Cambogia, Laos, Myanmar) e giapponesi, poi Sissy (sissy, femboy, 伪娘, 女装 e gli equivalenti), Esibizionismo cinese (titoli cinesi con 露出 o in pubblico) ed Esibizionismo (pubblico e all'aperto, senza titoli asiatici). Bunkr, Erome, findr e Gofile Feed insieme. Gli altri termini cercano con il motore impostato in «Cosa cerco» (Album su Bunkr, Tutti, findr…). Un link incollato si apre subito." });
             return filters;
         }
 
@@ -3184,7 +3190,7 @@ class DefaultExtension extends MProvider {
         this.writeStore(STORE_FEED, JSON.stringify({ key: bag.key, lang: bag.lang, raw: bag.raw, site: bag.site, done: !!bag.done, shown: shown }));
     }
 
-    // Album per lingua: Bunkr, Erome e findr insieme. Senza una parola gli ultimi
+    // Album per lingua: Bunkr, Erome, findr e Gofile Feed insieme. Senza una parola gli ultimi
     // album sono quasi tutti in inglese, quindi si cercano i termini di quella lingua.
     // La prima pagina si apre con poche schede. «Carica altri» dà solo album nuovi.
     async chineseAlbums(q, page, lang) {
@@ -3303,7 +3309,7 @@ class DefaultExtension extends MProvider {
     searchMode(filters) {
         var v = this.selectValue(filters, "Cosa cerco");
         if (v === "both") return "all";
-        if (v === "bk-categories") return v;
+        if (v === "bk-categories" || v === "gofile-feed") return v;
         if (v === "video" || v === "erome" || v === "album" || v === "all" || v === "findr" || v === "douga" || v === "bunkr-new" || v === "bunkr-title") return v;
         return "all"; // predefinito: «Tutti»
     }
@@ -3942,6 +3948,107 @@ class DefaultExtension extends MProvider {
         return { list: parsed.list, hasNextPage: parsed.raw >= 36 };
     }
 
+    // Nel feed i post sono dal più recente. Conserva soltanto codice e titolo
+    // della cartella, mai autori, messaggi, parametri dei link o dati di accesso.
+    parseGofileFeed(data) {
+        if (!data || !Array.isArray(data.posts)) throw new Error("Gofile Feed: indice non riconosciuto.");
+        var rows = [], seen = new Set();
+        for (var post of data.posts) {
+            if (!post || post.gone || !Array.isArray(post.gofile_links) || !post.gofile_titles) continue;
+            for (var link of post.gofile_links) {
+                if (typeof link !== "string") continue;
+                var match = /^https:\/\/(?:www\.)?gofile\.io\/d\/([a-z0-9][a-z0-9_-]{3,63})\/?(?:[?#].*)?$/i.exec(link);
+                if (!match || seen.has(match[1]) || match[1] in Object.prototype) continue;
+                var code = match[1];
+                var raw = post.gofile_titles[link] || post.gofile_titles["https://gofile.io/d/" + code];
+                if (typeof raw !== "string" || raw.length > 512) continue;
+                var title = this.decodeHtml(raw).replace(/\s+/g, " ").trim();
+                if (!title || title === code || /https?:|www\.|\bdata:|<[^>]+>|[\x00-\x1f]/i.test(title)) continue;
+                if (this.blockedTitle(title) || this.blockedTitle(post.text)) continue;
+                seen.add(code);
+                rows.push([code, title]);
+            }
+        }
+        return rows;
+    }
+
+    // Un'unica richiesta anche se «Tutti» avvia più ricerche nello stesso momento.
+    // La cache di Mangayomi è solo in memoria e ha un limite di 512 KiB.
+    async gofileFeedIndex() {
+        var now = Date.now();
+        if (this._feedIndex && this._feedIndex.until > now) return this._feedIndex.rows;
+        if (this._feedLoading) return this._feedLoading;
+        var cache = this.hasApi("cache") && mangayomi.cache;
+        var key = "gf-feed:titles:1";
+        if (cache) {
+            try {
+                var saved = JSON.parse(cache.get(key) || "null");
+                if (saved && saved.until > now && Array.isArray(saved.rows)) {
+                    this._feedIndex = saved;
+                    return saved.rows;
+                }
+            } catch (e) {}
+        }
+        if (this._feedRetry > now) throw new Error("Gofile Feed: riprova tra poco.");
+        var self = this;
+        async function load() {
+            var response;
+            try {
+                response = await self.withTimeout(self.client.get(GOFILE_FEED_URL, {
+                    "Accept": "application/json", "User-Agent": UA,
+                }), 8000);
+            } catch (e) {
+                throw new Error("Gofile Feed non risponde. Riprova più tardi.");
+            }
+            var status = Number(response && (response.statusCode || response.status));
+            if (status === 429) {
+                self._feedRetry = Date.now() + 60000;
+                throw new Error("Gofile Feed: troppe richieste (HTTP 429). Riprova tra un minuto.");
+            }
+            if (status !== 200) throw new Error("Gofile Feed: indice non disponibile. Riprova più tardi.");
+            var data = response.body;
+            if (typeof data === "string") {
+                try { data = JSON.parse(data); } catch (e) { data = null; }
+            }
+            var rows = self.parseGofileFeed(data);
+            self._feedIndex = { until: Date.now() + GOFILE_FEED_TTL, rows: rows };
+            if (cache) {
+                try {
+                    var packed = JSON.stringify(self._feedIndex);
+                    if (packed.length < 150000) cache.set(key, packed, GOFILE_FEED_TTL);
+                } catch (e) {}
+            }
+            return rows;
+        }
+        this._feedLoading = load();
+        try { return await this._feedLoading; }
+        finally { this._feedLoading = null; }
+    }
+
+    async gofileFeed(query, page) {
+        var rows = await this.gofileFeedIndex();
+        var needle = String(query || "").trim().toLowerCase();
+        var words = needle ? needle.split(/\s+/) : [];
+        var size = 25, skip = (Math.max(1, parseInt(page, 10) || 1) - 1) * size;
+        var list = [], info = this.infoMap();
+        for (var row of rows) {
+            if (!Array.isArray(row) || typeof row[1] !== "string") continue;
+            if (needle) {
+                var title = row[1].toLowerCase();
+                if (!words.every(function (word) { return title.indexOf(word) >= 0; })) continue;
+            }
+            if (skip > 0) {
+                skip--;
+                continue;
+            }
+            if (list.length === size) return { list: list, hasNextPage: true };
+            // Non aprire una cartella solo per ottenere la miniatura.
+            var code = row[0], cover = info[code] && this.absHttp(info[code].image);
+            list.push({ name: row[1], link: this.cardPath(code), imageUrl: cover || "" });
+        }
+        return { list: list, hasNextPage: false };
+    }
+
     // Il sito legge elenchi JSON pubblici: 200 voci per blocco di novità e
     // un solo elenco per ciascuna classifica. Le pagine dell'app restano da 25.
     async dougaSnapshot(key) {
@@ -4243,34 +4350,38 @@ class DefaultExtension extends MProvider {
         return list;
     }
 
-    // Tre ricerche insieme: partono in parallelo, poi si alternano, senza doppioni.
-    // Se uno non risponde restano gli altri. Errore solo se non risponde nessuno.
-    async allSearch(q, page, kind) {
+    // Le fonti rispondono in parallelo. Una fonte non disponibile non deve
+    // cancellare gli altri risultati. mixThree alterna le schede per link.
+    async mergeCatalogs(requests) {
         var self = this;
-        var wrap = function (p) { return p.then(function (r) { return { ok: true, r: r }; }, function () { return { ok: false }; }); };
-        var cap = function (p) { return self.withTimeout(p, 8000); };
-        var fast = kind === "hit" || kind === "fast";
-        var bunkrP = wrap(cap(this.bunkrSearch(q, page, kind === "hit" ? "hit" : "album")));
-        var titleP = wrap(cap(this.bunkrTitleSearch(q, page)));
-        var eromeP = wrap(cap(this.eromeSearch(q, page)));
-        var findrP = wrap(cap(this.findrSearch(q, page, fast)));
-        var bunkr = await bunkrP, titles = await titleP, erome = await eromeP, findr = await findrP;
-        if (!bunkr.ok && !titles.ok && !erome.ok && !findr.ok) throw new Error("Bunkr, Erome e findr non rispondono: forse sono bloccati dall'operatore");
-        var lists = [bunkr.ok ? bunkr.r.list : [], titles.ok ? titles.r.list : [], erome.ok ? erome.r.list : [], findr.ok ? findr.r.list : []];
-        var next = (bunkr.ok && bunkr.r.hasNextPage) || (titles.ok && titles.r.hasNextPage) || (erome.ok && erome.r.hasNextPage) || (findr.ok && findr.r.hasNextPage);
-        return { list: this.mixThree(lists), hasNextPage: !!next };
+        var pages = await Promise.all(requests.map(function (task) {
+            return self.withTimeout(task, 8000).catch(function () { return null; });
+        }));
+        var valid = pages.filter(function (p) { return p && Array.isArray(p.list); });
+        if (!valid.length) throw new Error("Gofile: nessun servizio di ricerca disponibile. Riprova più tardi.");
+        return {
+            list: this.mixThree(valid.map(function (p) { return p.list; })),
+            hasNextPage: valid.some(function (p) { return !!p.hasNextPage; }),
+        };
+    }
+
+    async allSearch(q, page, kind) {
+        return this.mergeCatalogs([
+            this.bunkrSearch(q, page, kind === "hit" ? "hit" : "album"),
+            this.bunkrTitleSearch(q, page),
+            this.eromeSearch(q, page),
+            this.findrSearch(q, page, kind === "hit" || kind === "fast"),
+            this.gofileFeed(q, page),
+        ]);
     }
 
     async allHome(page) {
-        var wrap = function (p) { return p.then(function (r) { return { ok: true, r: r }; }, function () { return { ok: false }; }); };
-        var bunkrP = wrap(this.bunkrSearch("", page, "album"));
-        var eromeP = wrap(this.eromeHome(page));
-        var findrP = wrap(this.findrHome(page));
-        var bunkr = await bunkrP, erome = await eromeP, findr = await findrP;
-        if (!bunkr.ok && !erome.ok && !findr.ok) throw new Error("Bunkr, Erome e findr non rispondono: forse sono bloccati dall'operatore");
-        var lists = [bunkr.ok ? bunkr.r.list : [], erome.ok ? erome.r.list : [], findr.ok ? findr.r.list : []];
-        var next = (bunkr.ok && bunkr.r.hasNextPage) || (erome.ok && erome.r.hasNextPage) || (findr.ok && findr.r.hasNextPage);
-        return { list: this.mixThree(lists), hasNextPage: !!next };
+        return this.mergeCatalogs([
+            this.bunkrSearch("", page, "album"),
+            this.eromeHome(page),
+            this.findrHome(page),
+            this.gofileFeed("", page),
+        ]);
     }
 
     // Pagina album Erome. Gli indirizzi dei video cambiano: si rilegge a ogni apertura.
