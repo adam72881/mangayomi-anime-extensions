@@ -8,7 +8,7 @@ const mangayomiSources = [
         "typeSource": "single",
         "isNsfw": true,
         "itemType": 1,
-        "version": "1.4.0",
+        "version": "1.4.1",
         "dateFormat": "",
         "dateFormatLocale": "",
         "pkgPath": "anime/src/it/livecamrips.js",
@@ -112,8 +112,59 @@ class DefaultExtension extends MProvider {
         return String(node && node.text || "").replace(/\s+/g, " ").trim();
     }
 
+    // Il client può rifiutare la richiesta con una stringa, un Error o una
+    // risposta annidata. Interpreta la causa, non mostrare URL o intestazioni.
+    requestError(name, err) {
+        var res = err && err.response || err || {};
+        var status = Number(res.statusCode || res.status || (err && (err.statusCode || err.status)));
+        var cause = err && err.cause || {};
+        var reason = [typeof err === "string" ? err : err && err.message,
+            err && err.name, err && err.code, cause.code, cause.message,
+            typeof res === "string" ? res : res.message, res.code, res.reasonPhrase]
+            .filter(function (v) { return typeof v === "string" || typeof v === "number"; }).join(" ");
+        if (!(status >= 300 && status < 600)) {
+            var http = /(?:^|\bHTTP(?:\/[\d.]+)?(?:\s+error)?|\bstatus(?:[ _-]*code)?)\s*[:=]?\s*([45]\d\d)\b/i.exec(reason);
+            status = http ? Number(http[1]) : 0;
+        }
+        // Un 403 da solo o la semplice intestazione Server non bastano.
+        var headers = res.headers || {};
+        var check = Object.keys(headers).some(function (key) {
+            return key.toLowerCase() === "cf-mitigated" && /\bchallenge\b/i.test(headers[key]);
+        });
+        if (status !== 429 && (check || /cloudflare (?:verification required|browser check)|resolve challenge/i.test(reason) ||
+            /<title[^>]*>\s*(?:Just a moment|Attention Required)/i.test(res.body || ""))) {
+            var verification = new Error(name + ": il sito richiede una verifica nel browser.");
+            verification.status = status;
+            return verification;
+        }
+        if (status) return this.errorFor(name, status, res);
+
+        // Codici di NSURLErrorDomain e messaggi del client Dart/QuickJS.
+        var message;
+        if (/cancel(?:led|ed)|aborterror|\bECANCELED\b|-999\b/i.test(reason)) {
+            message = "richiesta annullata.";
+        } else if (/failed host lookup|cannot find host|could not resolve|name or service not known|nodename nor servname|ENOTFOUND|EAI_AGAIN|-100[36]\b/i.test(reason)) {
+            message = "impossibile trovare l’indirizzo del sito (DNS). Controlla se il sito si apre nel browser.";
+        } else if (/certificate|handshake|\b(?:TLS|SSL)\b|secure connection|-120[0-6]\b/i.test(reason)) {
+            message = "connessione sicura non riuscita (TLS). Controlla data e ora del dispositivo.";
+        } else if (/timed?\s*out|ETIMEDOUT|-1001\b/i.test(reason)) {
+            message = "tempo di attesa scaduto. Riprova tra poco.";
+        } else if (/offline|not connected to the internet|network is unreachable|ENETUNREACH|-1009\b/i.test(reason)) {
+            message = "rete non disponibile. Controlla la connessione del dispositivo.";
+        } else if (/connection (?:reset|closed|refused|aborted|was lost)|ECONN(?:RESET|REFUSED|ABORTED)|broken pipe|-100[45]\b/i.test(reason)) {
+            message = "connessione al server interrotta o rifiutata. Riprova tra poco.";
+        } else if (/is not a subtype of type|type cast|http bridge|sendMessage is not defined/i.test(reason)) {
+            message = "errore del client HTTP di Mangayomi. Controlla se è disponibile un aggiornamento dell’app.";
+        } else {
+            message = "richiesta non riuscita senza codice HTTP. Controlla il Registro estensione di Mangayomi.";
+        }
+        var error = new Error(name + ": " + message);
+        error.status = 0;
+        return error;
+    }
+
     errorFor(name, status, response) {
-        var message = name + ": connessione non riuscita.";
+        var message = name + ": risposta HTTP " + status + ".";
         if (status === 429) {
             var headers = response && response.headers || {};
             var value = String(headers["retry-after"] || headers["Retry-After"] || "");
@@ -128,8 +179,6 @@ class DefaultExtension extends MProvider {
             message = name + ": accesso al contenuto negato (HTTP 403).";
         } else if (status === 404 || status === 410) {
             message = name + ": contenuto non disponibile (HTTP " + status + ").";
-        } else if (status) {
-            message = name + ": risposta HTTP " + status + ".";
         }
         var error = new Error(message);
         error.status = status;
@@ -139,17 +188,19 @@ class DefaultExtension extends MProvider {
     async request(url, headers, name, postData) {
         var res;
         try {
-            res = postData == null
-                ? await this.client.get(url, headers)
-                : await this.client.post(url, headers, postData);
-        } catch (e) {
-            var response = e && (e.response || e);
-            var status = Number(response && (response.statusCode || response.status)) || 0;
-            if (!status) {
-                var http = String(e && e.message || "").match(/(?:^|\bHTTP(?:\/[\d.]+)?\s+|\bstatus(?:\s*code)?\s*[:=]?\s*)(403|404|410|429)\b/i);
-                if (http) status = Number(http[1]);
+            if (postData != null) {
+                res = await this.client.post(url, headers, postData);
+            } else if (url.indexOf(BASE + "/") === 0) {
+                // La pausa dopo il 429 è gestita qui, non dal client nativo.
+                res = await this.client.get(url, headers, 15000, { retry: false });
+            } else {
+                res = await this.client.get(url, headers);
             }
-            throw this.errorFor(name, status, response);
+        } catch (e) {
+            throw this.requestError(name, e);
+        }
+        if (res == null || res.statusCode === 0 || res.status === 0) {
+            throw this.requestError(name, res);
         }
         var code = Number(res && (res.statusCode || res.status)) || 0;
         // Alcuni client restituiscono il 302 di MixDrop, altri lo seguono già.
@@ -157,7 +208,7 @@ class DefaultExtension extends MProvider {
             var location = String(res.headers && (res.headers.location || res.headers.Location) || "");
             if (/^https:\/\/mxdrop\.st\/e\//i.test(location)) return this.request(location, headers, name);
         }
-        if (code >= 300) throw this.errorFor(name, code, res);
+        if (code >= 300) throw this.requestError(name, res);
         if (postData != null && res && res.body && typeof res.body === "object") {
             return JSON.stringify(res.body);
         }

@@ -1737,3 +1737,40 @@ test('Iwara: una richiesta bloccata termina prima del limite della build 135', {
     assert.equal(chiamate, 1);
     assert.ok(tempi.length === 1 && tempi[0] < 40000);
 });
+
+test('Iwara e LiveCamRips: accesso negato, verifica esplicita e limite HTTP sono casi distinti', async () => {
+    for (const nome of ['iwara', 'livecamrips']) {
+        for (const [risposta, previsto] of [
+            [{ statusCode: 403, headers: { server: 'cloudflare' } }, /403/],
+            [{ statusCode: 403, headers: { 'Cf-Mitigated': 'challenge' } }, /verifica/i],
+            [new Error('Cloudflare browser check (HTTP 503)'), /verifica/i],
+            [{ statusCode: 429, headers: { 'Retry-After': '22' } }, /HTTP 429/],
+            [new Error('TimeoutException https://example.invalid/riservato'), /tempo di attesa/i],
+        ]) {
+            const est = caricaApi4(nome);
+            let chiamate = 0;
+            est.client.get = async () => {
+                chiamate++;
+                if (risposta instanceof Error) throw risposta;
+                return risposta;
+            };
+            await assert.rejects(est.getPopular(1), e => previsto.test(e.message) && !e.message.includes('riservato'));
+            assert.equal(chiamate, 1);
+        }
+    }
+});
+
+test('LiveCamRips: distingue problemi DNS, TLS, rete e risposta del server senza riportare credenziali', async () => {
+    for (const [errore, messaggio] of [
+        ['Failed host lookup: private.invalid', /DNS/],
+        [{ cause: { code: 'ECONNRESET' } }, /interrotta/],
+        [{ message: 'HandshakeException: bad certificate' }, /TLS/],
+        [{ code: -1009 }, /rete non disponibile/],
+        [{ response: { statusCode: 503 } }, /HTTP 503/],
+        [new Error('https://private.invalid/test'), /Registro estensione/],
+    ]) {
+        const est = caricaApi4('livecamrips');
+        est.client.get = async () => { throw errore; };
+        await assert.rejects(est.getPopular(1), e => messaggio.test(e.message) && !e.message.includes('private.invalid'));
+    }
+});
