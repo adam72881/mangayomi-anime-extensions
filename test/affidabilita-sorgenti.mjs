@@ -1782,6 +1782,7 @@ test("API 4: Popolari e Recenti inoltrano la scelta in tutte le sorgenti", async
         animeworld: ["Ordine", "1"],
         animesaturn: ["Ordine", "az"],
         hentaisaturn: ["Ordine", "az"],
+        hentaiworld: ["Ordine", "a-z"],
         gofile: ["Cosa cerco", "gofile-feed"],
         iwara: ["Ordine", "views"],
         livecamrips: ["Iniziale del profilo", "A"],

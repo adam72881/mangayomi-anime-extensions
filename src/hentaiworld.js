@@ -8,7 +8,7 @@ const mangayomiSources = [
         "typeSource": "single",
         "isNsfw": true,
         "itemType": 1,
-        "version": "2.9.2",
+        "version": "2.9.3",
         "dateFormat": "",
         "dateFormatLocale": "",
         "pkgPath": "anime/src/it/hentaiworld.js",
@@ -271,7 +271,8 @@ class DefaultExtension extends MProvider {
     // episodi dal più nuovo, con la loro serie. Ogni serie compare una volta sola,
     // nel punto del suo episodio più recente. «sort=latest» dell'archivio invece
     // ordina le serie per data di aggiunta al sito, e non combaciava.
-    async getLatestUpdates(page) {
+    async getLatestUpdates(page, filters) {
+        if (this.activeFilters(filters)) return this.search("", page, filters);
         var per = 30;
         var res = await this.client.get(
             this.getBaseUrl() + "/api/episodes?page=" + page + "&per_page=" + per,
