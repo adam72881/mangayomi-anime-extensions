@@ -1787,6 +1787,7 @@ test("API 4: Popolari e Recenti inoltrano la scelta in tutte le sorgenti", async
         pmvhaven: ["Tipo", "profile"],
         linkuniversale: ["Ordine", "views"],
         chaturbate: ["Mostra", "new"],
+        stripchat: ["Mostra", "new"],
         gofile: ["Cosa cerco", "gofile-feed"],
         iwara: ["Ordine", "views"],
         livecamrips: ["Iniziale del profilo", "A"],
@@ -1833,7 +1834,7 @@ test("API 4: Popolari e Recenti inoltrano la scelta in tutte le sorgenti", async
 test("API 4: le liste ordinarie restano disponibili dopo Reset e sulle build senza filtri in elenco", () => {
     const nomi = [
         "chaturbate", "hypnotube", "linkuniversale",
-        "pmvhaven",
+        "pmvhaven", "stripchat",
     ];
     for (const nome of nomi) {
         const est = caricaApi4(nome);

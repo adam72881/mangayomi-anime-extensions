@@ -8,7 +8,7 @@ const mangayomiSources = [
         "typeSource": "single",
         "isNsfw": true,
         "itemType": 1,
-        "version": "1.3.23",
+        "version": "1.3.24",
         "dateFormat": "",
         "dateFormatLocale": "",
         "pkgPath": "anime/src/it/stripchat.js",
@@ -142,9 +142,17 @@ const STATUS_TEXT = {
 };
 
 class DefaultExtension extends MProvider {
-    hasApi(name) {
-        return typeof mangayomi !== "undefined" && !!mangayomi &&
-            typeof mangayomi.has === "function" && mangayomi.has(name);
+    hasApi(name, minBuild) {
+        if (typeof mangayomi === "undefined" || !mangayomi ||
+            typeof mangayomi.has !== "function" || !mangayomi.has(name)) return false;
+        // Le build precedenti espongono gli stessi flag ma non tutte le correzioni.
+        return !minBuild || (/^\d+$/.test(String(mangayomi.build)) && Number(mangayomi.build) >= minBuild);
+    }
+
+    filteredList(filters) {
+        return this.hasApi("filtersOnLists", 135) && Array.isArray(filters) && filters.some(function (item) {
+            return item && item.type_name === "SelectFilter" && Number(item.state) > 0;
+        });
     }
 
     constructor() {
@@ -428,11 +436,13 @@ class DefaultExtension extends MProvider {
 
     // Popolare = le ragazze in diretta con più spettatori, dalla più seguita.
     // L'API pubblica (go.stripchat.com) ordina da sola con sortBy=viewersCount.
-    async getPopular(page) {
+    async getPopular(page, filters) {
+        if (this.filteredList(filters)) return this.search("", page, filters);
         return this.page(page, { gender: "girls", sort: "viewersCount" });
     }
 
-    async getLatestUpdates(page) {
+    async getLatestUpdates(page, filters) {
+        if (this.filteredList(filters)) return this.search("", page, filters);
         // «I consigli di oggi per te»: filterGroupTags [["recommended"]] e
         // sortBy=recommendedScore. Se non arriva, niente altro elenco.
         if (page === 1 && this._session && !this._session.user) this._session = null;
