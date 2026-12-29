@@ -383,7 +383,7 @@ test('Gofile: dal filtro agli album e al dettaglio, paginazione isolata e ritorn
     const scheda = await est.getDetail(pagina.list[1].link);
     assert.deepEqual(albumAperti, ['bk~a~Secondo']);
     assert.equal(scheda.link, pagina.list[1].link);
-    assert.ok(scheda.chapters.some(ch => ch.url === 'bunkr:https://bunkr.cr/f/FileTest'));
+    assert.deepEqual(Array.from(scheda.chapters, ch => ch.url), ['bunkr:https://bunkr.cr/f/FileTest']);
     scegliBk(filtri, 'Categoria Bunkr Search', 'chinese');
     assert.equal((await est.search('', 1, filtri)).list[0].link, '/bk/bk~a~Quarto');
     assert.deepEqual(chiamate, ['/categories', '/', '/category/asian', '/category/asian/2', '/category/chinese']);
@@ -1691,12 +1691,125 @@ test('Gofile Feed: copertina immediata, nomi omonimi distinti, apertura solo al 
     assert.equal(scheda.link, voce.link);
     assert.equal(scheda.name, voce.name);
     assert.equal(scheda.chapters[0].kind, 'folder');
-    assert.equal(scheda.chapters[0].url, 'https://gofile.io/d/Lago135');
+    assert.equal(scheda.chapters[0].url, '/d/Lago135');
+    assert.equal(scheda.chapters.length, 3);
     assert.equal(scheda.imageUrl, 'https://example.invalid/secondo.jpg');
     const riaperta = await istanza().search('Alpi', 1, filtri);
     assert.equal(riaperta.list[1].imageUrl, scheda.imageUrl);
     assert.equal(indici, 1);
     assert.deepEqual(visite, ['https://gofile.io/d/Alpi136']);
+});
+
+test('Gofile: una scheda contiene video, non comandi, anche su TV e versioni precedenti', async () => {
+    for (const versione of ['api4', 'classica', 'tv']) {
+        const memoria = new Map();
+        const motore = carica('gofile', versione === 'tv', memoria);
+        if (versione === 'api4') motore.mangayomi = ambienteApi4();
+        const { est } = motore;
+        const video = 'https://store1.gofile.io/download/web/primo/Primo.mp4';
+        est.refreshRemote = async () => {};
+        est.readOne = async () => ({
+            title: 'Alpi', rows: [{ type: 'file', name: 'Primo.mp4', dl: video }],
+        });
+        const scheda = await est.getDetail('/d/Alpi135');
+        assert.deepEqual(Array.from(scheda.chapters, c => c.url), [video], versione);
+        assert.match(scheda.description, /https:\/\/gofile\.io\/d\/Alpi135/);
+        assert.equal(memoria.has('gofile_push_pending'), false);
+        est.cachedRemote = () => [{ code: 'Alpi135', name: 'Alpi' }];
+        const condivisa = await est.getDetail(scheda.link);
+        assert.deepEqual(Array.from(condivisa.chapters, c => c.url), [video]);
+        assert.match(condivisa.description, /Già nella lista condivisa/);
+    }
+});
+
+test('Gofile: vecchie azioni e cartelle non avviano né la condivisione né il lettore', async () => {
+    const memoria = new Map();
+    const est = caricaApi4('gofile', ambienteApi4(), memoria);
+    const chiamate = [];
+    est.pushSharedOnly = est.pushToRemote = est.client.get = async () => {
+        chiamate.push('operazione non prevista');
+    };
+    for (const voce of ['save:remote:Alpi135', 'save:remote:Alpi135:have', 'save:local:Alpi135']) {
+        await assert.rejects(est.getVideoList(voce), /Salva un link/);
+    }
+    for (const link of ['/d/Lago135', 'https://gofile.io/d/Lago135']) {
+        await assert.rejects(est.getVideoList(link), /cartella, non un video/);
+    }
+    assert.deepEqual(chiamate, []);
+    assert.equal(memoria.size, 0);
+});
+
+test('Gofile: salvataggio esplicito nelle impostazioni, nessun invio aprendo la scheda', async () => {
+    const memoria = new Map();
+    const est = caricaApi4('gofile', ambienteApi4(), memoria);
+    let invii = 0;
+    est.refreshRemote = async () => {};
+    est.pushToRemote = async () => {
+        invii++;
+        return true;
+    };
+    est.readOne = async () => ({
+        title: 'Alpi', rows: [{ type: 'folder', name: 'Lago', id: 'id-lago_135' }],
+    });
+    const campo = est.getSourcePreferences().find(p => p.key === est.addKey());
+    assert.match(campo.editTextPreference.title, /Salva un link/);
+    memoria.set(campo.key, 'https://gofile.io/d/id-lago_135 | Lago');
+    est.getSourcePreferences();
+    assert.deepEqual(JSON.parse(memoria.get('gofile_push_pending')), ['id-lago_135']);
+    const scheda = await est.getDetail('/d/Alpi135');
+    assert.equal(invii, 0);
+    assert.equal(scheda.chapters.length, 1);
+    assert.equal(scheda.chapters[0].kind, 'folder');
+    assert.equal(scheda.chapters[0].url, '/d/id-lago_135');
+    assert.deepEqual(JSON.parse(memoria.get('gofile_push_pending')), ['id-lago_135']);
+});
+
+test('Gofile: due livelli a richiesta, stessa scheda per percorso, link completo e vecchia cache', async () => {
+    const memoria = new Map(), visite = [];
+    const dati = {
+        Alpi135: [{ type: 'folder', id: 'id-lago', code: 'Lago135', name: 'Lago' }],
+        Lago135: [{ type: 'folder', id: 'id-monte_135', name: 'Monte', videoCount: 1 }],
+        'id-monte_135': [{ type: 'file', name: 'Primo.mp4', dl: 'https://store1.gofile.io/download/web/primo/Primo.mp4' }],
+    };
+    function istanza() {
+        const motore = carica('gofile', false, memoria);
+        motore.mangayomi = ambienteApi4();
+        motore.est.refreshRemote = async () => {};
+        motore.evaluateJavascriptViaWebview = async url => {
+            const codice = url.split('/').pop();
+            visite.push(codice);
+            return JSON.stringify({ title: 'Archivio', rows: dati[codice] });
+        };
+        return motore.est;
+    }
+    const est = istanza();
+    const radice = await est.getDetail('/d/Alpi135');
+    assert.deepEqual(visite, ['Alpi135']);
+    assert.equal(radice.chapters.length, 1);
+    const lago = radice.chapters[0];
+    assert.equal(lago.id, 'gf:folder:id-lago');
+    assert.equal(lago.url, '/d/Lago135');
+    const cache = est.filesMap();
+    cache.Alpi135.subfolders[0].url = 'https://gofile.io/d/Lago135';
+    memoria.set('gofile_folder_files', JSON.stringify(cache));
+    const riaperta = await istanza().getDetail(radice.link);
+    assert.equal(riaperta.chapters[0].url, lago.url);
+    assert.equal(riaperta.chapters[0].id, lago.id);
+    assert.deepEqual(visite, ['Alpi135']);
+    const figlia = await istanza().getDetail(lago.url);
+    assert.equal(figlia.link, lago.url);
+    assert.deepEqual(visite, ['Alpi135', 'Lago135']);
+    const nipote = figlia.chapters[0];
+    assert.equal(nipote.videoCount, 1);
+    assert.equal(nipote.url, '/d/id-monte_135');
+    const ultima = await istanza().getDetail(nipote.url);
+    assert.equal(ultima.link, nipote.url);
+    assert.equal(ultima.chapters.length, 1);
+    assert.equal(ultima.chapters[0].id, 'gf:primo');
+    const vecchioLink = await istanza().getDetail('https://gofile.io/d/Lago135');
+    assert.equal(vecchioLink.link, lago.url);
+    assert.equal(vecchioLink.chapters[0].id, nipote.id);
+    assert.deepEqual(visite, ['Alpi135', 'Lago135', 'id-monte_135']);
 });
 
 test('Gofile: una WebView vuota non genera quattro letture e non salva una cartella vuota', async () => {

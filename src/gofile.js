@@ -8,7 +8,7 @@ const mangayomiSources = [
         "typeSource": "single",
         "isNsfw": true,
         "itemType": 1,
-        "version": "2.8.1",
+        "version": "2.8.2",
         "dateFormat": "",
         "dateFormatLocale": "",
         "pkgPath": "anime/src/it/gofile.js",
@@ -77,7 +77,7 @@ const FILES_TTL = 6 * 3600000;
 const READ_V = 2;
 const VIDEO_EXT = /\.(mp4|mkv|webm|mov|m4v|avi|ts|m3u8)$/i;
 const UA = "Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.0 Mobile/15E148 Safari/604.1";
-const VERSION = "2.8.1";
+const VERSION = "2.8.2";
 
 // Anche quando l'API non risponde, conserva l'indirizzo della sottocartella
 // dalla riga già disegnata. Non seguire il link durante la lettura del padre.
@@ -637,7 +637,7 @@ class DefaultExtension extends MProvider {
         var out = [];
         var line = String(text || "").trim();
         if (!line) return out;
-        var links = line.match(/(?:https?:\/\/)?(?:www\.)?(?:gofile\.io\/d\/[A-Za-z0-9]+|bunkr+\.[a-z]{2,}\/[afvi]\/[A-Za-z0-9]+|turbo\.cr\/(?:a|v|d|embed)\/[A-Za-z0-9]+|filester\.[a-z]{2,}\/d\/[A-Za-z0-9]+|pixeldrain\.com\/[ul]\/[A-Za-z0-9]+|erome\.com\/a\/[A-Za-z0-9]+|[A-Za-z0-9.-]+\.[a-z]{2,}\/[^\s|?]*\?[^\s|]*\bem=[A-Za-z0-9+\/=_%-]+[^\s|]*)/gi) || [];
+        var links = line.match(/(?:https?:\/\/)?(?:www\.)?(?:gofile\.io\/d\/[A-Za-z0-9][A-Za-z0-9_-]*|bunkr+\.[a-z]{2,}\/[afvi]\/[A-Za-z0-9]+|turbo\.cr\/(?:a|v|d|embed)\/[A-Za-z0-9]+|filester\.[a-z]{2,}\/d\/[A-Za-z0-9]+|pixeldrain\.com\/[ul]\/[A-Za-z0-9]+|erome\.com\/a\/[A-Za-z0-9]+|[A-Za-z0-9.-]+\.[a-z]{2,}\/[^\s|?]*\?[^\s|]*\bem=[A-Za-z0-9+\/=_%-]+[^\s|]*)/gi) || [];
         // Più link insieme: il testo che resta (es. «… | Asuna») è il nome di tutti.
         if (links.length > 1) {
             var common = line;
@@ -721,7 +721,7 @@ class DefaultExtension extends MProvider {
                     return { code: c, name: l.name || "", line: this.linkUrl(c) + (l.name ? " | " + l.name : "") };
                 }, this);
                 this.writeStore(STORE_REMOTE_DEL, JSON.stringify(remoteOnly));
-                this.setPushStatus("Rimozione segnata (" + remoteOnly.length + "). La lista condivisa si aggiorna aprendo Popolari, Recenti o una scheda.");
+                this.setPushStatus("Rimozione segnata (" + remoteOnly.length + "). La lista condivisa si aggiorna aprendo Popolari, Recenti o la ricerca.");
             } else if (remoteOnly.length) {
                 this.setPushStatus("I link 🌐 restano nella lista condivisa: serve il token GitHub per toglierli.");
             }
@@ -1405,7 +1405,7 @@ class DefaultExtension extends MProvider {
             var name = this.repairUtf8(String(row.name || "").trim()) || child;
             if (this.blockedTitle(name)) continue;
             var folder = {
-                kind: "folder", name: name, url: this.linkUrl(child),
+                kind: "folder", name: name, url: this.cardPath(child),
                 id: "gf:folder:" + (valid.test(id) ? id : child),
             };
             var thumb = this.absHttp(row.img || row.thumbnailUrl || row.thumbnail);
@@ -2271,7 +2271,7 @@ class DefaultExtension extends MProvider {
 
     // Ogni campo è una stringa. dateUpload sono millisecondi in cifre.
     // Senza una data vera si usa adesso: 1600000000000 è il 13 settembre 2020
-    // e finiva su tutte le righe, anche quelle di salvataggio.
+    // e finiva su tutte le righe.
     chapterFields(name, url, thumb, ms) {
         var n = String(name || "Video").replace(/[\u200B-\u200F\u202A-\u202E\u2066-\u2069\uFEFF]/g, "").replace(/\s+/g, " ").trim();
         if (n.length > 56) n = n.slice(0, 53) + "...";
@@ -2303,8 +2303,9 @@ class DefaultExtension extends MProvider {
         var category = raw.match(/^(?:https?:\/\/gofile\.io)?\/bkcat\/([a-z0-9_-]+)\/?(?:[?#].*)?$/i);
         // Compatibilità con le vecchie raccolte di categoria già in libreria.
         if (category) return this.bkCategory(category[1]);
-        this.savedLinks(); // aggiorna le copie interne (URL della lista) prima di leggerla
-        try { await this.settleRemote(); } catch (e) {}
+        // La scheda può essere aperta anche in automatico: qui si legge la lista,
+        // senza eseguire gli invii in attesa delle preferenze.
+        this.savedLinks();
         // La lista condivisa non serve a disegnare gli episodi: si aggiorna dopo,
         // così la prima apertura non aspetta GitHub prima di leggere l'album.
         try { Promise.resolve(this.refreshRemote()).catch(function () {}); } catch (e) {}
@@ -2439,10 +2440,15 @@ class DefaultExtension extends MProvider {
             if (f.embState === "other") other = f.otherHost || "quel sito";
             if (this.hasApi("episodes") && Array.isArray(f.subfolders)) {
                 for (var folder of f.subfolders) {
-                    if (seenFolders.has(folder.id) || seenUrl[folder.url]) continue;
+                    // Nelle cache precedenti la riga aveva un URL assoluto, la scheda
+                    // un percorso relativo. Usa la stessa chiave senza riaprire la cartella.
+                    var child = this.codeOf(folder && folder.url);
+                    if (!child || child === codes[i]) continue;
+                    var path = this.cardPath(child);
+                    if (seenFolders.has(folder.id) || seenUrl[path]) continue;
                     seenFolders.add(folder.id);
-                    seenUrl[folder.url] = 1;
-                    folderRows.push(folder);
+                    seenUrl[path] = 1;
+                    folderRows.push(Object.assign({}, folder, { url: path }));
                     folders++;
                 }
             } else {
@@ -2482,11 +2488,6 @@ class DefaultExtension extends MProvider {
             }
         }
         chapters.reverse();
-        if (codes.length === 1 && this.searchSaveKind(codes[0])) {
-            var saves = this.saveRows(codes[0]);
-            saves[0].dateUpload = String(Date.now() + 2000);
-            chapters = saves.concat(chapters);
-        }
         // Non invertire le cartelle e non includerle nella numerazione dei video.
         if (folderRows.length) chapters = folderRows.concat(chapters);
 
@@ -2522,6 +2523,12 @@ class DefaultExtension extends MProvider {
         else if (problem) lines.push(problem);
         if (!videos && !problem && !gone && !Object.keys(fm).some(function (c) { return codes.indexOf(c) !== -1; })) {
             lines = ["Nessun file trovato. La cartella può essere vuota o scaduta."];
+        }
+        // Il lettore e i download automatici possono aprire qualsiasi episodio.
+        // Il link è solo testo selezionabile: si salva dalle impostazioni di Gofile.
+        if (codes.length === 1 && (videos || folders) && !this.isEmbed(codes[0])) {
+            if (this.inShared(codes[0])) lines.push("Già nella lista condivisa.");
+            else if (this.hasApi("episodes")) lines.push("Impostazioni → Salva un link:\n" + this.linkUrl(codes[0]));
         }
         var hasGf = (this._steps || []).some(function (s) { return String(s).indexOf("gf-") === 0; });
         var description = lines.join("\n");
@@ -2673,27 +2680,6 @@ class DefaultExtension extends MProvider {
         return false;
     }
 
-    saveTitle(code) {
-        var t = this.customName(code) || "";
-        if (!t) {
-            var f = this.filesMap()[code];
-            t = (f && f.title) || "";
-            if (/non trovata/.test(t)) t = "";
-        }
-        if (!t) {
-            var info = this.infoMap()[code];
-            t = (info && info.name) || "";
-        }
-        return String(t || "").replace(/\s+/g, " ").trim().slice(0, 60);
-    }
-
-    // Una riga sola: la lista condivisa. Il salvataggio sul telefono non ha più una schermata.
-    saveRows(code) {
-        var remote = this.inShared(code);
-        var name = remote ? "✓ Già nella lista condivisa" : "🌐 Salva nella lista condivisa";
-        return [this.chapterFields(name, "save:remote:" + code + (remote ? ":have" : ""), "", Date.now())];
-    }
-
     addLocalLink(code, name) {
         var links = this.readJson(STORE_LINKS, []);
         for (var i = 0; i < links.length; i++) if (links[i].code === code) return false;
@@ -2703,54 +2689,15 @@ class DefaultExtension extends MProvider {
         return true;
     }
 
-    // Scrive solo il file GitHub. Il link non resta (e non viene tolto) dal telefono:
-    // pushAttempt lo cerca tra i link locali e poi lo toglie, quindi si presta una
-    // copia e alla fine si rimette l'elenco di prima.
-    async pushSharedOnly(code, name) {
-        if (!this.remoteToken()) throw new Error("Serve il token nelle impostazioni");
-        var prev = this.readStore(STORE_LINKS);
-        var links = this.readJson(STORE_LINKS, []);
-        var copy = [], found = false;
-        for (var i = 0; i < links.length; i++) {
-            var l = links[i];
-            if (l.code === code) { found = true; copy.push({ code: l.code, name: name || l.name || "" }); }
-            else copy.push({ code: l.code, name: l.name || "" });
-        }
-        if (!found) copy.push({ code: code, name: name || "" });
-        this.writeStore(STORE_LINKS, JSON.stringify(copy));
-        this._linksMemo = { at: Date.now(), list: copy };
-        var ok = false;
-        try { ok = await this.pushToRemote([code]); }
-        finally {
-            this.writeStore(STORE_LINKS, prev || "[]");
-            this._linksMemo = null;
-        }
-        var st = String(this.pushStatus() || "");
-        var tok = this.remoteToken();
-        if (tok && st.indexOf(tok) !== -1) st = st.split(tok).join("");
-        if (!ok) throw new Error(st || "GitHub non ha accettato la scrittura.");
-        if (/già nella lista/.test(st)) throw new Error("È già nella lista condivisa: lo trovi in Recenti");
-        this.setPushStatus("Aggiunto alla lista condivisa.");
-    }
-
-    async runSave(spec) {
-        var have = /:have$/.test(spec);
-        var body = have ? String(spec).slice(0, -5) : String(spec);
-        var colon = body.indexOf(":");
-        var kind = colon < 0 ? "" : body.slice(0, colon);
-        var code = colon < 0 ? "" : body.slice(colon + 1);
-        if (!code) throw new Error("Salvataggio non riuscito.");
-        if (kind === "local" || kind === "remote") {
-            if (have || this.inShared(code)) throw new Error("È già nella lista condivisa: lo trovi in Recenti");
-            await this.pushSharedOnly(code, this.saveTitle(code));
-            throw new Error("✅ Aggiunto alla lista condivisa: lo trovi in Recenti");
-        }
-        throw new Error("Salvataggio non riuscito.");
-    }
-
     async getVideoList(url) {
         var file = String(url);
-        if (file.indexOf("save:") === 0) return this.runSave(file.slice(5));
+        // Le vecchie righe possono restare nella libreria dopo l'aggiornamento.
+        if (/^save:/i.test(file)) {
+            throw new Error("Gofile: questa voce non è un video. Usa «Salva un link» nelle impostazioni di Gofile.");
+        }
+        if (/^(?:https?:\/\/(?:www\.)?gofile\.io)?\/d\//i.test(file)) {
+            throw new Error("Gofile: è una cartella, non un video. Aprila dall’elenco della scheda.");
+        }
         if (file.indexOf("bunkr:") === 0) return this.bunkrVideo(file.slice(6));
         if (file.indexOf("embed:") === 0) return this.embedVideo(file.slice(6));
         if (file.indexOf("filester:") === 0) return this.filesterVideo(file.slice(9));
