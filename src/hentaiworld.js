@@ -8,7 +8,7 @@ const mangayomiSources = [
         "typeSource": "single",
         "isNsfw": true,
         "itemType": 1,
-        "version": "2.9.3",
+        "version": "2.9.4",
         "dateFormat": "",
         "dateFormatLocale": "",
         "pkgPath": "anime/src/it/hentaiworld.js",
@@ -103,6 +103,11 @@ class DefaultExtension extends MProvider {
         var v = this.getPreference(PREF_BASE);
         if (!v || !v.length || v.indexOf("hentaiworld.to") !== -1) v = DEFAULT_BASE;
         return v.replace(/\/+$/, "");
+    }
+
+    getImageHeaders(url) {
+        if (!this.hasApi("imageHeaders") || !/^https:\/\/cdn\.hentaiworld\.me\//i.test(String(url || ""))) return {};
+        return { "User-Agent": UA, "Referer": DEFAULT_BASE + "/" };
     }
 
     headers(referer) {

@@ -108,6 +108,21 @@ test("Chaturbate: le seguite non includono altre stanze e una verifica vera ferm
     assert.equal(richieste, 1);
 });
 
+test("HentaiWorld: intestazioni immagini solo per il CDN della sorgente con API immagini", () => {
+    const motore = carica("hentaiworld");
+    const { est, meta } = motore;
+    const cdn = "https://cdn.hentaiworld.me/";
+    assert.equal(Object.keys(est.getImageHeaders(cdn)).length, 0);
+    motore.mangayomi = { has: nome => nome === "imageHeaders" };
+    const h = est.getImageHeaders(cdn);
+    assert.equal(h.Referer, meta.baseUrl + "/");
+    assert.equal(h["User-Agent"], est.headers()["User-Agent"]);
+    assert.deepEqual(Object.keys(h).sort(), ["Referer", "User-Agent"]);
+    for (const url of ["", "https://example.org/", "https://cdn.hentaiworld.me.example.org/", "http://cdn.hentaiworld.me/"]) {
+        assert.equal(Object.keys(est.getImageHeaders(url)).length, 0);
+    }
+});
+
 test("PMVHaven: massima di default, qualità salvata e varianti mancanti", async () => {
     const memoria = new Map();
     const { est } = carica("pmvhaven", false, memoria);
