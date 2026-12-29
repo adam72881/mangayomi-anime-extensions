@@ -1780,6 +1780,7 @@ test('LiveCamRips: distingue problemi DNS, TLS, rete e risposta del server senza
 test("API 4: Popolari e Recenti inoltrano la scelta in tutte le sorgenti", async () => {
     const casi = {
         animeworld: ["Ordine", "1"],
+        animesaturn: ["Ordine", "az"],
         gofile: ["Cosa cerco", "gofile-feed"],
         iwara: ["Ordine", "views"],
         livecamrips: ["Iniziale del profilo", "A"],

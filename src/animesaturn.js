@@ -8,7 +8,7 @@ const mangayomiSources = [
         "typeSource": "single",
         "isNsfw": false,
         "itemType": 1,
-        "version": "1.0.3",
+        "version": "1.0.4",
         "dateFormat": "",
         "dateFormatLocale": "",
         "pkgPath": "anime/src/it/animesaturn.js",
@@ -875,7 +875,8 @@ class DefaultExtension extends MProvider {
     // Una serie nuova entra quando esce il suo episodio. /newest sono le
     // schede appena messe in catalogo, anche di anime vecchi, e non è questo
     // ordine. Una serie compare una volta, anche nelle pagine dopo.
-    async getLatestUpdates(page) {
+    async getLatestUpdates(page, filters) {
+        if (this.activeFilters(filters)) return this.search("", page, filters);
         var n = Math.max(1, parseInt(page, 10) || 1);
         var res = await this.client.get(this.getBaseUrl() + "/api/home/episodes?page=" + n);
         if (!res || res.statusCode >= 400) {
