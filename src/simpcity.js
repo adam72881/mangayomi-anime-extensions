@@ -8,7 +8,7 @@ const mangayomiSources = [
         "typeSource": "single",
         "isNsfw": true,
         "itemType": 1,
-        "version": "1.5.0",
+        "version": "1.5.1",
         "dateFormat": "",
         "dateFormatLocale": "",
         "pkgPath": "anime/src/it/simpcity.js",
@@ -197,8 +197,14 @@ class DefaultExtension extends MProvider {
             }
         }
         var verification = "SimpCity richiede un controllo aggiuntivo. Completa la verifica sul sito prima di riprovare.";
+        // La build 135 mostra la verifica solo se riceve questo codice. La pagina
+        // deve essere quella ufficiale, mai un indirizzo contenuto nella risposta.
+        if (!this.onTv() && this.hasApi("login", 135) && this.hasApi("webview", 135)) {
+            verification = "NEEDS_USER_VERIFICATION " + BASE + "/login " + verification;
+        }
         async function send(path, body) {
             await self.waitForum();
+            var stage = body ? "invio del modulo" : (path === "/" ? "conferma dell’accesso" : "apertura del modulo");
             var headers = self.getHeaders();
             headers.Accept = "text/html,application/xhtml+xml";
             if (cookieHeader()) headers.Cookie = cookieHeader();
@@ -213,11 +219,15 @@ class DefaultExtension extends MProvider {
                     : await client.get(BASE + path, headers, 9000, { retry: false });
             } catch (e) {
                 var response = e && (e.response || e);
-                if (Number(response && (response.statusCode || response.status)) === 429) throw self.pauseForum(response);
-                if (/cloudflare (?:verification required|browser check)/i.test(String(e && e.message || e))) {
+                var failure = Number(response && (response.statusCode || response.status)) || 0;
+                var reason = String(e && e.message || e);
+                if (failure === 429) throw self.pauseForum(response);
+                if (/cloudflare (?:verification required|browser check)|NEEDS_USER_VERIFICATION/i.test(reason)) {
                     throw new Error(verification);
                 }
-                throw new Error("SimpCity: connessione non riuscita durante l’accesso.");
+                if (/timeout|timed out/i.test(reason)) throw new Error("SimpCity: timeout durante la fase di " + stage + ".");
+                if (failure < 400) throw new Error("SimpCity: connessione non riuscita durante la fase di " + stage + ".");
+                res = response;
             }
             var status = Number(res && (res.statusCode || res.status)) || 0;
             var html = String(res && res.body || "");
@@ -226,8 +236,15 @@ class DefaultExtension extends MProvider {
                 /<title[^>]*>\s*(?:Just a moment|Attention Required)|data-template=["'](?:login_two_step|captcha)/i.test(html)) {
                 throw new Error(verification);
             }
-            if (status === 401) throw new Error("LOGIN_FAILED");
-            if (status < 200 || status >= 400) throw new Error("SimpCity: accesso non disponibile" + (status ? " (HTTP " + status + ")." : "."));
+            if (status === 401 && body) throw new Error("LOGIN_FAILED");
+            if (status < 200 || status >= 400) {
+                var message = "SimpCity: errore durante la fase di " + stage + (status ? " (HTTP " + status + ")." : ".");
+                if (!body && path !== "/") message += " Nome utente e password non sono stati inviati.";
+                // Il messaggio breve dell’app può essere generico: nel registro
+                // riportare solo la fase e lo stato, mai credenziali, URL o cookie.
+                if (typeof console !== "undefined" && typeof console.warn === "function") console.warn(message);
+                throw new Error(message);
+            }
             updateCookies(res.headers);
             if (status < 300) return { html: html };
             var to = self.forumPath(self.headerOf(res, "location"));

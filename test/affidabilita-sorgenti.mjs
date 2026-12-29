@@ -1797,6 +1797,7 @@ test("API 4: Popolari e Recenti inoltrano la scelta in tutte le sorgenti", async
         rule34video: ["Sezione", "votati"],
         noodlemagazine: ["Ordine", "week"],
         pervertium: ["Ordine", "latest"],
+        simpcity: ["Navigazione", "latest"],
         livecamrips: ["Iniziale del profilo", "A"],
         asian: ["Fonte", "korz"],
         xchina: ["Sezione", "cn"],
@@ -1915,4 +1916,29 @@ test("PMVHaven: profilo senza accesso, limite HTTP e interruzione parziale non s
     await assert.rejects(est.getPopular(1, filtri), /HTTP 502/);
     risposte = [sessione, { statusCode: 200, body: { favorites: [{ _id: "A", title: "Prova" }] } }, { statusCode: 503 }];
     assert.equal((await est.getLatestUpdates(1, filtri)).list[0].link, "A");
+});
+
+test("SimpCity: distingue verifica interattiva, modulo rifiutato e credenziali respinte", async () => {
+    const verifica = { statusCode: 403, headers: { "cf-mitigated": "challenge" } };
+    const controllo = accessoFittizio("simpcity", [verifica]);
+    await assert.rejects(controllo.est.login(campiDemo), /NEEDS_USER_VERIFICATION https:\/\/simpcity\.cr\/login\s/);
+    assert.equal(controllo.richieste.length, 1);
+    const precedente = accessoFittizio("simpcity", [verifica]);
+    precedente.motore.mangayomi = ambienteApi4({ build: 134 });
+    await assert.rejects(precedente.est.login(campiDemo), e => /verifica/.test(e.message) && !/NEEDS_USER_VERIFICATION/.test(e.message));
+    const negato = accessoFittizio("simpcity", [{ statusCode: 403, body: "Accesso negato" }]);
+    const registro = [];
+    negato.motore.console = { warn: riga => registro.push(riga) };
+    await assert.rejects(negato.est.login(campiDemo), e => {
+        assert.match(e.message, /apertura del modulo.*HTTP 403.*non sono stati inviati/);
+        assert.doesNotMatch(e.message, /NEEDS_USER_VERIFICATION|LOGIN_FAILED/);
+        return true;
+    });
+    assert.deepEqual(negato.richieste.map(r => r.method), ["GET"]);
+    assert.equal(registro.length, 1);
+    assert.match(registro[0], /SimpCity.*HTTP 403/);
+    assert.ok(!registro[0].includes(campiDemo.password) && !registro[0].includes(campiDemo.username.trim()));
+    const accesso = accessoFittizio("simpcity", [moduloForum, { statusCode: 401 }]);
+    await assert.rejects(accesso.est.login(campiDemo), /LOGIN_FAILED/);
+    assert.deepEqual(accesso.richieste.map(r => r.method), ["GET", "POST"]);
 });
