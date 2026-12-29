@@ -8,7 +8,7 @@ const mangayomiSources = [
         "typeSource": "single",
         "isNsfw": true,
         "itemType": 1,
-        "version": "1.8.0",
+        "version": "1.8.1",
         "dateFormat": "",
         "dateFormatLocale": "",
         "pkgPath": "anime/src/it/pmvhaven.js",
@@ -228,9 +228,17 @@ var CJK_BLOCK = new RegExp([
 ].join("|"), "i");
 
 class DefaultExtension extends MProvider {
-    hasApi(name) {
-        return typeof mangayomi !== "undefined" && !!mangayomi &&
-            typeof mangayomi.has === "function" && mangayomi.has(name);
+    hasApi(name, minBuild) {
+        if (typeof mangayomi === "undefined" || !mangayomi ||
+            typeof mangayomi.has !== "function" || !mangayomi.has(name)) return false;
+        // Le build precedenti espongono gli stessi flag ma non tutte le correzioni.
+        return !minBuild || (/^\d+$/.test(String(mangayomi.build)) && Number(mangayomi.build) >= minBuild);
+    }
+
+    filteredList(filters) {
+        return this.hasApi("filtersOnLists", 135) && Array.isArray(filters) && filters.some(function (item) {
+            return item && item.type_name === "SelectFilter" && Number(item.state) > 0;
+        });
     }
 
     constructor() {
@@ -484,9 +492,14 @@ class DefaultExtension extends MProvider {
     // Mangayomi rimuove la sessione e le credenziali dal proprio archivio sicuro.
     async logout() {}
 
-    async currentUser() {
+    async currentUser(required) {
         var session = null;
-        try { session = await this.api("/api/auth/session"); } catch (e) {}
+        try {
+            session = await this.api("/api/auth/session");
+        } catch (e) {
+            if (required && e && e.status === 401) throw new Error("NOT_LOGGED_IN: " + LOGIN_HINT);
+            if (required) throw e;
+        }
         var user = session && (session.user || (session.data && session.data.user));
         return user && (user.id || user._id) ? user : null;
     }
@@ -505,8 +518,12 @@ class DefaultExtension extends MProvider {
     async api(path) {
         var res = await this.client.get(this.getBaseUrl() + path, this.headers());
         var code = Number(res && (res.statusCode || res.status)) || 0;
-        if (code === 429) throw new Error("PMVHaven: troppe richieste (HTTP 429). Riprova più tardi.");
-        if (code >= 400) throw new Error("PMVHaven ha risposto con errore HTTP " + code + ".");
+        if (code >= 400) {
+            var error = new Error(code === 429 ? "PMVHaven: troppe richieste (HTTP 429). Riprova più tardi."
+                : "PMVHaven ha risposto con errore HTTP " + code + ".");
+            error.status = code;
+            throw error;
+        }
         if (res && res.body && typeof res.body === "object") return res.body;
         try {
             return JSON.parse(String(res && res.body || ""));
@@ -670,7 +687,8 @@ class DefaultExtension extends MProvider {
         return this.api(path + join + "page=" + n2);
     }
 
-    async getPopular(page) {
+    async getPopular(page, filters) {
+        if (this.filteredList(filters)) return this.search("", page, filters);
         if (!this.surpriseOn()) return this.toList(await this.api("/api/videos?sort=-views&page=" + page));
         var prev = this.savedPopular();
         var pick = page > 1 && prev ? prev : this.rollPopular(prev);
@@ -678,7 +696,8 @@ class DefaultExtension extends MProvider {
         return this.toList(await this.loadPopular(pick, page));
     }
 
-    async getLatestUpdates(page) {
+    async getLatestUpdates(page, filters) {
+        if (this.filteredList(filters)) return this.search("", page, filters);
         return this.toList(await this.api("/api/videos?sort=-uploadDate&page=" + page));
     }
 
@@ -769,19 +788,27 @@ class DefaultExtension extends MProvider {
     }
 
     async myProfile(page) {
-        var user = await this.currentUser();
+        var user = await this.currentUser(true);
         var id = user && (user.id || user._id);
         if (!id) return this.loginItem();
 
+        // Una lista accessibile resta utile se l'altra non risponde. Non scambiare
+        // due errori per un profilo vuoto e non insistere dopo un limite del sito.
+        var failed = null;
+        function profileFailure(e) {
+            if (e.status === 429) throw e;
+            if (e.status === 401) throw new Error("NOT_LOGGED_IN: " + LOGIN_HINT);
+            if (!failed) failed = e;
+        }
         var favJson = {};
         var postJson = {};
         try {
             // La scheda Preferiti del profilo chiama /api/users/{id}/favorites, non /api/user/favorites.
             favJson = await this.api("/api/users/" + encodeURIComponent(id) + "/favorites?page=1&limit=50&sortBy=added&sortOrder=desc");
-        } catch (e1) {}
+        } catch (e1) { profileFailure(e1); }
         try {
             postJson = await this.api("/api/users/" + encodeURIComponent(id) + "/posts?page=1&limit=50");
-        } catch (e2) {}
+        } catch (e2) { profileFailure(e2); }
 
         var byId = {};
         var favs = favJson.favorites || favJson.videos || favJson.items || [];
@@ -823,6 +850,7 @@ class DefaultExtension extends MProvider {
         }
         var rows = [];
         for (var key in byId) rows.push(byId[key]);
+        if (!rows.length && failed) throw failed;
         rows.sort(function (a, b) { return b.at - a.at; });
         var size = 24;
         var start = (page > 1 ? page - 1 : 0) * size;

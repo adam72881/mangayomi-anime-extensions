@@ -1784,6 +1784,7 @@ test("API 4: Popolari e Recenti inoltrano la scelta in tutte le sorgenti", async
         hentaisaturn: ["Ordine", "az"],
         hentaiworld: ["Ordine", "a-z"],
         hypnotube: ["Tipo", "playlist"],
+        pmvhaven: ["Tipo", "profile"],
         gofile: ["Cosa cerco", "gofile-feed"],
         iwara: ["Ordine", "views"],
         livecamrips: ["Iniziale del profilo", "A"],
@@ -1830,6 +1831,7 @@ test("API 4: Popolari e Recenti inoltrano la scelta in tutte le sorgenti", async
 test("API 4: le liste ordinarie restano disponibili dopo Reset e sulle build senza filtri in elenco", () => {
     const nomi = [
         "hypnotube",
+        "pmvhaven",
     ];
     for (const nome of nomi) {
         const est = caricaApi4(nome);
@@ -1846,4 +1848,61 @@ test("API 4: le liste ordinarie restano disponibili dopo Reset e sulle build sen
         }
         assert.equal(carica(nome, true).est.filteredList(filtri), false, nome);
     }
+});
+
+test("PMVHaven: il profilo usa la sessione, mostra preferiti e repost e non sovrascrive Popolari e Recenti", async () => {
+    for (const metodo of ["getPopular", "getLatestUpdates"]) {
+        const memoria = new Map([["pmvhaven_surprise_popular", false]]);
+        const est = caricaApi4("pmvhaven", ambienteApi4(), memoria);
+        const richieste = [];
+        const video = { _id: "primo", title: "Video A" };
+        const altro = { _id: "secondo", title: "Video B" };
+        est.client.get = async url => {
+            const percorso = new URL(url).pathname;
+            richieste.push(percorso);
+            if (percorso === "/api/auth/session") return { statusCode: 200, body: { user: { id: "demo" } } };
+            if (percorso === "/api/users/demo/favorites") {
+                return { statusCode: 200, body: { favorites: [{ video, addedAt: 1000 }] } };
+            }
+            if (percorso === "/api/users/demo/posts") {
+                const posts = [
+                    { isRepost: true, videoId: video, createdAt: 500 },
+                    { isRepost: true, videoId: altro, createdAt: 2000 },
+                ];
+                return { statusCode: 200, body: { posts } };
+            }
+            assert.equal(percorso, "/api/videos");
+            const ordine = metodo === "getPopular" ? "-views" : "-uploadDate";
+            assert.equal(new URL(url).searchParams.get("sort"), ordine);
+            return { statusCode: 200, body: { videos: [{ _id: "catalogo", title: "Catalogo" }] } };
+        };
+        const filtri = est.getFilterList();
+        scegliBk(filtri, "Tipo", "profile");
+        const risposta = await est[metodo](1, filtri);
+        assert.deepEqual(Array.from(risposta.list, v => v.link), ["secondo", "primo"]);
+        assert.equal(risposta.hasNextPage, false);
+        assert.deepEqual(richieste, ["/api/auth/session", "/api/users/demo/favorites", "/api/users/demo/posts"]);
+        const normale = await est[metodo](1, est.getFilterList());
+        assert.equal(normale.list[0].link, "catalogo");
+        assert.equal(richieste.length, 4);
+    }
+});
+
+test("PMVHaven: profilo senza accesso, limite HTTP e interruzione parziale non sono elenchi vuoti", async () => {
+    const est = caricaApi4("pmvhaven");
+    const filtri = est.getFilterList();
+    scegliBk(filtri, "Tipo", "profile");
+    est.client.get = async () => ({ statusCode: 200, body: { session: null, user: null } });
+    assert.equal((await est.getPopular(1, filtri)).list[0].link, "pmv:login");
+    est.client.get = async () => ({ statusCode: 503 });
+    await assert.rejects(est.getLatestUpdates(1, filtri), /HTTP 503/);
+    const sessione = { statusCode: 200, body: { user: { id: "demo" } } };
+    let risposte = [sessione, { statusCode: 429 }, { statusCode: 500 }];
+    est.client.get = async () => risposte.shift();
+    await assert.rejects(est.getPopular(1, filtri), /HTTP 429/);
+    assert.equal(risposte.length, 1);
+    risposte = [sessione, { statusCode: 502 }, { statusCode: 200, body: { posts: [] } }];
+    await assert.rejects(est.getPopular(1, filtri), /HTTP 502/);
+    risposte = [sessione, { statusCode: 200, body: { favorites: [{ _id: "A", title: "Prova" }] } }, { statusCode: 503 }];
+    assert.equal((await est.getLatestUpdates(1, filtri)).list[0].link, "A");
 });
