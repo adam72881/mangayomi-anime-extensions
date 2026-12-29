@@ -204,9 +204,9 @@ class DefaultExtension extends MProvider {
     }
 
     verification() {
-        if (this.hasApi("webview")) return new Error("XChina: il sito richiede una verifica interattiva non disponibile nell’app.");
+        if (this.hasApi("webview")) return new Error("XChina: completa la verifica del sito dalla notifica dell’app, se presente, poi riprova.");
         return new Error(this.isTV ? "XChina: il sito richiede una verifica nel browser, non disponibile su questa TV." :
-            "XChina: completa la verifica richiesta dall’app nella Webview e riprova.");
+            "XChina: verifica interattiva non disponibile nell’app. Apri il sito nel browser e completa la verifica.");
     }
 
     async waitFor(operation, step, limit) {
