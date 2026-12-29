@@ -8,7 +8,7 @@ const mangayomiSources = [
         "typeSource": "single",
         "isNsfw": true,
         "itemType": 1,
-        "version": "1.4.24",
+        "version": "1.4.25",
         "dateFormat": "",
         "dateFormatLocale": "",
         "pkgPath": "anime/src/it/linkuniversale.js",
@@ -756,9 +756,17 @@ function base64Decode(input) {
 }
 
 class DefaultExtension extends MProvider {
-    hasApi(name) {
-        return typeof mangayomi !== "undefined" && !!mangayomi &&
-            typeof mangayomi.has === "function" && mangayomi.has(name);
+    hasApi(name, minBuild) {
+        if (typeof mangayomi === "undefined" || !mangayomi ||
+            typeof mangayomi.has !== "function" || !mangayomi.has(name)) return false;
+        // Le build precedenti espongono gli stessi flag ma non tutte le correzioni.
+        return !minBuild || (/^\d+$/.test(String(mangayomi.build)) && Number(mangayomi.build) >= minBuild);
+    }
+
+    filteredList(filters) {
+        return this.hasApi("filtersOnLists", 135) && Array.isArray(filters) && filters.some(function (item) {
+            return item && item.type_name === "SelectFilter" && Number(item.state) > 0;
+        });
     }
 
     constructor() {
@@ -1422,11 +1430,13 @@ class DefaultExtension extends MProvider {
         throw new Error("Il sito non ha finito di caricare in " + Math.round(ms / 1000) + " secondi (" + (parts.join("; ") || "nessuna risposta") + "). Tocca Riprova o mandami questo messaggio.");
     }
 
-    async getPopular(page) {
+    async getPopular(page, filters) {
+        if (this.filteredList(filters)) return this.search("", page, filters);
         return tagList(await this.timed(this.sectionListing("popular", page)), this.sites()[0] || "");
     }
 
-    async getLatestUpdates(page) {
+    async getLatestUpdates(page, filters) {
+        if (this.filteredList(filters)) return this.search("", page, filters);
         return tagList(await this.timed(this.sectionListing("latest", page)), this.sites()[0] || "");
     }
 
