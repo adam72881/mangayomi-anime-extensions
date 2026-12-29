@@ -8,7 +8,7 @@ const mangayomiSources = [
         "typeSource": "single",
         "isNsfw": true,
         "itemType": 1,
-        "version": "1.0.2",
+        "version": "1.0.3",
         "dateFormat": "",
         "dateFormatLocale": "",
         "pkgPath": "anime/src/it/pandatv.js",
@@ -240,6 +240,11 @@ function cardOf(item) {
 }
 
 class DefaultExtension extends MProvider {
+    hasApi(name) {
+        return typeof mangayomi !== "undefined" && !!mangayomi &&
+            typeof mangayomi.has === "function" && mangayomi.has(name);
+    }
+
     constructor() {
         super();
         this.client = new Client();
@@ -530,18 +535,27 @@ class DefaultExtension extends MProvider {
         var blocked = isBlocked(play);
         var offline = !blocked && !reason && isOffline(play);
         if (!offline && !reason && !blocked && play.result === true && media.isLive !== true && !playlistUrl(play)) offline = true;
-        var recording = media.liveType === "rec" || media.onAirType === "rec" || (room.known && (room.known.liveType === "rec" || room.known.onAirType === "rec"));
+        var native = this.hasApi("episodes");
+        // Un tipo esplicito della risposta corrente prevale sulla vecchia anteprima.
+        var origin = media.liveType || media.onAirType ? media : room.known || {};
+        var recording = origin.liveType === "rec" || origin.onAirType === "rec";
         var listedLive = !!(room.known && room.known.isLive === true);
         var live = !reason && !offline && (media.isLive === true || listedLive || (!!playlistUrl(play) && play.result !== false));
+        var ended = !!(play.errorData && play.errorData.code === "castEnd") || /종료된 방송/.test(String(play.message || ""));
+        if (native) {
+            live = !blocked && !reason && !offline && play.result !== false && (media.isLive === true || !!playlistUrl(play));
+        }
         var lines = [];
         if (reason) lines.push(lockedMessage(reason, room.nick));
+        else if (native && ended) lines.push("La trasmissione è terminata.");
         else if (offline) lines.push(room.nick + " non è in diretta adesso.");
         else if (blocked && listedLive) lines.push("È in elenco, ma PandaTV ha bloccato questa rete e non dà il video. Da un'altra connessione si può riprovare.");
         else if (blocked) lines.push("PandaTV ha bloccato questa rete e non ha dato lo stato della diretta. Da un'altra connessione si può riprovare.");
+        else if (native && !live) lines.push("Lo stato della trasmissione non è disponibile.");
         else if (recording) lines.push("Registrazione in onda, non una diretta dal vivo.");
         else lines.push("In diretta adesso");
         if (room.title && room.title !== room.nick) lines.push(room.title);
-        if (media.user != null) lines.push(media.user + " spettatori");
+        if (media.user != null && (live || !native)) lines.push(media.user + " spettatori");
         lines.push(categoryName(media.category));
         lines.push(room.nick + " (" + userId + ")");
         if (room.info.channelDesc) lines.push(String(room.info.channelDesc).trim());
@@ -564,12 +578,25 @@ class DefaultExtension extends MProvider {
         else if (!blocked && recording) chapterName = "Registrazione";
         var image = media.ivsThumbnail || media.thumbUrl || room.info.thumbUrl || "";
         var chapter = { name: chapterName, url: "/play/" + userId };
+        if (native) {
+            chapter.kind = recording && live ? "video" : "live";
+            if (reason === "password") chapter.name = "Protetta da password";
+            else if (reason === "solo fan") chapter.name = "Solo fan";
+            else if (reason === "a pagamento") chapter.name = "A pagamento";
+            else if (reason === "19+") chapter.name = "Verifica dell’età richiesta";
+            else if (reason) chapter.name = "Accesso richiesto";
+            else if (blocked) chapter.name = "Non disponibile";
+            else if (ended) chapter.name = "Diretta terminata";
+            else if (offline) chapter.name = "Offline";
+            else if (!live) chapter.name = "Stato non disponibile";
+        }
+        if (this.hasApi("stableEpisodeIds")) chapter.id = "panda:" + userId;
         if (image) chapter.thumbnailUrl = image;
         return {
             name: room.title || room.nick,
             imageUrl: image,
             link: "/play/" + userId,
-            description: lines.join("\n\n"),
+            description: lines.join(this.hasApi("episodes") ? "\n" : "\n\n"),
             genre: genre,
             author: room.nick,
             status: live && !reason ? 0 : 5,

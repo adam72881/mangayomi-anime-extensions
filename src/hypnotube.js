@@ -8,7 +8,7 @@ const mangayomiSources = [
         "typeSource": "single",
         "isNsfw": true,
         "itemType": 1,
-        "version": "1.4.7",
+        "version": "1.4.8",
         "dateFormat": "",
         "dateFormatLocale": "",
         "pkgPath": "anime/src/it/hypnotube.js",
@@ -197,6 +197,11 @@ const CHANNELS = [
 ];
 
 class DefaultExtension extends MProvider {
+    hasApi(name) {
+        return typeof mangayomi !== "undefined" && !!mangayomi &&
+            typeof mangayomi.has === "function" && mangayomi.has(name);
+    }
+
     constructor() {
         super();
         this.client = new Client();
@@ -534,6 +539,7 @@ class DefaultExtension extends MProvider {
                 imageUrl: imageUrl,
                 link: link,
                 _minutes: timeEl ? this.minutesOf(timeEl.text) : null,
+                _duration: timeEl && this.hasApi("episodes") ? String(timeEl.text || "").trim() : "",
             });
         }
         var next = doc.selectFirst('a[href*="page"]');
@@ -986,6 +992,12 @@ class DefaultExtension extends MProvider {
         return this.applyDuration(parsed, minMinutes);
     }
 
+    setVideoIdentity(chapter) {
+        if (!this.hasApi("stableEpisodeIds")) return;
+        var path = String(chapter.url || "").match(/\/video\/([^?#]+?)(?:\/)?(?:[?#]|$)/i);
+        if (path) chapter.id = "video:" + path[1];
+    }
+
     chapterThumb(ch, thumb) {
         if (typeof thumb !== "string") return ch;
         var s = thumb.trim();
@@ -1008,6 +1020,11 @@ class DefaultExtension extends MProvider {
                     url: parsed.list[i].link,
                 };
                 this.chapterThumb(ch, parsed.list[i].imageUrl);
+                if (this.hasApi("episodes")) {
+                    ch.name = parsed.list[i].name;
+                    if (parsed.list[i]._duration) ch.duration = parsed.list[i]._duration;
+                }
+                this.setVideoIdentity(ch);
                 chapters.push(ch);
             }
             return {
@@ -1033,7 +1050,7 @@ class DefaultExtension extends MProvider {
         var voteEl = doc.selectFirst("li.li-vote-percent");
         var vote = voteEl ? String(voteEl.text || "").trim() : "";
         var head = [];
-        if (duration) head.push("Durata " + duration);
+        if (duration && !this.hasApi("episodes")) head.push("Durata " + duration);
         if (vote) head.push("Voto " + (vote.indexOf("%") >= 0 ? vote : vote + "%"));
         if (views) head.push(this.formatCount(views) + " visualizzazioni");
         if (head.length) description = head.join(" · ") + "\n\n" + (description || "");
@@ -1057,6 +1074,11 @@ class DefaultExtension extends MProvider {
 
         var og = doc.selectFirst('meta[property="og:image"]');
         var chapter = { name: "Episodio 1", url: raw };
+        this.setVideoIdentity(chapter);
+        if (this.hasApi("episodes")) {
+            chapter.name = "Guarda";
+            if (duration) chapter.duration = duration;
+        }
         this.chapterThumb(chapter, og ? og.attr("content") : "");
         var detail = {
             link: raw,

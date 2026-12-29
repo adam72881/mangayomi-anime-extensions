@@ -8,7 +8,7 @@ const mangayomiSources = [
         "typeSource": "single",
         "isNsfw": true,
         "itemType": 1,
-        "version": "2.5.0",
+        "version": "2.6.0",
         "dateFormat": "",
         "dateFormatLocale": "",
         "pkgPath": "anime/src/it/gofile.js",
@@ -73,7 +73,7 @@ const FILES_TTL = 6 * 3600000;
 const READ_V = 2;
 const VIDEO_EXT = /\.(mp4|mkv|webm|mov|m4v|avi|ts|m3u8)$/i;
 const UA = "Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.0 Mobile/15E148 Safari/604.1";
-const VERSION = "2.5.0";
+const VERSION = "2.6.0";
 
 // La lista di una cartella la disegna il JavaScript di Gofile: la pagina si apre
 // nella WebView nascosta di Mangayomi, come nel browser, e lo script legge le righe.
@@ -381,6 +381,13 @@ function bkMoreScript() {
 }
 
 class DefaultExtension extends MProvider {
+    hasApi(name, minBuild) {
+        if (typeof mangayomi === "undefined" || !mangayomi ||
+            typeof mangayomi.has !== "function" || !mangayomi.has(name)) return false;
+        // Le build precedenti espongono gli stessi flag ma non tutte le correzioni.
+        return !minBuild || (/^\d+$/.test(String(mangayomi.build)) && Number(mangayomi.build) >= minBuild);
+    }
+
     constructor() {
         super();
         this.client = new Client();
@@ -1863,7 +1870,17 @@ class DefaultExtension extends MProvider {
     // Popolari: gli album più recenti di tutti i servizi, alternati. Non aspetta
     // il più lento: appena due hanno risposto, la pagina si apre. La lista
     // condivisa si aggiorna in sottofondo e non trattiene la schermata.
-    async getPopular(page) {
+    // I filtri predefiniti non cambiano la Home né la lista condivisa in Recenti.
+    useListingFilters(filters) {
+        if (!this.hasApi("filtersOnLists") || !Array.isArray(filters)) return false;
+        if (this.selectValue(filters, BK_CATEGORY_FILTER) || this.selectValue(filters, "Bunkr Search · vista")) return true;
+        // Su build precedenti alla 135 la cache delle liste non distingue le selezioni.
+        return this.hasApi("filtersOnLists", 135) &&
+            (this.searchMode(filters) !== "all" || !!this.selectValue(filters, "Consigliati"));
+    }
+
+    async getPopular(page, filters) {
+        if (this.useListingFilters(filters)) return this.search("", page || 1, filters);
         page = page || 1;
         if (page <= 1) {
             this.fixOnce();
@@ -1923,7 +1940,9 @@ class DefaultExtension extends MProvider {
             if (r && r.list && r.list.length) any = true;
             if (r && r.hasNextPage) next = true;
         }
-        if (!any) throw new Error("Bunkr, Erome, findr e Gofile-douga non rispondono: forse sono bloccati dall'operatore");
+        if (!any) throw new Error(this.hasApi("http")
+            ? "Gofile: nessun servizio ha restituito album. Riprova o controlla Registro estensione."
+            : "Bunkr, Erome, findr e Gofile-douga non rispondono: forse sono bloccati dall'operatore");
         return { list: this.mixThree(lists), hasNextPage: next || pending };
     }
 
@@ -1963,7 +1982,8 @@ class DefaultExtension extends MProvider {
     }
 
     // Recenti: i link della lista condivisa (il documento).
-    async getLatestUpdates(page) {
+    async getLatestUpdates(page, filters) {
+        if (this.useListingFilters(filters)) return this.search("", page || 1, filters);
         if (page > 1) return { list: [], hasNextPage: false };
         this.fixOnce();
         try { this.savedLinks(); } catch (e) {}
@@ -2028,8 +2048,10 @@ class DefaultExtension extends MProvider {
     // Un link incollato si apre subito. Una parola cerca sul sito del filtro.
     // Testo vuoto o solo spazi: la home di quel filtro (ultimi album), non una lista vuota.
     async search(query, page, filters) {
-        try { await this.settleRemote(); } catch (e) {}
         var q = String(query == null ? "" : query).trim();
+        var section = this.selectValue(filters, BK_CATEGORY_FILTER) || this.selectValue(filters, "Bunkr Search · vista");
+        if (!q && section && this.hasApi("filtersOnLists")) return this.bkAlbumGrid(section, page || 1);
+        try { await this.settleRemote(); } catch (e) {}
         if (q && /gofile\.io|bunkr+\.|filester\.[a-z]{2,}|pixeldrain\.com|erome\.com|turbo\.cr|[?&]em=/i.test(q)) {
             var code = this.linkCode(q);
             if (code) return { list: [this.card(code)], hasNextPage: false };
@@ -2038,7 +2060,6 @@ class DefaultExtension extends MProvider {
         // Il filtro in basso è sufficiente da solo, anche con «Tutti».
         // Un link incollato ha comunque la precedenza. Non si mescolano i
         // Consigliati con le pagine della categoria scelta.
-        var section = this.selectValue(filters, BK_CATEGORY_FILTER) || this.selectValue(filters, "Bunkr Search · vista");
         if (section) return this.bkAlbumGrid(section, page || 1);
         if (mode === "bk-categories") {
             if (q) return this.bunkrTitleSearch(q, page || 1);
@@ -2148,13 +2169,22 @@ class DefaultExtension extends MProvider {
         if (n.length > 56) n = n.slice(0, 53) + "...";
         var img = this.absHttp(thumb);
         var when = ms > 0 ? ms : Date.now();
-        return {
+        var chapter = {
             name: n || "Video",
             url: String(url || ""),
             dateUpload: String(when),
             scanlator: "",
             thumbnailUrl: img || "",
         };
+        if (this.hasApi("stableEpisodeIds")) {
+            // Identità del file, mai l'URL firmato o la posizione nell'album.
+            var file = /^bunkr:https:\/\/[^/]+\/f\/([\w%-]+)(?:[?#]|$)/i.exec(chapter.url);
+            var direct = /^https:\/\/[^/]+\.gofile\.io\/download\/web\/([a-z0-9_-]+)\//i.exec(chapter.url);
+            if (file) chapter.id = "bk:" + file[1];
+            else if (direct) chapter.id = "gf:" + direct[1];
+            else if (/^(?:filester|pixeldrain|turbo):[a-z0-9_-]+$/i.test(chapter.url)) chapter.id = chapter.url;
+        }
+        return chapter;
     }
 
     // La scheda usa le liste ricordate. Si rileggono quelle mai lette o vecchie di più
@@ -2317,7 +2347,13 @@ class DefaultExtension extends MProvider {
                 seenUrl[epUrl] = 1;
                 videos++;
                 var when = v.t > 0 ? v.t : Date.now() - chapters.length * 1000;
-                chapters.push(this.chapterFields(epName, epUrl, v.img, when));
+                var chapter = this.chapterFields(epName, epUrl, v.img, when);
+                if (this.hasApi("episodes")) {
+                    var ext = /\.(mp4|mkv|webm|mov|m4v|avi|ts|m3u8)$/i.exec(v.n || "");
+                    if (ext) chapter.format = ext[1].toUpperCase();
+                    if (!(v.t > 0)) delete chapter.dateUpload;
+                }
+                chapters.push(chapter);
             }
         }
         chapters.reverse();
@@ -2349,8 +2385,13 @@ class DefaultExtension extends MProvider {
             lines = ["Nessun file trovato. La cartella può essere vuota o scaduta."];
         }
         var hasGf = (this._steps || []).some(function (s) { return String(s).indexOf("gf-") === 0; });
-        if (!videos || hasGf) lines.push(this.diagText());
-        var description = lines.join("\n") + "\n\n" + codes.map(this.linkUrl.bind(this)).join("\n") + "\n\nGofile " + VERSION;
+        var description = lines.join("\n");
+        if (!this.hasApi("episodes")) {
+            if (!videos || hasGf) lines.push(this.diagText());
+            description = lines.join("\n") + "\n\n" + codes.map(this.linkUrl.bind(this)).join("\n") + "\n\nGofile " + VERSION;
+        } else if (!videos && !problem && !gone && !folders && !cut && !other && !missingThumb) {
+            description = "Nessun video disponibile. Aggiorna la scheda per riprovare.";
+        }
 
         // Stesso filtro dei titoli, solo se il Bunkr non è già tra i link salvati
         // (Popolari o Recenti). Una scheda aperta dalla ricerca si ferma qui.
@@ -2589,12 +2630,29 @@ class DefaultExtension extends MProvider {
         }];
     }
 
-    getFilterList() {
+    // Il primo controllo della schermata è sincrono: una Promise qui nasconderebbe
+    // il pulsante Filtri. Solo il selettore aperto attende il catalogo aggiornato.
+    getFilterList(context) {
+        if (context && this.hasApi("filtersOnLists")) return this.openFilters(context);
+        return this.buildFilters();
+    }
+
+    async openFilters(context) {
+        var saved = this.bkSavedCatalog();
+        var unavailable = false;
+        if (!saved || !saved.at || Date.now() - saved.at > 300000) {
+            try {
+                await this.withTimeout(this.bkCatalog(true), saved ? 1500 : 8500);
+            } catch (e) {
+                unavailable = true;
+            }
+        }
+        return this.buildFilters(context.filters || [], unavailable);
+    }
+
+    buildFilters(previous, unavailable) {
         var categories = this.bkSectionOptions();
-        var hint = categories.length > 4
-            ? "Scegli una categoria e applica il filtro: vedrai gli album con le loro copertine. Non serve cambiare «Cosa cerco»."
-            : "Dopo il primo caricamento di Popolari, premi Reset nei filtri o riapri Gofile per vedere le categorie del sito.";
-        return [
+        var filters = [
             {
                 type_name: "SelectFilter",
                 name: "Cosa cerco",
@@ -2759,9 +2817,40 @@ class DefaultExtension extends MProvider {
                 state: 0,
                 values: categories,
             },
-            { type_name: "HeaderFilter", name: hint },
-            { type_name: "HeaderFilter", name: "Senza testo vedi gli ultimi album del filtro scelto. Con una parola cerchi. «Tutti» alterna Bunkr, Erome e findr. «Gofile-douga» sfoglia i video Gofile (non cerca per parola) e usa l'ordine qui sotto. «Consigliati»: in cima c’è Video estremi (anale estremo, fisting, dilatazioni, gaping, prolasso e il resto che è troppo), poi Prostitute (hooker, escort, prostitute, squillo e gli equivalenti), poi Album italiani, Album cinesi (semplificato e tradizionale), coreani, thai (Thailandia, Vietnam, Filippine, Indonesia, Malesia, Cambogia, Laos, Myanmar) e giapponesi, poi Sissy (sissy, femboy, 伪娘, 女装 e gli equivalenti), Esibizionismo cinese (titoli cinesi con 露出 o in pubblico) ed Esibizionismo (pubblico e all'aperto, senza titoli asiatici). Bunkr, Erome e findr insieme. Gli altri termini cercano con il motore impostato in «Cosa cerco» (Album su Bunkr, Tutti, findr…). Un link incollato si apre subito." },
         ];
+        if (!this.hasApi("filtersOnLists")) {
+            var hint = categories.length > 4
+                ? "Scegli una categoria e applica il filtro: vedrai gli album con le loro copertine. Non serve cambiare «Cosa cerco»."
+                : "Dopo il primo caricamento di Popolari, premi Reset nei filtri o riapri Gofile per vedere le categorie del sito.";
+            filters.push({ type_name: "HeaderFilter", name: hint });
+            filters.push({ type_name: "HeaderFilter", name: "Senza testo vedi gli ultimi album del filtro scelto. Con una parola cerchi. «Tutti» alterna Bunkr, Erome e findr. «Gofile-douga» sfoglia i video Gofile (non cerca per parola) e usa l'ordine qui sotto. «Consigliati»: in cima c’è Video estremi (anale estremo, fisting, dilatazioni, gaping, prolasso e il resto che è troppo), poi Prostitute (hooker, escort, prostitute, squillo e gli equivalenti), poi Album italiani, Album cinesi (semplificato e tradizionale), coreani, thai (Thailandia, Vietnam, Filippine, Indonesia, Malesia, Cambogia, Laos, Myanmar) e giapponesi, poi Sissy (sissy, femboy, 伪娘, 女装 e gli equivalenti), Esibizionismo cinese (titoli cinesi con 露出 o in pubblico) ed Esibizionismo (pubblico e all'aperto, senza titoli asiatici). Bunkr, Erome e findr insieme. Gli altri termini cercano con il motore impostato in «Cosa cerco» (Album su Bunkr, Tutti, findr…). Un link incollato si apre subito." });
+            return filters;
+        }
+
+        var category = filters.pop();
+        filters.splice(1, 0, category);
+        // Ripristina per valore, non per indice: il sito può riordinare le categorie.
+        for (var filter of filters) {
+            if (filter.type_name !== "SelectFilter") continue;
+            var selected = this.selectValue(previous, filter.name);
+            if (!selected) continue;
+            var position = filter.values.findIndex(function (entry) { return entry.value === selected; });
+            if (position >= 0) filter.state = position;
+        }
+        if (this.hasApi("dependentFilters")) {
+            var order = filters.find(function (item) { return item.name === "Ordine Gofile-douga"; });
+            var index = filters[0].values.findIndex(function (item) { return item.value === "douga"; });
+            if (order && index >= 0) {
+                order.dependsOn = filters[0].name;
+                order.showWhen = String(index);
+            }
+        }
+        if (unavailable || (previous && categories.length === 4)) {
+            filters.push({ type_name: "HeaderFilter", name: categories.length === 4
+                ? "Categorie non disponibili. Riapri Filtri per riprovare."
+                : "Categorie salvate. Aggiornamento non riuscito." });
+        }
+        return filters;
     }
 
     // Legge il valore scelto da un SelectFilter con un certo nome.
@@ -3144,7 +3233,9 @@ class DefaultExtension extends MProvider {
         page = Math.max(1, parseInt(page, 10) || 1);
         var mode = String(this.setting(BK_HOME_PREF) || "mixed");
         var catalog = null;
-        if (page === 1) {
+        // Con API 4 la richiesta è attesa nel selettore, non in un task
+        // che potrebbe essere interrotto alla chiusura di questa lista.
+        if (page === 1 && !this.hasApi("filtersOnLists")) {
             catalog = this.bkCatalog(true).catch(function () { return null; });
         }
         var albums;
@@ -3168,8 +3259,10 @@ class DefaultExtension extends MProvider {
     // senza fare richieste HTTP dalla costruzione dei filtri o delle preferenze.
     bkSavedCatalog() {
         var saved = this.readJson(BK_COVERS, null);
-        if (saved && Array.isArray(saved.items) && saved.items.length) return saved;
-        return this._bkCatalog || null;
+        // Una scrittura di SharedPreferences può essere ancora in coda.
+        var local = this._bkCatalog;
+        if (!saved || !Array.isArray(saved.items) || !saved.items.length) return local || null;
+        return local && local.at >= (Number(saved.at) || 0) ? local : saved;
     }
 
     bkSectionOptions() {
@@ -3182,6 +3275,7 @@ class DefaultExtension extends MProvider {
         var index = this.bkSavedCatalog();
         if (index) {
             index.items.forEach(function (item) {
+                if (!item || !item.name || typeof item.slug !== "string" || !/^[a-z0-9][a-z0-9_-]*$/i.test(item.slug)) return;
                 var label = item.name + (item.count ? " · " + item.count + " album" : "");
                 options.push({ type_name: "SelectOption", name: label, value: item.slug });
             });

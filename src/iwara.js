@@ -8,7 +8,7 @@ const mangayomiSources = [
         "typeSource": "single",
         "isNsfw": true,
         "itemType": 1,
-        "version": "1.1.0",
+        "version": "1.1.1",
         "dateFormat": "",
         "dateFormatLocale": "",
         "pkgPath": "anime/src/it/iwara.js",
@@ -61,6 +61,13 @@ function sha1(str) {
 }
 
 class DefaultExtension extends MProvider {
+    hasApi(name, minBuild) {
+        if (typeof mangayomi === "undefined" || !mangayomi ||
+            typeof mangayomi.has !== "function" || !mangayomi.has(name)) return false;
+        // Le build precedenti espongono gli stessi flag ma non tutte le correzioni.
+        return !minBuild || (/^\d+$/.test(String(mangayomi.build)) && Number(mangayomi.build) >= minBuild);
+    }
+
     constructor() {
         super();
         this.client = new Client();
@@ -120,11 +127,18 @@ class DefaultExtension extends MProvider {
         return { list: this.mapList(data), hasNextPage: this.hasNext(data, p) };
     }
 
-    async getPopular(page) {
+    async getPopular(page, filters) {
+        if (this.hasApi("filtersOnLists", 135) && filters && filters.length) {
+            var sort = this.sortOf(filters);
+            return this.browse(sort === "date" ? "trending" : sort, this.ratingOf(filters), this.categoryOf(filters), page);
+        }
         return this.browse("trending", "all", "", page);
     }
 
-    async getLatestUpdates(page) {
+    async getLatestUpdates(page, filters) {
+        if (this.hasApi("filtersOnLists", 135) && filters && filters.length) {
+            return this.browse(this.sortOf(filters), this.ratingOf(filters), this.categoryOf(filters), page);
+        }
         return this.browse("date", "all", "", page);
     }
 
@@ -155,6 +169,10 @@ class DefaultExtension extends MProvider {
         var body = String(v.body || "").trim();
         var description = (lines.join(" · ") + (body ? "\n\n" + body : "")).trim() || "Nessuna descrizione.";
         var chapter = { name: "Guarda", url: "/video/" + id, thumbnailUrl: this.thumbOf(v) };
+        if (this.hasApi("stableEpisodeIds")) chapter.id = "iwara:" + id;
+        if (this.hasApi("episodes") && v.file && Number(v.file.size) > 0) {
+            chapter.downloadSize = (Number(v.file.size) / 1048576).toFixed(1) + " MiB";
+        }
         var when = Date.parse(v.createdAt || "");
         if (when) chapter.dateUpload = String(when);
         return {

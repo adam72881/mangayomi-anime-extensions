@@ -8,7 +8,7 @@ const mangayomiSources = [
         "typeSource": "single",
         "isNsfw": true,
         "itemType": 1,
-        "version": "1.3.7",
+        "version": "1.3.8",
         "dateFormat": "",
         "dateFormatLocale": "",
         "pkgPath": "anime/src/it/chaturbate.js",
@@ -71,6 +71,11 @@ const STATUS_TEXT = {
 };
 
 class DefaultExtension extends MProvider {
+    hasApi(name) {
+        return typeof mangayomi !== "undefined" && !!mangayomi &&
+            typeof mangayomi.has === "function" && mangayomi.has(name);
+    }
+
     constructor() {
         super();
         this.client = new Client();
@@ -140,6 +145,7 @@ class DefaultExtension extends MProvider {
     }
 
     accessPage() {
+        if (this.hasApi("webview")) return "Apri il sito ufficiale";
         return this.onTv() ? "Premi «Accesso»" : "Tocca Webview";
     }
 
@@ -232,11 +238,15 @@ class DefaultExtension extends MProvider {
             }
         }
         // Solo le stanze che si aprono (diretta pubblica); le seguite offline restano tutte.
+        var self = this, details = this.hasApi("episodes");
         var list = rooms.filter(function (r) {
             return r && r.username && (!opts.follow || r.is_following) &&
                 (opts.offline || !r.current_show || r.current_show === "public");
         }).map(function (r) {
             var viewers = r.num_users ? " · " + r.num_users + " spettatori" : "";
+            if (details && opts.offline && r.current_show !== "public") {
+                viewers = " · " + self.roomLabel(r.current_show);
+            }
             return {
                 name: r.username + viewers,
                 imageUrl: r.img || "https://thumb.live.mmcdn.com/riw/" + r.username + ".jpg",
@@ -258,11 +268,13 @@ class DefaultExtension extends MProvider {
     }
 
     erroreEta() {
+        if (this.hasApi("webview")) return "Chaturbate richiede una verifica dell’età. Questa schermata non può completarla.";
         if (this.onTv()) return "Chaturbate chiede la verifica dell'età o l'accesso. Premi «Accesso»: la pagina si apre in questa app. Completa Yoti (anche con il QR del telefono) oppure entra nel tuo account, poi premi Indietro. Resta salvato. La verifica non si aggira.";
         return "Chaturbate chiede la verifica dell'età (obbligatoria in Italia). Tocca Webview, scegli un metodo (Yoti, Face Scan o AgeKey) e completala, poi torna qui e tocca Riprova. Dopo un po' di inattività il sito la chiede di nuovo.";
     }
 
     erroreControllo() {
+        if (this.hasApi("webview")) return "Chaturbate richiede una verifica interattiva sul sito.";
         if (this.onTv()) return "Chaturbate chiede un controllo del browser. Premi «Accesso», completalo nella pagina e premi Indietro. Resta salvato. Il controllo non si aggira.";
         return "Chaturbate chiede una verifica. Tocca Webview, superala e poi tocca Riprova.";
     }
@@ -312,6 +324,16 @@ class DefaultExtension extends MProvider {
         return ctx;
     }
 
+    roomLabel(status, hasStream) {
+        if (status === "public") return hasStream === false ? "Flusso non disponibile" : "Diretta";
+        if (status === "private" || status === "hidden") return "Privata";
+        if (status === "group") return "Di gruppo";
+        if (status === "away") return "In pausa";
+        if (status === "offline") return "Offline";
+        if (status === "ended") return "Diretta terminata";
+        return "Stato non disponibile";
+    }
+
     async getDetail(url) {
         var user = this.user(url);
         if (!user) throw new Error("Link di Chaturbate non riconosciuto.");
@@ -321,26 +343,35 @@ class DefaultExtension extends MProvider {
         // Un solo utilizzo, in memoria: aprendo subito la diretta non serve
         // richiedere di nuovo il contesto appena ricevuto per la scheda.
         this._firstPlay = live ? { user: user, time: Date.now(), src: String(ctx.hls_source) } : null;
+        var native = this.hasApi("episodes");
+        var label = this.roomLabel(ctx.room_status, live);
         var statusText = STATUS_TEXT[status] || "Offline";
-        var lines = [statusText];
+        var lines = [native ? (live ? "In diretta adesso" : label) : statusText];
         if (ctx.room_title) lines.push(String(ctx.room_title).replace(/<[^>]+>/g, "").trim());
-        if (ctx.num_viewers) lines.push(ctx.num_viewers + " spettatori");
+        if (ctx.num_viewers && (live || !native)) lines.push(ctx.num_viewers + " spettatori");
         var image = "https://thumb.live.mmcdn.com/riw/" + user + ".jpg";
+        var chapter = { name: live ? "▶ Diretta" : "Diretta (" + statusText.toLowerCase() + ")", url: "/" + user + "/" };
+        if (image) chapter.thumbnailUrl = image;
+        if (native) {
+            chapter.kind = "live";
+            chapter.name = label;
+        }
+        if (this.hasApi("stableEpisodeIds")) chapter.id = "live:" + String(user).toLowerCase();
         return {
             name: user,
             imageUrl: image,
             link: "/" + user + "/",
-            description: lines.join("\n\n"),
+            description: lines.join(this.hasApi("episodes") ? "\n" : "\n\n"),
             genre: ["Diretta"],
             status: live ? 0 : 5,
-            chapters: [{ name: live ? "▶ Diretta" : "Diretta (" + statusText.toLowerCase() + ")", url: "/" + user + "/", thumbnailUrl: image }],
+            chapters: [chapter],
         };
     }
 
     async liveSource(user) {
         var ctx = await this.context(user);
         if (ctx.room_status !== "public" || !ctx.hls_source) {
-            var st = STATUS_TEXT[ctx.room_status] || "offline";
+            var st = this.hasApi("episodes") ? this.roomLabel(ctx.room_status, false) : STATUS_TEXT[ctx.room_status] || "offline";
             throw new Error(user + " non è in diretta pubblica adesso (" + st.toLowerCase() + ").");
         }
         return String(ctx.hls_source);

@@ -8,7 +8,7 @@ const mangayomiSources = [
         "typeSource": "single",
         "isNsfw": true,
         "itemType": 1,
-        "version": "1.7.3",
+        "version": "1.7.4",
         "dateFormat": "",
         "dateFormatLocale": "",
         "pkgPath": "anime/src/it/pmvhaven.js",
@@ -230,6 +230,11 @@ var CJK_BLOCK = new RegExp([
 ].join("|"), "i");
 
 class DefaultExtension extends MProvider {
+    hasApi(name) {
+        return typeof mangayomi !== "undefined" && !!mangayomi &&
+            typeof mangayomi.has === "function" && mangayomi.has(name);
+    }
+
     constructor() {
         super();
         this.client = new Client();
@@ -734,6 +739,7 @@ class DefaultExtension extends MProvider {
             list: [{
                 name: failed
                     ? "Accesso non riuscito: controlla email e password nelle impostazioni della sorgente"
+                    : this.hasApi("webview") ? "Accesso richiesto per aprire il profilo"
                     : "Accedi dalla WebView o metti email e password nelle impostazioni della sorgente",
                 imageUrl: "",
                 link: "pmv:login",
@@ -1232,6 +1238,9 @@ class DefaultExtension extends MProvider {
     }
 
     chapterExtras(ch, dateValue, thumb) {
+        if (this.hasApi("stableEpisodeIds") && /^[a-z0-9_-]+$/i.test(String(ch.url || ""))) {
+            ch.id = "pmv:" + ch.url;
+        }
         var date = this.millisString(dateValue);
         if (date) ch.dateUpload = date;
         var url = this.httpUrl(thumb);
@@ -1288,7 +1297,8 @@ class DefaultExtension extends MProvider {
         if (raw.indexOf("pmv:login") !== -1) {
             return {
                 link: "pmv:login",
-                description: "Accedi dalla WebView di Mangayomi per vedere il profilo.",
+                description: this.hasApi("webview") ? "Il profilo richiede una sessione PMVHaven valida."
+                    : "Accedi dalla WebView di Mangayomi per vedere il profilo.",
                 genre: [],
                 status: 5,
                 chapters: [],
@@ -1314,6 +1324,10 @@ class DefaultExtension extends MProvider {
                     url: vid,
                 };
                 this.chapterExtras(ch, item.uploadDate, item.thumbnailUrl || item.thumbnail);
+                if (this.hasApi("episodes")) {
+                    ch.name = this.cleanLine(item.title) || ch.name;
+                    if (item.duration) ch.duration = this.cleanLine(item.duration);
+                }
                 chapters.push(ch);
             }
             var who = this.cleanLine(d.ownerUsername);
@@ -1359,7 +1373,7 @@ class DefaultExtension extends MProvider {
 
         var head = [];
         var duration = this.cleanLine(v.duration);
-        if (duration) head.push("Durata " + duration);
+        if (duration && !this.hasApi("episodes")) head.push("Durata " + duration);
         var likes = Number(v.likes);
         var dislikes = Number(v.dislikes);
         if (isFinite(likes) && isFinite(dislikes) && likes + dislikes > 0) {
@@ -1385,13 +1399,23 @@ class DefaultExtension extends MProvider {
             chapters: [this.videoChapter(play, v.uploadDate, v.thumbnailUrl || v.thumbnail)],
         };
         var related = [];
+        if (this.hasApi("episodes")) {
+            detail.chapters[0].name = "Guarda";
+            if (duration) detail.chapters[0].duration = duration;
+            if (detail.chapters[0].thumbnailUrl) detail.imageUrl = detail.chapters[0].thumbnailUrl;
+        }
         try { related = await this.relatedVideos(v, String(id || "")); } catch (e) {}
         for (var k = 0; k < related.length; k++) {
             var rv = related[k];
-            detail.chapters.push(this.chapterExtras({
+            var next = this.chapterExtras({
                 name: "Episodio " + (k + 2) + " - " + (this.cleanLine(rv.title) || "Video"),
                 url: rv._id,
-            }, rv.uploadDate, rv.thumbnailUrl || rv.thumbnail));
+            }, rv.uploadDate, rv.thumbnailUrl || rv.thumbnail);
+            if (this.hasApi("episodes")) {
+                next.name = this.cleanLine(rv.title) || next.name;
+                if (rv.duration) next.duration = this.cleanLine(rv.duration);
+            }
+            detail.chapters.push(next);
         }
         detail.chapters.reverse();
         // Preferiti come tag, non come episodio: un episodio senza numero finirebbe in
@@ -1451,6 +1475,7 @@ class DefaultExtension extends MProvider {
         }
         var code = res ? res.statusCode : 0;
         if (code === 401 || code === 403) {
+            if (this.hasApi("webview")) throw new Error("PMVHaven: i preferiti richiedono una sessione valida.");
             throw new Error("PMVHaven: accedi (email e password nelle impostazioni, o dalla WebView) per usare i preferiti.");
         }
         if (code < 200 || code >= 300) throw new Error("PMVHaven: preferiti non aggiornati (HTTP " + code + ").");

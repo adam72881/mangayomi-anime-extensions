@@ -8,7 +8,7 @@ const mangayomiSources = [
         "typeSource": "single",
         "isNsfw": true,
         "itemType": 1,
-        "version": "1.0.2",
+        "version": "1.0.3",
         "dateFormat": "",
         "dateFormatLocale": "",
         "pkgPath": "anime/src/it/hentaisaturn.js",
@@ -313,6 +313,13 @@ function checkedOn(state) {
 }
 
 class DefaultExtension extends MProvider {
+    hasApi(name, minBuild) {
+        if (typeof mangayomi === "undefined" || !mangayomi ||
+            typeof mangayomi.has !== "function" || !mangayomi.has(name)) return false;
+        // Le build precedenti espongono gli stessi flag ma non tutte le correzioni.
+        return !minBuild || (/^\d+$/.test(String(mangayomi.build)) && Number(mangayomi.build) >= minBuild);
+    }
+
     constructor() {
         super();
         this.client = new Client();
@@ -435,7 +442,20 @@ class DefaultExtension extends MProvider {
         return { list: list, hasNextPage: list.length > 0 && this.hasNext(doc) };
     }
 
-    async getPopular(page) {
+    // I valori iniziali non devono trasformare Popolari in una ricerca vuota.
+    activeFilters(filters) {
+        if (!this.hasApi("filtersOnLists", 135) || !Array.isArray(filters)) return false;
+        return filters.some(function (filter) {
+            if (!filter) return false;
+            if (filter.type_name === "SelectFilter") return Number(filter.state) > 0;
+            if (filter.type_name === "TextFilter") return !!String(filter.state || "").trim();
+            return filter.type_name === "GroupFilter" && Array.isArray(filter.state) &&
+                filter.state.some(function (choice) { return choice && choice.state === true; });
+        });
+    }
+
+    async getPopular(page, filters) {
+        if (this.activeFilters(filters)) return this.search("", page, filters);
         return this.parseList(await this.doc("/filter/" + page + "?sort=most_viewed"));
     }
 
@@ -620,7 +640,10 @@ class DefaultExtension extends MProvider {
                     var num = (watch.match(/ep-(\d+(?:\.\d+)?)/i) || [])[1] || "";
                     title = num ? "Episodio " + num : "Episodio";
                 }
-                chapters.push({ name: title, url: epUrl });
+                var chapter = { name: title, url: epUrl };
+                if (this.hasApi("stableEpisodeIds")) chapter.id = "saturn:" + watch.split("/").pop();
+                if (this.hasApi("episodes") && /^https?:\/\//.test(imageUrl)) chapter.thumbnailUrl = imageUrl;
+                chapters.push(chapter);
             }
             chapters.reverse();
         }

@@ -8,7 +8,7 @@ const mangayomiSources = [
         "typeSource": "single",
         "isNsfw": false,
         "itemType": 1,
-        "version": "1.0.2",
+        "version": "1.0.3",
         "dateFormat": "",
         "dateFormatLocale": "",
         "pkgPath": "anime/src/it/animesaturn.js",
@@ -722,6 +722,13 @@ function checkedOn(state) {
 }
 
 class DefaultExtension extends MProvider {
+    hasApi(name, minBuild) {
+        if (typeof mangayomi === "undefined" || !mangayomi ||
+            typeof mangayomi.has !== "function" || !mangayomi.has(name)) return false;
+        // Le build precedenti espongono gli stessi flag ma non tutte le correzioni.
+        return !minBuild || (/^\d+$/.test(String(mangayomi.build)) && Number(mangayomi.build) >= minBuild);
+    }
+
     constructor() {
         super();
         this.client = new Client();
@@ -847,7 +854,20 @@ class DefaultExtension extends MProvider {
         return { list: list, hasNextPage: list.length > 0 && this.hasNext(doc) };
     }
 
-    async getPopular(page) {
+    // I valori iniziali non devono trasformare Popolari in una ricerca vuota.
+    activeFilters(filters) {
+        if (!this.hasApi("filtersOnLists", 135) || !Array.isArray(filters)) return false;
+        return filters.some(function (filter) {
+            if (!filter) return false;
+            if (filter.type_name === "SelectFilter") return Number(filter.state) > 0;
+            if (filter.type_name === "TextFilter") return !!String(filter.state || "").trim();
+            return filter.type_name === "GroupFilter" && Array.isArray(filter.state) &&
+                filter.state.some(function (choice) { return choice && choice.state === true; });
+        });
+    }
+
+    async getPopular(page, filters) {
+        if (this.activeFilters(filters)) return this.search("", page, filters);
         return this.parseList(await this.doc("/ongoing/" + page));
     }
 
@@ -1063,6 +1083,7 @@ class DefaultExtension extends MProvider {
                 title = num ? "Episodio " + num : "Episodio";
             }
             var chapter = { name: title, url: epUrl };
+            if (this.hasApi("stableEpisodeIds")) chapter.id = "saturn:" + watch.split("/").pop();
             // Come AnimeWorld: senza miniatura dell'episodio la TV mostra il
             // riquadro vuoto. La locandina è la stessa del dettaglio.
             if (/^https?:\/\//.test(imageUrl)) chapter.thumbnailUrl = imageUrl;

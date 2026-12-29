@@ -8,7 +8,7 @@ const mangayomiSources = [
         "typeSource": "single",
         "isNsfw": false,
         "itemType": 1,
-        "version": "1.5.1",
+        "version": "1.5.2",
         "dateFormat": "",
         "dateFormatLocale": "",
         "pkgPath": "anime/src/it/animeworld.js",
@@ -61,6 +61,13 @@ const STATUSES = [
 const LATEST_SEEN = "animeworld_latest_seen";
 
 class DefaultExtension extends MProvider {
+    hasApi(name, minBuild) {
+        if (typeof mangayomi === "undefined" || !mangayomi ||
+            typeof mangayomi.has !== "function" || !mangayomi.has(name)) return false;
+        // Le build precedenti espongono gli stessi flag ma non tutte le correzioni.
+        return !minBuild || (/^\d+$/.test(String(mangayomi.build)) && Number(mangayomi.build) >= minBuild);
+    }
+
     constructor() {
         super();
         this.client = new Client();
@@ -138,7 +145,20 @@ class DefaultExtension extends MProvider {
         return { list: list, hasNextPage: list.length > 0 && this.hasNext(html, page) };
     }
 
-    async getPopular(page) {
+    // I valori iniziali non devono trasformare Popolari in una ricerca vuota.
+    activeFilters(filters) {
+        if (!this.hasApi("filtersOnLists", 135) || !Array.isArray(filters)) return false;
+        return filters.some(function (filter) {
+            if (!filter) return false;
+            if (filter.type_name === "SelectFilter") return Number(filter.state) > 0;
+            if (filter.type_name === "TextFilter") return !!String(filter.state || "").trim();
+            return filter.type_name === "GroupFilter" && Array.isArray(filter.state) &&
+                filter.state.some(function (choice) { return choice && choice.state === true; });
+        });
+    }
+
+    async getPopular(page, filters) {
+        if (this.activeFilters(filters)) return this.search("", page, filters);
         return this.parseList(await this.doc("/filter?sort=6&page=" + page), page);
     }
 
@@ -256,7 +276,9 @@ class DefaultExtension extends MProvider {
             var key = a.attr("data-id") || href;
             if (seen[key]) continue;
             seen[key] = true;
-            chapters.push({ name: "Episodio " + num, url: href, _n: parseFloat(num) });
+            var episode = { name: "Episodio " + num, url: href, _n: parseFloat(num) };
+            if (this.hasApi("stableEpisodeIds") && a.attr("data-id")) episode.id = "aw:" + key;
+            chapters.push(episode);
         }
         chapters.reverse();
 
@@ -277,6 +299,7 @@ class DefaultExtension extends MProvider {
 
         return {
             link: url,
+            imageUrl: this.hasApi("episodes") && /^https?:\/\//.test(coverUrl) ? coverUrl : undefined,
             description: description || "Nessuna descrizione disponibile.",
             genre: genre,
             status: status,

@@ -8,7 +8,7 @@ const mangayomiSources = [
         "typeSource": "single",
         "isNsfw": true,
         "itemType": 1,
-        "version": "1.3.0",
+        "version": "1.4.0",
         "dateFormat": "",
         "dateFormatLocale": "",
         "pkgPath": "anime/src/it/livecamrips.js",
@@ -44,6 +44,13 @@ const SECTIONS = [
 ];
 
 class DefaultExtension extends MProvider {
+    hasApi(name, minBuild) {
+        if (typeof mangayomi === "undefined" || !mangayomi ||
+            typeof mangayomi.has !== "function" || !mangayomi.has(name)) return false;
+        // Le build precedenti espongono gli stessi flag ma non tutte le correzioni.
+        return !minBuild || (/^\d+$/.test(String(mangayomi.build)) && Number(mangayomi.build) >= minBuild);
+    }
+
     constructor() {
         super();
         this.client = new Client();
@@ -377,11 +384,19 @@ class DefaultExtension extends MProvider {
         return { list: list, hasNextPage: more && list.length > 0 };
     }
 
-    async getPopular(page) {
+    usesFilters(filters) {
+        if (!this.hasApi("filtersOnLists", 135)) return false;
+        var section = this.selectValue(filters, "Sezione");
+        return !!this.selectValue(filters, "Iniziale del profilo") || (!!section && section !== "/models");
+    }
+
+    async getPopular(page, filters) {
+        if (this.usesFilters(filters)) return this.search("", page, filters);
         return this.listAt("/models", page);
     }
 
-    async getLatestUpdates(page) {
+    async getLatestUpdates(page, filters) {
+        if (this.usesFilters(filters)) return this.search("", page, filters);
         return this.listAt("/category/All", page);
     }
 
@@ -461,6 +476,7 @@ class DefaultExtension extends MProvider {
         if (!player) description.push(this.notPlayable(info.frame));
         var chapter = { name: "Video", url: BASE + path, thumbnailUrl: image };
         if (info.date) chapter.dateUpload = this.stamp(info.date);
+        if (this.hasApi("stableEpisodeIds")) chapter.id = "lcr:" + id;
         return {
             name: info.name, link: BASE + path, author: info.author, imageUrl: image,
             description: description.join("\n"), genre: info.site ? [info.site] : [],
@@ -606,24 +622,104 @@ class DefaultExtension extends MProvider {
         return null;
     }
 
-    async profile(path, id, order) {
-        var doc = await this.page(path + (order === "newest" ? "" : "?sort=" + order));
+    pagedProfiles() {
+        return !this.onTv() && this.hasApi("episodes") && this.hasApi("partialEpisodes");
+    }
+
+    profileChapter(row) {
+        var details = this.hasApi("episodes");
+        var parts = [row[1], row[3]];
+        if (!details) parts.push(row[2]);
+        var ch = {
+            name: parts.filter(Boolean).join(" · ") || ("Video " + row[0]),
+            url: BASE + "/video/" + row[0], thumbnailUrl: this.thumbnail(row[0]),
+        };
+        if (row[1]) ch.dateUpload = this.stamp(row[1]);
+        if (details && row[2]) ch.duration = row[2];
+        if (this.hasApi("stableEpisodeIds")) ch.id = "lcr:" + row[0];
+        return ch;
+    }
+
+    async profilePage(path, order, page, total) {
+        var started = Date.now();
+        var address = path + (page > 1 ? "/" + page : "") + (order === "newest" ? "" : "?sort=" + order);
+        var doc = await this.page(address);
         var cards = this.rows(doc).filter(function (r) { return !!r.id; });
-        var total = Number((this.text(doc.selectFirst("small")).match(/\d+\D+(\d+)/) || [])[1]) || 1;
+        var count = Number((this.text(doc.selectFirst("small")).match(/\d+\D+(\d+)/) || [])[1]);
         if (!cards.length && doc.selectFirst("div.jc-caption")) {
             throw new Error("Non riesco a leggere i video del profilo LiveCamRips.");
         }
-        var first = cards.map(function (r) { return [r.id, r.date, r.duration, r.site, r.category]; });
+        return {
+            doc: doc, first: cards[0], started: started, total: count || total || 1,
+            rows: cards.map(function (r) { return [r.id, r.date, r.duration, r.site, r.category]; }),
+        };
+    }
+
+    episodePage(key, page, batch, chapters) {
+        var more = chapters.length > 0 && page < batch.total;
+        return {
+            episodes: chapters, hasNextPage: more, partial: more,
+            cursor: more ? [key, page + 1, batch.total, batch.started].join(":") : "",
+            pagesDone: page, pagesTotal: more ? batch.total : page,
+        };
+    }
+
+    // La scheda e la pagina 1 possono essere richieste da due istanze JS distinte.
+    // Condividi solo l'elenco appena letto, mai l'HTML o gli URL del lettore.
+    rememberProfilePage(key, result) {
+        this._firstPage = { key: key, result: result, until: Date.now() + 15000 };
+        if (this.hasApi("cache")) {
+            try { mangayomi.cache.set("first:" + key, JSON.stringify(result), 15000); } catch (e) {}
+        }
+    }
+
+    async getEpisodes(url, page, cursor) {
+        if (!this.pagedProfiles()) return null;
+        var path = this.local(String(url || "").split(/[?#]/)[0].replace(/\/$/, ""));
+        var model = this.modelPath(path);
+        if (!model) return null; // Un singolo video usa la scheda già restituita.
+        var order = this.order(), key = model[2] + ":" + order;
+        page = Number(page || 1);
+        if (page === 1 && !cursor) {
+            var first = this._firstPage;
+            if (first && first.key === key && first.until > Date.now()) return first.result;
+            if (this.hasApi("cache")) {
+                try {
+                    var saved = JSON.parse(mangayomi.cache.get("first:" + key) || "null");
+                    if (saved && Array.isArray(saved.episodes)) return saved;
+                } catch (e) {}
+            }
+        }
+        var total = 1;
+        if (page !== 1 || cursor) {
+            var parts = /^(\d+:[a-z]+):(\d+):(\d+):(\d+)$/.exec(String(cursor || ""));
+            if (!parts || parts[1] !== key || Number(parts[2]) < 2 || Number(parts[2]) > Number(parts[3]) ||
+                (page !== 1 && Number(parts[2]) !== page)) {
+                throw new Error("LiveCamRips: aggiorna il profilo per riprendere con l’ordine scelto.");
+            }
+            page = Number(parts[2]);
+            total = Number(parts[3]);
+            var wait = PACE - (Date.now() - Number(parts[4]));
+            if (wait > 0 && wait <= PACE && typeof setTimeout === "function") await this.wait(wait);
+        }
+        var batch = await this.profilePage(model[1], order, page, total);
+        var chapters = batch.rows.map(this.profileChapter, this);
+        return this.episodePage(key, page, batch, chapters);
+    }
+
+    async profile(path, id, order) {
+        var batch = await this.profilePage(path, order, 1);
+        var first = batch.rows, total = batch.total;
         var key = id + ":" + order;
-        var state = this.progress(key, first, total, order);
-        // Alla prima apertura la lista è ancora vuota: attende al massimo un minuto.
-        // Aggiornando si vede già qualcosa e può completare anche i profili enormi.
-        var limit = this.fastLoad() ? 0 : state ? 120000 : 60000;
+        var paged = this.pagedProfiles();
+        var state = paged ? null : this.progress(key, first, total, order);
+        // Solo l'app classica ha bisogno del caricamento a blocchi e del suo salvataggio.
+        var limit = paged || this.fastLoad() ? 0 : state ? 120000 : 60000;
         if (!state) {
             state = { key: key, first: first.length ? first[0][0] : "", since: Date.now(), total: total, page: 1, rows: first.slice() };
         }
-        var problem = total > 1 ? await this.loadProfile(state, path, order, limit) : null;
-        if (total > 1) this.saveProgress(state);
+        var problem = !paged && total > 1 ? await this.loadProfile(state, path, order, limit) : null;
+        if (!paged && total > 1) this.saveProgress(state);
         var seen = {}, labels = [], chapters = [];
         for (var row of state.rows) {
             if (!row[0] || seen[row[0]]) continue;
@@ -633,25 +729,24 @@ class DefaultExtension extends MProvider {
             for (var label of [row[3], section ? section[1] : row[4]]) {
                 if (label && labels.indexOf(label) < 0) labels.push(label);
             }
-            var parts = [row[1], row[3], row[2]].filter(Boolean);
-            var ch = {
-                name: parts.join(" · ") || ("Video " + row[0]),
-                url: BASE + "/video/" + row[0], thumbnailUrl: this.thumbnail(row[0]),
-            };
-            if (row[1]) ch.dateUpload = this.stamp(row[1]);
-            chapters.push(ch);
+            chapters.push(this.profileChapter(row));
         }
         var lines = [chapters.length + " video"];
-        if (state.page < total) {
+        if (paged) {
+            this.rememberProfilePage(key, this.episodePage(key, 1, batch, chapters));
+            if (total > 1 && chapters.length) lines[0] = "Profilo · " + total + " pagine";
+        } else if (state.page < total) {
             lines[0] += " su circa " + total * first.length;
             lines.push("Aggiorna la scheda per caricare gli altri: riprende da qui.");
         }
         if (problem) lines.push("Mi sono fermato a pagina " + state.page + " di " + total + ". " + String(problem.message || problem));
-        var card = this.profileCard(doc, path, id, cards[0]);
-        return {
+        var card = this.profileCard(batch.doc, path, id, batch.first);
+        var detail = {
             name: card.name, link: card.link, author: card.name, imageUrl: card.imageUrl,
             description: lines.join("\n"), genre: labels, status: 0, chapters: chapters,
         };
+        if (paged) detail.kind = "profile";
+        return detail;
     }
 
     async getDetail(url) {
@@ -913,7 +1008,8 @@ class DefaultExtension extends MProvider {
         return [
             {
                 type_name: "HeaderFilter",
-                name: "Ogni copertina è un profilo, anche nella ricerca e nelle sezioni. Aprila per vedere i video, aggiorna la scheda per caricarne altri. Cerca un nome o #tag, oppure scegli una sezione o un’iniziale.",
+                name: this.pagedProfiles() ? "Cerca un nome o #tag, oppure scegli una sezione o un’iniziale." :
+                    "Ogni copertina è un profilo, anche nella ricerca e nelle sezioni. Aprila per vedere i video, aggiorna la scheda per caricarne altri. Cerca un nome o #tag, oppure scegli una sezione o un’iniziale.",
             },
             { type_name: "SelectFilter", name: "Sezione", state: 2, values: options(SECTIONS) },
             { type_name: "SelectFilter", name: "Iniziale del profilo", state: 0, values: options(initials) },
@@ -921,7 +1017,7 @@ class DefaultExtension extends MProvider {
     }
 
     getSourcePreferences() {
-        return [{
+        var preferences = [{
             key: ORDER_KEY,
             listPreference: {
                 title: "Ordine dei video nei profili",
@@ -940,5 +1036,6 @@ class DefaultExtension extends MProvider {
                 entryValues: ["full", "fast"],
             },
         }];
+        return this.pagedProfiles() ? preferences.slice(0, 1) : preferences;
     }
 }

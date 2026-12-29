@@ -9,7 +9,7 @@ const mangayomiSources = [
         "typeSource": "single",
         "isNsfw": true,
         "itemType": 1,
-        "version": "1.7.1",
+        "version": "1.8.0",
         "dateFormat": "",
         "dateFormatLocale": "",
         "pkgPath": "anime/src/it/asian.js"
@@ -156,6 +156,13 @@ const KORZ_SECTION_FILTER = "Korz · Sezione";
 const FORUM_PAGE = 20;
 
 class DefaultExtension extends MProvider {
+    hasApi(name, minBuild) {
+        if (typeof mangayomi === "undefined" || !mangayomi ||
+            typeof mangayomi.has !== "function" || !mangayomi.has(name)) return false;
+        // Le build precedenti espongono gli stessi flag ma non tutte le correzioni.
+        return !minBuild || (/^\d+$/.test(String(mangayomi.build)) && Number(mangayomi.build) >= minBuild);
+    }
+
     constructor() {
         super();
         this.client = new Client();
@@ -580,6 +587,7 @@ class DefaultExtension extends MProvider {
                 url: link + "#video=" + file.id, thumbnailUrl: file.image,
             };
             if (post.date) chapter.dateUpload = post.date;
+            if (this.hasApi("stableEpisodeIds")) chapter.id = "korz:" + id + ":" + file.id;
             chapters.push(chapter);
         }
         var detail = {
@@ -595,8 +603,12 @@ class DefaultExtension extends MProvider {
         var info = await this.korzInfo(id), post = info.post;
         // Il post va a capo come sul sito: ogni riga è tradotta per conto suo.
         var lines = post.text.split(/\r?\n/);
-        var result = await this.italian([post.card.title].concat(lines), this.language());
+        var result = await this.italian([post.card.title].concat(lines), this.language(), [], [post.author]);
         var text = lines.map(function (line) { return result.translated.get(line) || line; }).join("\n");
+        if (result.translated.has(post.card.title)) {
+            this.rememberTitles([[this.italianName(post.card, result), post.card.title],
+                [result.translated.get(post.card.title), post.card.title]]);
+        }
         return Object.assign({}, info.detail, {
             name: this.italianName(post.card, result),
             description: [post.note, text || post.author, result.notice].filter(Boolean).join("\n\n"),
@@ -644,12 +656,76 @@ class DefaultExtension extends MProvider {
     }
 
     // Un titolo o un tag in italiano toccato nella scheda torna quello del sito.
-    original(text) {
-        var wanted = text.replace(/^98T · /, "").toLowerCase();
-        for (var pair of this.translations()) {
-            if (wanted && pair[1].toLowerCase() === wanted) return pair[0];
+    // Maschera solo i nomi espliciti della scheda e con confini di parola:
+    // una parte di una parola cinese o coreana non è per forza un nome.
+    translationLine(text, names, known) {
+        if (!text || /[a-z]+:[:/]|www\.|magnet:|@|#video=|\bdata:|QZX\d+XZQ/i.test(text)) return null;
+        var line = text, keep = [];
+        for (var name of names || []) {
+            if (typeof name !== "string" || !name || name.length > 100 || line.indexOf(name) < 0) continue;
+            var literal = name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+            var gap = "[^a-zA-Z0-9_\\u3040-\\u30ff\\u3400-\\u9fff\\uac00-\\ud7af]";
+            line = line.replace(new RegExp("(^|" + gap + ")" + literal + "(?=$|" + gap + ")", "g"), function (_, prefix) {
+                return prefix + "QZX" + keep.push(name) + "XZQ";
+            });
         }
-        return text;
+        if (known.has(text)) {
+            var previous = known.get(text);
+            if (typeof previous === "string" && keep.every(function (word) { return previous.indexOf(word) >= 0; })) return null;
+            known.delete(text);
+        }
+        if (keep.length && !/[a-zA-Z\u3040-\u30ff\u3400-\u9fff\uac00-\ud7af]/.test(line.replace(/QZX\d+XZQ/g, ""))) return null;
+        return { line: line, keep: keep };
+    }
+
+    restoreNames(value, plan) {
+        // Non mostrare mai un segnaposto se il servizio lo perde o lo duplica.
+        if (!plan || !value || /<[^>]+>|[a-z]+:\/\/|magnet:/i.test(value)) return "";
+        var found = new Set(), invalid = false;
+        var restored = value.replace(/QZX(\d+)XZQ/gi, function (_, id) {
+            var index = Number(id) - 1;
+            if (!plan.keep[index] || found.has(index)) invalid = true;
+            found.add(index);
+            return plan.keep[index] || "";
+        });
+        return invalid || found.size !== plan.keep.length ? "" : restored;
+    }
+
+    // Il dizionario di traduzione contiene anche trame e note: per la ricerca
+    // indicizza separatamente solo titoli e tag effettivamente visualizzati.
+    titleIndex() {
+        if (!this._titles) {
+            try {
+                this._titles = new Map(JSON.parse(new SharedPreferences().getString(ITALIAN_KEY + "_titles", "[]")));
+            } catch (e) {
+                this._titles = new Map();
+            }
+        }
+        return this._titles;
+    }
+
+    rememberTitles(entries) {
+        var index = this.titleIndex(), changed = false;
+        for (var entry of entries) {
+            var shown = entry[0], raw = entry[1];
+            if (!shown || !raw || shown === raw || shown.length > 460 || raw.length > 360 ||
+                /(?:https?:|www\.|magnet:|@|\n)/i.test(shown + raw)) continue;
+            var key = shown.trim().replace(/\s+/g, " ").toLowerCase();
+            if (index.get(key) === raw) continue;
+            index.delete(key);
+            index.set(key, raw);
+            changed = true;
+        }
+        if (!changed) return;
+        while (index.size > 1000) index.delete(index.keys().next().value);
+        try { new SharedPreferences().setString(ITALIAN_KEY + "_titles", JSON.stringify(Array.from(index))); } catch (e) {}
+    }
+
+    original(text) {
+        if (!text || this.translations().has(text)) return text;
+        var key = text.trim().replace(/\s+/g, " ").toLowerCase();
+        var index = this.titleIndex();
+        return index.get(key) || index.get(key.replace(/^98t · /, "")) || text;
     }
 
     sifangNumber(value) {
@@ -689,7 +765,7 @@ class DefaultExtension extends MProvider {
 
     // Aggiunge alle traduzioni note i testi in cinese o coreano che mancano. Quelli
     // in inglese passano solo se indicati a parte: gli altri sono spesso nomi.
-    async italian(texts, language, english) {
+    async italian(texts, language, english, names) {
         var result = { language: language, translated: new Map(), notice: "" };
         if (language !== "google") return result;
         var known = this.translations(), self = this, failure = "";
@@ -697,11 +773,14 @@ class DefaultExtension extends MProvider {
         // Solo testo pubblico dei siti. Nessuna ricerca, URL, data, campo autore,
         // intestazione del sito o dato del lettore nella richiesta al traduttore.
         // Il coreano va da solo: insieme al cinese non verrebbe tradotto.
-        var chinese = [], korean = [];
+        var chinese = [], korean = [], plans = new Map();
         for (var text of texts.filter(function (t) { return /[\u3400-\u9fff\uac00-\ud7af]/.test(t || ""); }).concat(english || [])) {
-            if (!text || known.has(text) || /(?:[a-z]+:\/\/|www\.|magnet:|@|#video=|\bdata:)/i.test(text)) continue;
+            if (plans.has(text)) continue;
+            var plan = this.translationLine(text, names, known);
+            if (!plan) continue;
+            plans.set(text, plan);
             var group = /[\uac00-\ud7af]/.test(text) ? korean : chinese;
-            if (group.indexOf(text) < 0) group.push(text);
+            group.push(text);
         }
         // Un traduttore appena caduto non va riprovato due volte per la stessa pagina.
         if (chinese.length + korean.length && this._translator && this._translator.until > Date.now()) {
@@ -709,7 +788,7 @@ class DefaultExtension extends MProvider {
             return result;
         }
         var added = await Promise.all([[chinese, "zh-CN"], [korean, "ko"]].map(function (group) {
-            return self.translate(group[0], group[1]).catch(function (e) {
+            return self.translate(group[0], group[1], plans).catch(function (e) {
                 failure = String(e && e.message || e);
                 return 0;
             });
@@ -758,10 +837,10 @@ class DefaultExtension extends MProvider {
     }
 
     // Una sola POST per lingua. Restituisce quanti testi ha tradotto.
-    async translate(texts, source) {
+    async translate(texts, source, plans) {
         var unique = [], lines = [], size = 0;
         for (var text of texts) {
-            var line = "[" + (unique.length + 1) + "] " + this.phrase(text);
+            var line = "[" + (unique.length + 1) + "] " + this.phrase(plans.get(text).line);
             if (line.length + size + 1 > 7000 || unique.length >= 150) continue;
             unique.push(text);
             lines.push(line);
@@ -776,8 +855,14 @@ class DefaultExtension extends MProvider {
         var pairs = this.pair(response.sentences.map(function (row) {
             return row && typeof row.trans === "string" ? row.trans : "";
         }).join("").trim().split(/\r?\n/), unique);
-        for (var pair of pairs) this.translations().set(pair[0], pair[1]);
-        return pairs.length;
+        var added = 0;
+        for (var pair of pairs) {
+            var value = this.restoreNames(pair[1], plans.get(pair[0]));
+            if (!value) continue;
+            this.translations().set(pair[0], value);
+            added++;
+        }
+        return added;
     }
 
     // Su Korz si traduce solo il testo del post, che chiude il nome della scheda.
@@ -789,17 +874,23 @@ class DefaultExtension extends MProvider {
 
     // Titoli di tutte le fonti: una richiesta per lingua e per pagina.
     async italianNames(groups) {
-        var texts = [], english = [], self = this;
+        var texts = [], english = [], authors = [], self = this;
         for (var group of groups) {
             for (var item of group.items) {
+                if (item.author && authors.indexOf(item.author) < 0) authors.push(item.author);
                 (group.site.key === "kpm" ? english : texts).push(item.title == null ? item.name : item.title);
             }
         }
-        var result = await this.italian(texts, this.language(), english);
+        var result = await this.italian(texts, this.language(), english, authors);
         groups.forEach(function (group) {
             group.items = group.items.map(function (item) {
                 var name = group.site === SIFANG ? self.sifangLabel(item.name, result, 3) : self.italianName(item, result);
-                return Object.assign({}, item, { name: name });
+                var copy = Object.assign({}, item, { name: name });
+                if (name !== item.name) {
+                    copy._originalTitle = item.title || item.name;
+                    copy._italianTitle = result.translated.get(copy._originalTitle) || name;
+                }
+                return copy;
             });
         });
     }
@@ -822,18 +913,23 @@ class DefaultExtension extends MProvider {
         // all'episodio.
         var image = info.picture ? this.sifangPictures([[id, info.picture]], 7000) : {};
         info.picture = "";
-        var result = await this.italian(fields, language);
+        var result = await this.italian(fields, language, [], [raw.author]);
         var picture = (await image)[id];
-        if (picture) for (var chapter of raw.chapters) chapter.thumbnailUrl = picture;
+        if (picture) {
+            if (this.hasApi("imageHeaders") && /^data:image\//.test(picture)) raw.imageUrl = picture;
+            for (var chapter of raw.chapters) chapter.thumbnailUrl = picture;
+        }
         if (language === "zh") return raw;
         var detail = Object.assign({}, raw);
         detail.name = this.sifangLabel(raw.name, result, 3);
-        var labels = [];
+        var labels = [], titles = [[detail.name, raw.name]];
         for (var tag of raw.genre) {
-            var label = this.sifangLabel(tag, result, 1);
+            var label = tag === raw.author ? tag : this.sifangLabel(tag, result, 1);
+            if (label !== tag) titles.push([label, tag]);
             if (labels.indexOf(label) < 0) labels.push(label);
         }
         detail.genre = labels;
+        this.rememberTitles(titles);
         var parts = [];
         if (result.notice) parts.push(result.notice);
         if (result.translated.has(raw.description)) {
@@ -976,7 +1072,8 @@ class DefaultExtension extends MProvider {
         }
         // Insieme alle altre fonti non trattiene l'elenco troppo a lungo. Da sola
         // chiede le traduzioni durante l'attesa: italianNames() le trova già pronte.
-        var early = mixed ? null : this.italian(list.map(function (card) { return card.name; }), this.language());
+        var early = mixed ? null : this.italian(list.map(function (card) { return card.name; }),
+            this.language(), [], list.map(function (card) { return card.author; }).filter(Boolean));
         var pictures = await this.sifangPictures(images, mixed ? 6000 : 9000);
         await early;
         list.forEach(function (card, i) {
@@ -1037,6 +1134,7 @@ class DefaultExtension extends MProvider {
                 url: link + "#video=" + file.id, thumbnailUrl: cover,
             };
             if (when > 0) chapter.dateUpload = String(when);
+            if (this.hasApi("stableEpisodeIds")) chapter.id = "sifang:" + id + ":" + file.id;
             chapters.push(chapter);
         }
         var detail = {
@@ -1176,7 +1274,7 @@ class DefaultExtension extends MProvider {
         }
         await this.italianNames(groups);
         // Alterna le fonti rispettando la classifica o l'ordine di ciascun sito.
-        var list = [], seen = {};
+        var list = [], seen = {}, titles = [];
         var longest = groups.reduce(function (max, group) {
             return Math.max(max, group.items.length);
         }, 0);
@@ -1184,25 +1282,22 @@ class DefaultExtension extends MProvider {
             for (var group of groups) {
                 var item = group.items[i];
                 if (item && !seen[item.link]) {
-                    list.push(this.catalogCard(group.site, item, !selected));
+                    var card = this.catalogCard(group.site, item, !selected);
+                    list.push(card);
+                    if (item._originalTitle) {
+                        titles.push([item._italianTitle, item._originalTitle], [item.name, item._originalTitle],
+                            [card.name, item._originalTitle]);
+                    }
                     seen[item.link] = true;
                 }
             }
         }
+        if (titles.length) this.rememberTitles(titles);
         if (!list.length && failed.length) throw failed[0];
         return { list: list, hasNextPage: !!list.length && more };
     }
 
-    async getPopular(page) {
-        return this.browse(page, "", this.homeSource(), true);
-    }
-
-    async getLatestUpdates(page) {
-        return this.browse(page, "", this.homeSource(), false);
-    }
-
-    async search(query, page, filters) {
-        // La scelta esplicita del filtro prevale sulla pagina iniziale.
+    listingChoice(filters) {
         var source = this.homeSource(), section = "all";
         for (var filter of filters || []) {
             if (!filter || filter.type_name !== "SelectFilter") continue;
@@ -1211,7 +1306,26 @@ class DefaultExtension extends MProvider {
             if (filter.name === "Fonte") source = choice.value || "";
             if (filter.name === KORZ_SECTION_FILTER) section = choice.value || "all";
         }
-        return this.browse(page, this.original(String(query || "").trim()), source, false, section);
+        return { source: source, section: source === KORZ.key ? section : "all" };
+    }
+
+    async getPopular(page, filters) {
+        var choice = this.listingChoice(this.hasApi("filtersOnLists", 135) ? filters : null);
+        // Alcune fonti hanno solo l'elenco cronologico. Se richieste da sole,
+        // non scartarle come si fa nella classifica mista.
+        var direct = DIRECT.find(function (site) { return site.key === choice.source; });
+        var useRanking = choice.section === "all" && (!direct || !!direct.popular);
+        return this.browse(page, "", choice.source, useRanking, choice.section);
+    }
+
+    async getLatestUpdates(page, filters) {
+        var choice = this.listingChoice(this.hasApi("filtersOnLists", 135) ? filters : null);
+        return this.browse(page, "", choice.source, false, choice.section);
+    }
+
+    async search(query, page, filters) {
+        var choice = this.listingChoice(filters);
+        return this.browse(page, this.original(String(query || "").trim()), choice.source, false, choice.section);
     }
 
     async directInfo(site, url) {
@@ -1278,9 +1392,12 @@ class DefaultExtension extends MProvider {
         // I nomi d'arte restano come sono, anche quando il sito li usa come tag.
         var tags = raw.genre.slice(1).filter(function (tag) { return info.authors.indexOf(tag) < 0; });
         var english = site.key === "kpm" ? [raw.name].concat(info.plot, tags) : site.key === "cams" ? tags : [];
-        var result = await this.italian([raw.name].concat(tags), this.language(), english);
-        var italian = function (text) { return result.translated.get(text) || text; };
+        var result = await this.italian([raw.name].concat(info.plot, tags), this.language(), english, info.authors);
+        var italian = function (text) {
+            return info.authors.indexOf(text) >= 0 ? text : result.translated.get(text) || text;
+        };
         var name = italian(raw.name);
+        this.rememberTitles([raw.name].concat(tags).map(function (text) { return [italian(text), text]; }));
         var notes = [raw.description, info.plot.length ? "Trama: " + info.plot.map(italian).join("\n") : ""];
         if (name !== raw.name) notes.push("Titolo originale: " + raw.name);
         notes.push(result.notice);
@@ -1299,6 +1416,7 @@ class DefaultExtension extends MProvider {
         }
         if (this.jav(row.name) || this.banned(row.name)) throw new Error("Asian: contenuto escluso.");
         var name = (await this.italian([row.name], this.language())).translated.get(row.name) || row.name;
+        if (name !== row.name) this.rememberTitles([[name, row.name]]);
         var image = this.forumPoster(row.poster);
         var size = /(?:^|\|)\s*([\d.]+\s*[KMGT]B?)\s*\|/i.exec(row.description);
         var description = "98T · Cina · Originali cinesi" + (size ? " · " + size[1] : "");
@@ -1623,6 +1741,10 @@ class DefaultExtension extends MProvider {
         options.push({ type_name: "SelectOption", name: SIFANG.name, value: SIFANG.key });
         var home = this.homeSource();
         var initial = options.findIndex(function (option) { return option.value === home; });
+        if (this.hasApi("dependentFilters")) {
+            sections.dependsOn = "Fonte";
+            sections.showWhen = String(options.findIndex(function (option) { return option.value === KORZ.key; }));
+        }
         return [
             {
                 type_name: "HeaderFilter",

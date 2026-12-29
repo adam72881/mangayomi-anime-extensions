@@ -8,7 +8,7 @@ const mangayomiSources = [
         "typeSource": "single",
         "isNsfw": true,
         "itemType": 1,
-        "version": "1.1.10",
+        "version": "1.1.11",
         "dateFormat": "",
         "dateFormatLocale": "",
         "pkgPath": "anime/src/it/javguru.js",
@@ -947,6 +947,11 @@ function hiddenPlayerUrls(html) {
 }
 
 class DefaultExtension extends MProvider {
+    hasApi(name) {
+        return typeof mangayomi !== "undefined" && !!mangayomi &&
+            typeof mangayomi.has === "function" && mangayomi.has(name);
+    }
+
     constructor() {
         super();
         this.client = new Client();
@@ -999,11 +1004,13 @@ class DefaultExtension extends MProvider {
         if (isGate(body, status)) {
             throw new Error(this.onTv()
                 ? "JAV Guru chiede un controllo del browser. Tocca Riprova."
+                : this.hasApi("webview") ? "JAV Guru richiede una verifica interattiva sul sito."
                 : "JAV Guru chiede un controllo del browser. Tocca Webview, aspetta che il sito si apra, poi tocca Riprova.");
         }
         if (isAgeWall(body)) {
             throw new Error(this.onTv()
                 ? "JAV Guru chiede la verifica dell'età. Completala e tocca Riprova."
+                : this.hasApi("webview") ? "JAV Guru richiede una verifica dell’età. Questa schermata non può completarla."
                 : "JAV Guru chiede la verifica dell'età. Tocca Webview, completala, poi tocca Riprova.");
         }
         if (status === 429) throw new Error("JAV Guru: troppe richieste (HTTP 429). Riprova più tardi.");
@@ -1157,7 +1164,7 @@ class DefaultExtension extends MProvider {
         var posted = html.match(/class="thedate"[\s\S]{0,200}?Posted:\s*([^<]+)/i);
         if (posted) lines.push("Posted: " + decodeEntities(posted[1]));
         if (views) lines.push(decodeEntities(views[1]));
-        if (labels.length) lines.push("Tags: " + labels.join(", "));
+        if (labels.length && !this.hasApi("episodes")) lines.push("Tags: " + labels.join(", "));
         var genres = [];
         labels.forEach(function (name) {
             if (name && genres.indexOf(name) === -1) genres.push(name);
@@ -1168,6 +1175,8 @@ class DefaultExtension extends MProvider {
             if (name && genres.indexOf(name) === -1 && !blockedLabel(name)) genres.push(name);
         });
         var actress = this.field(infoHtml, "Actress");
+        var chapter = { name: "Video", url: path, thumbnailUrl: image || undefined };
+        if (this.hasApi("stableEpisodeIds")) chapter.id = "video:" + path.split("/")[1];
         return {
             name: title,
             imageUrl: image || undefined,
@@ -1176,7 +1185,7 @@ class DefaultExtension extends MProvider {
             author: actress || undefined,
             genre: genres,
             status: 1,
-            chapters: [{ name: "Video", url: path, thumbnailUrl: image || undefined }],
+            chapters: [chapter],
         };
     }
 
@@ -1492,6 +1501,7 @@ class DefaultExtension extends MProvider {
         if (!videos.length) {
             throw new Error(this.onTv()
                 ? "Nessun video in questa pagina. Tocca Riprova."
+                : this.hasApi("webview") ? "Nessun video disponibile in questa pagina."
                 : "Nessun video in questa pagina. Se il sito ha chiesto un controllo, aprilo dalla Webview e tocca Riprova.");
         }
         // Un singolo server non disponibile non deve far fallire gli altri.
@@ -1510,6 +1520,7 @@ class DefaultExtension extends MProvider {
         if (!expanded.length) {
             throw new Error(this.onTv()
                 ? "Il player non si apre da questa rete. Tocca Riprova."
+                : this.hasApi("webview") ? "Il lettore non è disponibile. Riprova più tardi."
                 : "Il player non si apre da questa rete. Se il sito ha chiesto un controllo, aprilo dalla Webview e tocca Riprova.");
         }
         var tv = this.onTv();

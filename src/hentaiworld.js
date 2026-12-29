@@ -8,7 +8,7 @@ const mangayomiSources = [
         "typeSource": "single",
         "isNsfw": true,
         "itemType": 1,
-        "version": "2.9.1",
+        "version": "2.9.2",
         "dateFormat": "",
         "dateFormatLocale": "",
         "pkgPath": "anime/src/it/hentaiworld.js",
@@ -83,6 +83,13 @@ function langOf(slug) {
 }
 
 class DefaultExtension extends MProvider {
+    hasApi(name, minBuild) {
+        if (typeof mangayomi === "undefined" || !mangayomi ||
+            typeof mangayomi.has !== "function" || !mangayomi.has(name)) return false;
+        // Le build precedenti espongono gli stessi flag ma non tutte le correzioni.
+        return !minBuild || (/^\d+$/.test(String(mangayomi.build)) && Number(mangayomi.build) >= minBuild);
+    }
+
     constructor() {
         super();
         this.client = new Client();
@@ -242,7 +249,20 @@ class DefaultExtension extends MProvider {
         return new Document(this.checkedBody(res));
     }
 
-    async getPopular(page) {
+    // I valori iniziali non devono trasformare Popolari in una ricerca vuota.
+    activeFilters(filters) {
+        if (!this.hasApi("filtersOnLists", 135) || !Array.isArray(filters)) return false;
+        return filters.some(function (filter) {
+            if (!filter) return false;
+            if (filter.type_name === "SelectFilter") return Number(filter.state) > 0;
+            if (filter.type_name === "TextFilter") return !!String(filter.state || "").trim();
+            return filter.type_name === "GroupFilter" && Array.isArray(filter.state) &&
+                filter.state.some(function (choice) { return choice && choice.state === true; });
+        });
+    }
+
+    async getPopular(page, filters) {
+        if (this.activeFilters(filters)) return this.search("", page, filters);
         return this.archive("sort=views", page);
     }
 
@@ -363,6 +383,10 @@ class DefaultExtension extends MProvider {
             seen[href] = true;
             var num = card.attr("data-ep") || String(chapters.length + 1);
             var ep = { name: "Episodio " + num, url: href, _n: parseFloat(num) || 0 };
+            var watchId = href.match(/\/watch\/([^?#]+?)(?:\/)?(?:[?#]|$)/);
+            if (this.hasApi("stableEpisodeIds") && watchId && !/[?#]/.test(href)) {
+                ep.id = "watch:" + watchId[1];
+            }
             var img = card.selectFirst("img");
             var thumb = img ? (img.attr("src") || img.attr("data-src") || "") : "";
             if (/^https?:\/\//.test(thumb)) ep.thumbnailUrl = thumb;
@@ -384,6 +408,11 @@ class DefaultExtension extends MProvider {
         // Copertina della serie (da «Più recente» arriva la miniatura dell'episodio).
         var og = doc.selectFirst('meta[property="og:image"]');
         var cover = og ? og.attr("content") || "" : "";
+        if (this.hasApi("episodes") && /^https?:\/\//.test(cover)) {
+            for (var episode of chapters) {
+                if (!episode.thumbnailUrl) episode.thumbnailUrl = cover;
+            }
+        }
 
         return {
             imageUrl: /^https?:\/\//.test(cover) ? cover : undefined,

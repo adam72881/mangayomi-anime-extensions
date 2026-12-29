@@ -10,7 +10,7 @@ const mangayomiSources = [
         "isNsfw": true,
         "hasCloudflare": true,
         "itemType": 1,
-        "version": "1.1.0",
+        "version": "1.2.0",
         "dateFormat": "",
         "dateFormatLocale": "",
         "pkgPath": "anime/src/it/xchina.js"
@@ -86,6 +86,13 @@ function charts(sort) {
 }
 
 class DefaultExtension extends MProvider {
+    hasApi(name, minBuild) {
+        if (typeof mangayomi === "undefined" || !mangayomi ||
+            typeof mangayomi.has !== "function" || !mangayomi.has(name)) return false;
+        // Le build precedenti espongono gli stessi flag ma non tutte le correzioni.
+        return !minBuild || (/^\d+$/.test(String(mangayomi.build)) && Number(mangayomi.build) >= minBuild);
+    }
+
     constructor() {
         super();
         this.client = new Client();
@@ -143,7 +150,7 @@ class DefaultExtension extends MProvider {
             message = "Troppe richieste (HTTP 429). Attendi prima di riprovare.";
         } else if (status === 401 || status === 403) {
             message = "Accesso negato (HTTP " + status + ").";
-            if (!this.isTV) message += " Verifica la pagina originale in Webview.";
+            if (!this.isTV && !this.hasApi("webview")) message += " Verifica la pagina originale in Webview.";
         } else if (status === 404 || status === 410) {
             message = "Risorsa non disponibile (HTTP " + status + ").";
         } else if (status) {
@@ -197,6 +204,7 @@ class DefaultExtension extends MProvider {
     }
 
     verification() {
+        if (this.hasApi("webview")) return new Error("XChina: il sito richiede una verifica interattiva non disponibile nell’app.");
         return new Error(this.isTV ? "XChina: il sito richiede una verifica nel browser, non disponibile su questa TV." :
             "XChina: completa la verifica richiesta dall’app nella Webview e riprova.");
     }
@@ -253,6 +261,71 @@ class DefaultExtension extends MProvider {
         return this._italian;
     }
 
+    // Maschera solo i nomi espliciti della scheda e con confini di parola:
+    // una parte di una parola cinese o coreana non è per forza un nome.
+    translationLine(text, names, known) {
+        if (!text || /[a-z]+:[:/]|www\.|magnet:|@|#video=|\bdata:|QZX\d+XZQ/i.test(text)) return null;
+        var line = text, keep = [];
+        for (var name of names || []) {
+            if (typeof name !== "string" || !name || name.length > 100 || line.indexOf(name) < 0) continue;
+            var literal = name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+            var gap = "[^a-zA-Z0-9_\\u3040-\\u30ff\\u3400-\\u9fff\\uac00-\\ud7af]";
+            line = line.replace(new RegExp("(^|" + gap + ")" + literal + "(?=$|" + gap + ")", "g"), function (_, prefix) {
+                return prefix + "QZX" + keep.push(name) + "XZQ";
+            });
+        }
+        if (known.has(text)) {
+            var previous = known.get(text);
+            if (typeof previous === "string" && keep.every(function (word) { return previous.indexOf(word) >= 0; })) return null;
+            known.delete(text);
+        }
+        if (keep.length && !/[a-zA-Z\u3040-\u30ff\u3400-\u9fff\uac00-\ud7af]/.test(line.replace(/QZX\d+XZQ/g, ""))) return null;
+        return { line: line, keep: keep };
+    }
+
+    restoreNames(value, plan) {
+        // Non mostrare mai un segnaposto se il servizio lo perde o lo duplica.
+        if (!plan || !value || /<[^>]+>|[a-z]+:\/\/|magnet:/i.test(value)) return "";
+        var found = new Set(), invalid = false;
+        var restored = value.replace(/QZX(\d+)XZQ/gi, function (_, id) {
+            var index = Number(id) - 1;
+            if (!plan.keep[index] || found.has(index)) invalid = true;
+            found.add(index);
+            return plan.keep[index] || "";
+        });
+        return invalid || found.size !== plan.keep.length ? "" : restored;
+    }
+
+    // Il dizionario di traduzione contiene anche trame e note: per la ricerca
+    // indicizza separatamente solo titoli e tag effettivamente visualizzati.
+    titleIndex() {
+        if (!this._titles) {
+            try {
+                this._titles = new Map(JSON.parse(new SharedPreferences().getString(ITALIAN_KEY + "_titles", "[]")));
+            } catch (e) {
+                this._titles = new Map();
+            }
+        }
+        return this._titles;
+    }
+
+    rememberTitles(entries) {
+        var index = this.titleIndex(), changed = false;
+        for (var entry of entries) {
+            var shown = entry[0], raw = entry[1];
+            if (!shown || !raw || shown === raw || shown.length > 460 || raw.length > 360 ||
+                /(?:https?:|www\.|magnet:|@|\n)/i.test(shown + raw)) continue;
+            var key = shown.trim().replace(/\s+/g, " ").toLowerCase();
+            if (index.get(key) === raw) continue;
+            index.delete(key);
+            index.set(key, raw);
+            changed = true;
+        }
+        if (!changed) return;
+        while (index.size > 1000) index.delete(index.keys().next().value);
+        try { new SharedPreferences().setString(ITALIAN_KEY + "_titles", JSON.stringify(Array.from(index))); } catch (e) {}
+    }
+
     translates() {
         // Se la preferenza non si legge, la scelta non è nota: nessun invio.
         try {
@@ -264,12 +337,16 @@ class DefaultExtension extends MProvider {
 
     // Una sola richiesta per i testi che mancano. A Google vanno solo titoli e trame
     // pubblicati dal sito, mai ricerche, indirizzi o dati del lettore.
-    async translate(texts) {
+    async translate(texts, names) {
         if (!this.translates()) return new Map();
         var known = this.translations(), prefs = new SharedPreferences(), missing = [], lines = [], size = 0;
+        var plans = new Map();
         for (var text of texts) {
-            if (!text || !FOREIGN.test(text) || known.has(text) || missing.indexOf(text) >= 0) continue;
-            var line = "[" + (missing.length + 1) + "] " + this.phrase(text);
+            if (!text || !FOREIGN.test(text) || plans.has(text)) continue;
+            var plan = this.translationLine(text, names, known);
+            if (!plan) continue;
+            plans.set(text, plan);
+            var line = "[" + (missing.length + 1) + "] " + this.phrase(plan.line);
             if (missing.length >= 150 || size + line.length > 7000) continue;
             missing.push(text);
             lines.push(line);
@@ -293,8 +370,10 @@ class DefaultExtension extends MProvider {
         }
         var pairs = this.pair(rows, missing), used = new Set(known.values());
         for (var pair of pairs) {
-            // Due titoli diversi con la stessa traduzione aprirebbero la stessa scheda.
-            var value = used.has(pair[1]) ? pair[1] + " (" + pair[0] + ")" : pair[1];
+            var restored = this.restoreNames(pair[1], plans.get(pair[0]));
+            if (!restored) continue;
+            // Titoli distinti con la stessa traduzione devono restare ricercabili.
+            var value = used.has(restored) ? restored + " (" + pair[0] + ")" : restored;
             used.add(value);
             known.set(pair[0], value);
         }
@@ -332,17 +411,25 @@ class DefaultExtension extends MProvider {
     }
 
     async inItalian(rows) {
-        var italian = await this.translate(rows.list.map(function (row) { return row.name; }));
-        for (var row of rows.list) row.name = italian.get(row.name) || row.name;
+        var names = [], titles = [];
+        for (var row of rows.list) {
+            if (row.author) names.push(row.author);
+            if (row.artist) names.push(row.artist);
+        }
+        var italian = await this.translate(rows.list.map(function (row) { return row.name; }), names);
+        for (var row of rows.list) {
+            var original = row.name;
+            row.name = italian.get(original) || original;
+            if (row.name !== original) titles.push([row.name, original]);
+        }
+        if (titles.length) this.rememberTitles(titles);
         return rows;
     }
 
-    // Un titolo italiano, per esempio copiato dalla scheda, torna quello del sito.
     original(text) {
-        for (var pair of this.translations()) {
-            if (pair[1].toLowerCase() === text.toLowerCase()) return pair[0];
-        }
-        return text;
+        if (!text || this.translations().has(text)) return text;
+        var key = text.trim().replace(/\s+/g, " ").toLowerCase();
+        return this.titleIndex().get(key) || text;
     }
 
     path(section, query, page) {
@@ -439,7 +526,14 @@ class DefaultExtension extends MProvider {
         } catch (e) {}
     }
 
-    async getPopular(page) {
+    filteredList(filters) {
+        return this.hasApi("filtersOnLists", 135) && Array.isArray(filters) && filters.some(function (item) {
+            return item && item.type_name === "SelectFilter" && Number(item.state) > 0;
+        });
+    }
+
+    async getPopular(page, filters) {
+        if (this.filteredList(filters)) return this.search("", page, filters);
         return this.inItalian(await this.ranking(page, "read"));
     }
 
@@ -469,7 +563,8 @@ class DefaultExtension extends MProvider {
         return { list: [], hasNextPage: false };
     }
 
-    async getLatestUpdates(page) {
+    async getLatestUpdates(page, filters) {
+        if (this.filteredList(filters)) return this.search("", page, filters);
         return this.inItalian(await this.listing(page, SECTIONS[0], ""));
     }
 
@@ -582,13 +677,13 @@ class DefaultExtension extends MProvider {
     facts(html, doc, data, place, cast, duration, code) {
         var lines = [];
         if (place.kinds.length) lines.push("Categoria: " + place.kinds.join(" › "));
-        if (place.tags.length) lines.push("Tag: " + place.tags.join(", "));
+        if (place.tags.length && !this.hasApi("episodes")) lines.push("Tag: " + place.tags.join(", "));
         if (cast.length) lines.push("Interpreti: " + cast.join(", "));
         for (var fact of FACTS) {
             var value = this.text(place.facts[fact[0]]) || (fact[1] === "Codice" ? code : "");
             if (value) lines.push(fact[1] + ": " + value);
         }
-        if (duration) lines.push("Durata: " + duration);
+        if (duration && !this.hasApi("episodes")) lines.push("Durata: " + duration);
         // Sotto il titolo, per i film e gli AV, c'è anche la data di uscita.
         var head = /<\/h1>([\s\S]{0,900}?)<\/div>/.exec(html);
         var release = this.day((/\b\d{4}-\d\d-\d\d\b/.exec(head ? head[1].replace(/<[^>]*>/g, " ") : "") || [])[0]);
@@ -631,6 +726,11 @@ class DefaultExtension extends MProvider {
         var published = Date.parse(data.uploadDate || "");
         if (master) {
             var episode = { name: duration ? "Guarda · " + duration : "Guarda · XChina", url: link, thumbnailUrl: image };
+            if (this.hasApi("episodes")) {
+                episode.name = "Guarda";
+                if (duration) episode.duration = duration;
+            }
+            if (this.hasApi("stableEpisodeIds")) episode.id = "xc:" + id;
             if (published > 0) episode.dateUpload = String(published);
             chapters.push(episode);
         }
@@ -652,6 +752,7 @@ class DefaultExtension extends MProvider {
         };
         this._last = {
             url: link, until: Date.now() + 30000, detail: detail, master: master,
+            names: cast.concat([detail.author, this.text(place.facts["导演"])]).filter(Boolean),
             facts: this.facts(html, doc, data, place, cast, duration, code), plot: this.plot(data),
         };
         return this._last;
@@ -660,13 +761,17 @@ class DefaultExtension extends MProvider {
     async getDetail(url) {
         // Solo la scheda passa dal traduttore: la riproduzione legge info().
         var page = await this.info(url), raw = page.detail;
-        var italian = await this.translate([raw.name, page.plot]);
+        var names = page.names || [raw.author].concat(String(raw.artist || "").split(", "));
+        var italian = await this.translate([raw.name, page.plot], names);
         var name = italian.get(raw.name) || raw.name, plot = italian.get(page.plot) || page.plot;
+        if (name !== raw.name) this.rememberTitles([[name, raw.name]]);
         var notes = [page.facts, plot && "Trama: " + plot];
         if (!page.master) notes.unshift("La pagina non espone una sorgente HLS compatibile.");
         if (name !== raw.name) notes.push("Titolo sul sito: " + raw.name);
-        else if (FOREIGN.test(name) && this.translates()) notes.push("Traduzione non disponibile ora. Aggiorna la scheda più tardi.");
-        if (!this.isTV) notes.push(page.master ? "Se il video non parte, apri Webview nella scheda per usare il lettore del sito." :
+        else if (FOREIGN.test(name) && this.translates() && names.indexOf(name) < 0) {
+            notes.push("Traduzione non disponibile ora. Aggiorna la scheda più tardi.");
+        }
+        if (!this.isTV && !this.hasApi("webview")) notes.push(page.master ? "Se il video non parte, apri Webview nella scheda per usare il lettore del sito." :
             "Apri Webview nella scheda per consultare la pagina originale.");
         return Object.assign({}, raw, { name: name, description: notes.filter(Boolean).join("\n\n") });
     }
@@ -722,7 +827,8 @@ class DefaultExtension extends MProvider {
     }
 
     denied(resource, status) {
-        var error = new Error("XChina: accesso negato " + resource + " (HTTP " + status + "). Verifica la pagina in Webview.");
+        var help = this.hasApi("webview") ? "" : " Verifica la pagina in Webview.";
+        var error = new Error("XChina: accesso negato " + resource + " (HTTP " + status + ")." + help);
         error.status = status;
         return error;
     }

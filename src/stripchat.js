@@ -8,7 +8,7 @@ const mangayomiSources = [
         "typeSource": "single",
         "isNsfw": true,
         "itemType": 1,
-        "version": "1.3.21",
+        "version": "1.3.22",
         "dateFormat": "",
         "dateFormatLocale": "",
         "pkgPath": "anime/src/it/stripchat.js",
@@ -22,7 +22,7 @@ const mangayomiSources = [
 // Il primo file del video contiene righe «#EXT-X-MOUFLON» (indicazioni che il player
 // ignora); i pezzi del video sono mp4 normali, non cifrati (provato il 10/11/2026).
 const BASE = "https://stripchat.com";
-const VERSION = "1.3.21";
+const VERSION = "1.3.22";
 const API = "https://go.stripchat.com/api/models";
 const FRONT = "https://stripchat.com/api/front/models";
 const PER_PAGE = 60;
@@ -142,6 +142,11 @@ const STATUS_TEXT = {
 };
 
 class DefaultExtension extends MProvider {
+    hasApi(name) {
+        return typeof mangayomi !== "undefined" && !!mangayomi &&
+            typeof mangayomi.has === "function" && mangayomi.has(name);
+    }
+
     constructor() {
         super();
         this.client = new Client();
@@ -172,6 +177,7 @@ class DefaultExtension extends MProvider {
         // Verifica dell'età obbligatoria per legge (in Italia): la fa la persona
         // nella Webview, non si aggira.
         if ((res.statusCode === 401 || res.statusCode === 403 || res.statusCode === 451 || !/^\s*[\[{]/.test(body)) && /verify your age|age[ _-]?verif|ageverif|visitors in italy|yoti|agekey|face ?scan|age_gate|agegate/i.test(body.slice(0, 200000))) {
+            if (this.hasApi("webview")) throw new Error("Stripchat richiede una verifica dell’età. Questa schermata non può completarla.");
             throw new Error("Stripchat chiede la verifica dell'età (obbligatoria in Italia). Tocca Webview, completala, poi torna qui e tocca Riprova.");
         }
         if (res.statusCode === 429) throw new Error("Stripchat: troppe richieste (HTTP 429). Riprova più tardi.");
@@ -179,6 +185,7 @@ class DefaultExtension extends MProvider {
         try {
             return JSON.parse(body);
         } catch (e) {
+            if (this.hasApi("webview")) throw new Error("Stripchat non ha restituito l’elenco. Potrebbe essere richiesta una verifica sul sito.");
             throw new Error("Stripchat ha risposto con una pagina invece che con l'elenco: probabilmente chiede una verifica (età o sicurezza). Tocca Webview, completala e poi tocca Riprova.");
         }
     }
@@ -229,6 +236,19 @@ class DefaultExtension extends MProvider {
     // sito mette anche molte coppie: si tolgono, se restano abbastanza ragazze.
     // In diretta pubblica: status public, e se il sito manda isLive/isOnline non devono
     // essere falsi. La home del sito toglie chi non ha isLive. groupShow e private no.
+    roomLabel(m) {
+        if (this.isPublicLive(m)) return "Diretta";
+        if (!m) return "Stato non disponibile";
+        var status = String(m.status || "");
+        if (["private", "p2p", "virtualPrivate", "p2pVoice"].indexOf(status) >= 0) return "Privata";
+        if (status === "groupShow") return "Di gruppo";
+        if (status === "idle") return "In pausa";
+        if (status === "ended") return "Diretta terminata";
+        if (status === "off" || status === "offline" || m.isOnline === false) return "Offline";
+        if (m.isLive === false) return "Non in diretta";
+        return "Stato non disponibile";
+    }
+
     isPublicLive(m) {
         if (!m || !m.username) return false;
         if (String(m.status || "") !== "public") return false;
@@ -611,7 +631,9 @@ class DefaultExtension extends MProvider {
             if (!m || !m.username) return null;
             self.withStream(m);
             var c = self.card(m);
-            if (!self.keepFeatured(m)) {
+            if (self.hasApi("episodes")) {
+                if (!self.isPublicLive(m)) c.name = m.username + " · " + self.roomLabel(m);
+            } else if (!self.keepFeatured(m)) {
                 var label = STATUS_TEXT[m.status] || "Non in diretta";
                 c.name = m.username + " · " + label;
             }
@@ -1224,6 +1246,11 @@ class DefaultExtension extends MProvider {
             });
             var anySession = session && (session.sessionPresent || session.sessionEmpty);
             var cf = notes.length && notes.every(function (n) { return n.api === "Cloudflare" || n.status === "nessuna risposta"; });
+            if (this.hasApi("webview")) {
+                if (authed) throw new Error("Stripchat: nessun preferito disponibile.");
+                if (cf) throw new Error("Stripchat: verifica richiesta o servizio non raggiungibile.");
+                throw new Error("Stripchat: i preferiti richiedono una sessione valida.");
+            }
             if (authed) throw new Error("Preferiti Stripchat " + VERSION + ": il sito ti riconosce ma l'elenco è vuoto. " + lines.join(" | "));
             if (cf) throw new Error("Stripchat " + VERSION + " chiede una verifica (Cloudflare). Tocca Webview, aspetta la pagina, poi Riprova. " + lines.join(" | "));
             var limit = !anySession
@@ -1247,7 +1274,12 @@ class DefaultExtension extends MProvider {
             var known = self.seen[String(o.username).toLowerCase()];
             var c = known ? self.card(known) : { name: o.username, imageUrl: self.thumb(o), link: "/" + o.username + (o.id ? "#id=" + o.id : "") };
             if (!known) self.seen[String(o.username).toLowerCase()] = Object.assign({ _at: 0 }, o);
-            c.name = "● " + String(c.name).replace(/^● /, "");
+            if (self.hasApi("episodes")) {
+                var state = o.status || o.isOnline === false || o.isLive === false ? o : known || o;
+                if (!self.isPublicLive(state)) c.name = o.username + " · " + self.roomLabel(state);
+            } else {
+                c.name = "● " + String(c.name).replace(/^● /, "");
+            }
             list.push(c);
         });
         if (includeOffline) {
@@ -1257,9 +1289,13 @@ class DefaultExtension extends MProvider {
                 var known = self.seen[String(o.username).toLowerCase()];
                 var c = known ? self.card(known) : { name: o.username, imageUrl: self.thumb(o), link: "/" + o.username + (o.id ? "#id=" + o.id : "") };
                 if (!known) self.seen[String(o.username).toLowerCase()] = Object.assign({ _at: 0 }, o);
-                c.name = String(c.name).replace(/^● /, "");
-                var label = STATUS_TEXT[o.status] || "";
-                if (label) c.name = c.name + " · " + label;
+                if (self.hasApi("episodes")) {
+                    c.name = o.username + " · " + self.roomLabel(o.status ? o : { status: "off" });
+                } else {
+                    c.name = String(c.name).replace(/^● /, "");
+                    var label = STATUS_TEXT[o.status] || "";
+                    if (label) c.name = c.name + " · " + label;
+                }
                 list.push(c);
             });
         }
@@ -1312,19 +1348,27 @@ class DefaultExtension extends MProvider {
         var status = m ? String(m.status || "off") : "off";
         if (status === "public" && !live) status = "off";
         var statusText = STATUS_TEXT[status] || (m ? "Non in diretta pubblica" : "Offline (o non tra le dirette più viste)");
-        var lines = [statusText];
-        if (m && m.viewersCount) lines.push(m.viewersCount + " spettatori");
+        var native = this.hasApi("episodes"), label = this.roomLabel(m);
+        var lines = [native && !live ? label : statusText];
+        if (m && m.viewersCount && (live || !native)) lines.push(m.viewersCount + " spettatori");
         if (m && m.languages && m.languages.length) lines.push("Lingue: " + m.languages.join(", "));
         var image = m ? this.thumb(m) : undefined;
         var link = "/" + u.name + (m && m.id ? "#id=" + m.id : "");
+        var chapter = { name: live ? "▶ Diretta" : "Diretta (" + statusText.toLowerCase() + ")", url: link };
+        if (image) chapter.thumbnailUrl = image;
+        if (native) {
+            chapter.kind = "live";
+            chapter.name = label;
+        }
+        if (this.hasApi("stableEpisodeIds")) chapter.id = "live:" + String(u.name).toLowerCase();
         return {
             name: u.name,
             imageUrl: image,
             link: link,
-            description: lines.join("\n\n"),
+            description: lines.join(this.hasApi("episodes") ? "\n" : "\n\n"),
             genre: ["Diretta"],
             status: live ? 0 : 5,
-            chapters: [{ name: live ? "▶ Diretta" : "Diretta (" + statusText.toLowerCase() + ")", url: link, thumbnailUrl: image }],
+            chapters: [chapter],
         };
     }
 
@@ -1332,7 +1376,7 @@ class DefaultExtension extends MProvider {
         var u = this.user(url);
         var m = await this.model(u);
         if (!this.isPublicLive(m)) {
-            var status = m && m.status !== "public" ? STATUS_TEXT[m.status] : "";
+            var status = this.hasApi("episodes") ? this.roomLabel(m) : m && m.status !== "public" ? STATUS_TEXT[m.status] : "";
             throw new Error(u.name + ": " + (status || "non in diretta pubblica").toLowerCase() + ".");
         }
         var headers = this.playerHeaders(m.username);
@@ -1531,7 +1575,9 @@ class DefaultExtension extends MProvider {
         return [
             {
                 type_name: "HeaderFilter",
-                name: "Solo dirette che si aprono. Paese e Categoria non si combinano: se scegli un Paese vale quello. «Le mie preferite» vuole il login: tocca Webview e accedi a Stripchat.",
+                name: this.hasApi("webview")
+                    ? "Il Paese ha priorità sulla categoria. I preferiti richiedono l’accesso."
+                    : "Solo dirette che si aprono. Paese e Categoria non si combinano: se scegli un Paese vale quello. «Le mie preferite» vuole il login: tocca Webview e accedi a Stripchat.",
             },
             { type_name: "SelectFilter", name: "Genere", state: 0, values: options(GENDERS) },
             { type_name: "SelectFilter", name: "Paese", state: 0, values: options(COUNTRIES) },

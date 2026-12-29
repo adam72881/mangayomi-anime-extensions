@@ -8,7 +8,7 @@ const mangayomiSources = [
         "typeSource": "single",
         "isNsfw": true,
         "itemType": 1,
-        "version": "1.4.23",
+        "version": "1.4.24",
         "dateFormat": "",
         "dateFormatLocale": "",
         "pkgPath": "anime/src/it/linkuniversale.js",
@@ -756,6 +756,11 @@ function base64Decode(input) {
 }
 
 class DefaultExtension extends MProvider {
+    hasApi(name) {
+        return typeof mangayomi !== "undefined" && !!mangayomi &&
+            typeof mangayomi.has === "function" && mangayomi.has(name);
+    }
+
     constructor() {
         super();
         this.client = new Client();
@@ -782,6 +787,11 @@ class DefaultExtension extends MProvider {
         if (res.statusCode === 403 || res.statusCode === 503 || res.statusCode === 429 ||
             (body.length < 4000 && /<title>\s*(loading|just a moment|attention required|checking|verifica|ddos)/i.test(body)) ||
             /cf-chl-|challenge-platform\/h\/|captcha-delivery|g-recaptcha|hcaptcha\.com/i.test(body.slice(0, 20000)) && body.length < 30000) {
+            if (this.hasApi("webview")) {
+                if (res.statusCode === 429) throw new Error("Troppe richieste (HTTP 429). Riprova più tardi.");
+                if (res.statusCode === 503) throw new Error("Servizio non disponibile (HTTP 503). Riprova più tardi.");
+                throw new Error("Il sito richiede una verifica o non consente l’accesso.");
+            }
             throw new Error("Il sito " + hostOf(url) + " chiede una verifica (anti-bot). Tocca Webview, scegli il sito dall'elenco, supera la verifica e poi tocca Riprova.");
         }
         if (res.statusCode >= 400) throw new Error("Il sito ha risposto con errore " + res.statusCode);
@@ -794,6 +804,11 @@ class DefaultExtension extends MProvider {
             fam === "xv" ? "motore tipo xVideos/xnxx" :
             fam === "json" ? "motore a JSON nella pagina" :
             "pagina HTML generica";
+        if (this.hasApi("webview")) {
+            if (ageWallText(html)) return "Il sito richiede la verifica dell’età.";
+            var reason = what === "nessun video" ? "Nessun video riconosciuto." : "Nessuna scheda riconosciuta.";
+            return this.debugOn() ? reason + " Parser: " + fam + "." : reason;
+        }
         var why = what === "nessun video" ?
             "Nessun file mp4/HLS in pagina (" + engine + "). Se parte nel browser, tocca Webview." :
             "Nessuna scheda (" + engine + "). " + (ageWallText(html) ? "Sembra una verifica dell'età: tocca Webview." : "Non ho trovato titoli con una miniatura.");
@@ -802,6 +817,7 @@ class DefaultExtension extends MProvider {
     }
 
     ageWallMessage(url, html) {
+        if (this.hasApi("webview")) return "Il sito richiede una verifica dell’età. Questa schermata non può completarla.";
         var host = hostOf(url);
         if (hardAgeCheck(html)) {
             return "Il sito " + host + " chiede una verifica dell'età vera (account, e-mail o documento), non il pulsante «ho 18 anni». L'estensione non la aggira. Tocca Webview se vuoi farla lì, poi tocca Riprova.";
@@ -881,6 +897,8 @@ class DefaultExtension extends MProvider {
             this.noteResponse(url, res, started);
             return res;
         } catch (e) {
+            // Il client di API 4 ha già effettuato i tentativi previsti.
+            if (this.hasApi("http")) throw new Error("Connessione non riuscita. Riprova più tardi.");
             await new Promise(function (resolve) {
                 if (typeof setTimeout === "function") setTimeout(resolve, 700); else resolve();
             });
@@ -899,6 +917,7 @@ class DefaultExtension extends MProvider {
         var body = String(res.body || "");
         this.assertReachable(res, body, url);
         if (isGatePage(body) && !this.looksLikeVideoPage(url, body)) {
+            if (this.hasApi("webview")) throw new Error("Il sito richiede una verifica interattiva. Non è una lista vuota.");
             throw new Error("Il sito " + hostOf(url) + " chiede ancora una verifica. Tocca Webview, completala e poi tocca Riprova. Non è una lista vuota.");
         }
         if (!this.pageIsAgeWall(body, url)) return body;
@@ -2143,13 +2162,23 @@ class DefaultExtension extends MProvider {
                 return !SIDE_PATH.test(c.link.replace(/^https?:\/\/[^\/]+/, "")) && c.link.split("#")[0] !== link;
             });
             if (inside.length >= 3) {
-                chapters = inside.slice(0, 80).map(function (c) { return { name: c.name, url: c.link }; });
+                var modern = this.hasApi("episodes");
+                chapters = inside.slice(0, 80).map(function (c) {
+                    var row = { name: c.name, url: c.link };
+                    if (modern && c.imageUrl) row.thumbnailUrl = c.imageUrl;
+                    return row;
+                });
                 if (!image && inside[0].imageUrl) image = inside[0].imageUrl;
             }
         }
         if (!chapters.length) chapters = [{ name: facts.duration ? "Video · " + facts.duration : "Video", url: link }];
 
         if (chapters.length === 1 && String(chapters[0].url).split("#")[0] === link.split("#")[0]) {
+            if (this.hasApi("episodes")) {
+                if (facts.duration) chapters[0].duration = facts.duration;
+                if (image) chapters[0].thumbnailUrl = image;
+                if (chapters[0].name === "Video · " + facts.duration) chapters[0].name = "Video";
+            }
             try { this.startPrefetch(link); } catch (e) {}
         }
         this.remember({ name: title, imageUrl: image, link: link });
@@ -2157,7 +2186,8 @@ class DefaultExtension extends MProvider {
             name: title,
             imageUrl: image || undefined,
             link: tagLink(link),
-            description: (description ? description + "\n\n" : "") + "Link: " + link,
+            description: this.hasApi("episodes") && !this.debugOn()
+                ? description : (description ? description + "\n\n" : "") + "Link: " + link,
             genre: [hostOf(link)],
             status: 5,
             chapters: chapters,

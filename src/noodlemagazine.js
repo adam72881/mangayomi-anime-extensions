@@ -8,7 +8,7 @@ const mangayomiSources = [
         "typeSource": "single",
         "isNsfw": true,
         "itemType": 1,
-        "version": "1.0.5",
+        "version": "1.0.6",
         "dateFormat": "",
         "dateFormatLocale": "",
         "pkgPath": "anime/src/it/noodlemagazine.js",
@@ -19,6 +19,13 @@ const BASE = "https://noodlemagazine.com";
 const UA = "Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.0 Mobile/15E148 Safari/604.1";
 
 class DefaultExtension extends MProvider {
+    hasApi(name, minBuild) {
+        if (typeof mangayomi === "undefined" || !mangayomi ||
+            typeof mangayomi.has !== "function" || !mangayomi.has(name)) return false;
+        // Le build precedenti espongono gli stessi flag ma non tutte le correzioni.
+        return !minBuild || (/^\d+$/.test(String(mangayomi.build)) && Number(mangayomi.build) >= minBuild);
+    }
+
     constructor() {
         super();
         this.client = new Client();
@@ -150,7 +157,11 @@ class DefaultExtension extends MProvider {
         return this.cards(html);
     }
 
-    async getPopular(page) {
+    async getPopular(page, filters) {
+        if (this.hasApi("filtersOnLists", 135) && filters &&
+            (this.selectValue(filters, "Categoria") || (this.selectValue(filters, "Ordine") || "month") !== "month")) {
+            return this.search("", page, filters);
+        }
         return this.listAt(BASE + "/home?range=month", page || 1);
     }
 
@@ -198,18 +209,22 @@ class DefaultExtension extends MProvider {
         var base = this.decode((html.match(/data-video-title-base="([^"]*)"/) || [])[1] || "");
         if (this.blockedTitle(title) || this.blockedTitle(base)) throw new Error("Contenuto non disponibile");
         var img = (html.match(/property="og:image"\s+content="([^"]*)"/) || [])[1] || "";
+        var chapter = { name: "Video", url: "/watch/" + id, scanlator: "", thumbnailUrl: this.abs(img) };
+        if (this.hasApi("stableEpisodeIds")) chapter.id = "noodle:" + id;
+        if (this.hasApi("episodes")) {
+            // Non mostrare la data di apertura come se fosse la data di pubblicazione.
+            var upload = html.match(/"uploadDate"\s*:\s*"([^"]+)"/i);
+            var timestamp = upload && Date.parse(upload[1]);
+            if (timestamp > 0) chapter.dateUpload = String(timestamp);
+        } else {
+            chapter.dateUpload = String(Date.now());
+        }
         return {
             name: title || id,
             imageUrl: this.abs(img),
             description: "",
             status: 1,
-            chapters: [{
-                name: "Video",
-                url: "/watch/" + id,
-                dateUpload: String(Date.now()),
-                scanlator: "",
-                thumbnailUrl: this.abs(img),
-            }],
+            chapters: [chapter],
         };
     }
 

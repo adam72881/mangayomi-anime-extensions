@@ -8,7 +8,7 @@ const mangayomiSources = [
         "typeSource": "single",
         "isNsfw": true,
         "itemType": 1,
-        "version": "1.3.0",
+        "version": "1.4.0",
         "dateFormat": "",
         "dateFormatLocale": "",
         "pkgPath": "anime/src/it/simpcity.js",
@@ -116,6 +116,13 @@ const PROGRESS_KEY = "simpcity_progress_v1";
 const ORDER_KEY = "simpcity_video_order";
 
 class DefaultExtension extends MProvider {
+    hasApi(name, minBuild) {
+        if (typeof mangayomi === "undefined" || !mangayomi ||
+            typeof mangayomi.has !== "function" || !mangayomi.has(name)) return false;
+        // Le build precedenti espongono gli stessi flag ma non tutte le correzioni.
+        return !minBuild || (/^\d+$/.test(String(mangayomi.build)) && Number(mangayomi.build) >= minBuild);
+    }
+
     constructor() {
         super();
         this.client = new Client();
@@ -224,6 +231,10 @@ class DefaultExtension extends MProvider {
     loginError() {
         this.clearSession();
         this.writeStore(PROGRESS_KEY, "");
+        this.forgetResume();
+        if (!this.onTv() && this.hasApi("webview")) {
+            return new Error("SimpCity richiede una sessione valida. L’accesso interattivo non è disponibile in questa versione dell’app.");
+        }
         var help = this.onTv()
             ? "Premi «Accesso», entra su SimpCity, poi torna indietro e riprova."
             : "Apri la WebView, accedi a SimpCity e torna qui per riprovare.";
@@ -232,6 +243,10 @@ class DefaultExtension extends MProvider {
 
     checkError() {
         this.clearSession();
+        this.forgetResume();
+        if (!this.onTv() && this.hasApi("webview")) {
+            return new Error("SimpCity richiede una verifica interattiva che questa schermata non può completare.");
+        }
         var where = this.onTv() ? "«Accesso»" : "la WebView";
         return new Error("SimpCity richiede una verifica. Apri " + where + ", completala e poi riprova.");
     }
@@ -327,6 +342,7 @@ class DefaultExtension extends MProvider {
         if (this._viewer && this._viewer !== viewer) {
             this.clearSession();
             this.writeStore(PROGRESS_KEY, "");
+            this.forgetResume();
             if (viewer) this._viewer = viewer;
             throw new Error("La sessione di SimpCity è cambiata. Riapri la scheda.");
         }
@@ -475,14 +491,99 @@ class DefaultExtension extends MProvider {
         return { list: list, hasNextPage: !!path && items.length > 0 };
     }
 
-    async getPopular(page) {
+    // Il progresso salvato non contiene i titoli. Le poche schede incomplete
+    // restano solo nella cache volatile; l'identità si verifica prima di mostrarle.
+    canResume() {
+        return !this.onTv() && this.hasApi("homeSections") && this.hasApi("cache");
+    }
+
+    resumeIndex() {
+        if (!this.canResume()) return null;
+        try {
+            var index = JSON.parse(mangayomi.cache.get("threads:pending") || "null");
+            if (index && /^[1-9]\d*$/.test(index.viewer) && Array.isArray(index.items)) return index;
+        } catch (e) {}
+        return null;
+    }
+
+    forgetResume() {
+        if (!this.canResume()) return;
+        try { mangayomi.cache.remove("threads:pending"); } catch (e) {}
+    }
+
+    rememberResume(current, records) {
+        if (!this.canResume() || !this._viewer) return;
+        var index = this.resumeIndex();
+        var previous = index && index.viewer === this._viewer ? index.items : [];
+        var cards = [];
+        for (var record of records) {
+            if (record.complete) continue;
+            var card = previous.find(function (item) { return item.id === record.id; });
+            if (this.forumId(current.path) === record.id && current.info && current.info.name) {
+                var cover = current.info.cover || "";
+                card = {
+                    id: record.id, name: current.info.name, link: current.path,
+                    imageUrl: /^https:\/\/[^@?#\s]+$/i.test(cover) ? cover : "",
+                };
+            }
+            if (card) cards.push(card);
+        }
+        if (!cards.length) return this.forgetResume();
+        try {
+            mangayomi.cache.set("threads:pending", JSON.stringify({ viewer: this._viewer, items: cards }), PROGRESS_TTL);
+        } catch (e) {}
+    }
+
+    async getHomeSections() {
+        var index = this.resumeIndex();
+        if (!index || !index.items.length || this.pausedUntil()) return [];
+        // Una sola verifica sul forum, mai una richiesta per scheda o per video.
+        try {
+            await this.page("/");
+        } catch (e) {
+            return [];
+        }
+        if (!this._viewer || index.viewer !== this._viewer) {
+            this.forgetResume();
+            return [];
+        }
+        var items = [];
+        for (var record of this.progressList()) {
+            if (record.complete) continue;
+            var card = index.items.find(function (item) { return item.id === record.id; });
+            if (!card || !card.link || this.threadPath(card.link) !== card.link || this.forumId(card.link) !== record.id) continue;
+            items.push({ name: card.name, link: card.link, imageUrl: card.imageUrl });
+        }
+        if (!items.length) {
+            this.forgetResume();
+            return [];
+        }
+        return [{ id: "resume", title: "Da completare", layout: "carousel", items: items, hasNextPage: false }];
+    }
+
+    async getSection(id, page) {
+        var sections = id === "resume" && Number(page) === 1 ? await this.getHomeSections() : [];
+        return sections[0] || { id: id, title: "Da completare", layout: "carousel", items: [], hasNextPage: false };
+    }
+
+    filterListing(filters) {
+        if (!this.hasApi("filtersOnLists", 135) || !Array.isArray(filters)) return false;
+        var nav = this.filterValue(filters, "Navigazione") || "home";
+        if (this.filterValue(filters, "Cerca in") === "tag") return false;
+        if (nav === "home" || nav === "sections") return !!this.filterValue(filters, "Sezione");
+        return nav === "watched" || nav === "latest" || nav === "trending" || nav.indexOf("/forums/") === 0;
+    }
+
+    async getPopular(page, filters) {
+        if (this.filterListing(filters)) return this.search("", page, filters);
         var self = this;
         return this.listing("trending", page, function () {
             return self.page("/search-forums/trending/");
         });
     }
 
-    async getLatestUpdates(page) {
+    async getLatestUpdates(page, filters) {
+        if (this.filterListing(filters)) return this.search("", page, filters);
         var self = this;
         return this.listing("latest", page, function () {
             return self.page("/whats-new/posts/");
@@ -896,7 +997,10 @@ class DefaultExtension extends MProvider {
             }
             raw = JSON.stringify(storage);
         }
-        if (raw.length <= 800000) this.writeStore(PROGRESS_KEY, raw);
+        if (raw.length <= 800000) {
+            this.writeStore(PROGRESS_KEY, raw);
+            this.rememberResume(current, storage.items);
+        }
     }
 
     recentlyChecked(item, now) {
@@ -1250,7 +1354,7 @@ class DefaultExtension extends MProvider {
                 continue;
             }
             var item = {
-                url: link, name: player.name, timestamp: video.timestamp, order: i,
+                key: key, url: link, name: player.name, timestamp: video.timestamp, order: i, post: video.post,
                 resolution: details.resolution, duration: details.duration,
                 size: video.size || details.size || this._sizes[link],
                 thumb: this._posters[link] || details.thumb || video.thumb,
@@ -1262,16 +1366,150 @@ class DefaultExtension extends MProvider {
         for (var k = 0; k < chapters.length; k++) {
             var entry = chapters[k], date = this.dateLabel(entry.timestamp);
             var parts = ["Video " + (chapters.length - k), entry.name];
-            if (entry.resolution) parts.push(entry.resolution);
-            if (entry.duration) parts.push(entry.duration);
-            if (entry.size) parts.push(entry.size);
-            if (date) parts.push(date);
-            var ch = { url: entry.url, name: parts.join(" · ") };
+            var ch = { url: entry.url };
+            if (this.hasApi("stableEpisodeIds") && entry.key) ch.id = "sc:" + entry.key;
+            if (entry.post && this.discussionEnabled()) {
+                ch.postId = String(entry.post);
+                ch.postUrl = this.postUrl(entry.post);
+            }
+            if (this.hasApi("episodes")) {
+                if (entry.resolution) ch.resolution = String(entry.resolution);
+                if (entry.duration) ch.duration = String(entry.duration);
+                if (entry.size) ch.downloadSize = String(entry.size);
+            } else {
+                if (entry.resolution) parts.push(entry.resolution);
+                if (entry.duration) parts.push(entry.duration);
+                if (entry.size) parts.push(entry.size);
+                if (date) parts.push(date);
+            }
+            ch.name = parts.join(" · ");
             if (entry.timestamp) ch.dateUpload = String(entry.timestamp * 1000);
             if (entry.thumb || cover) ch.thumbnailUrl = entry.thumb || cover;
             chapters[k] = ch;
         }
         return this.oldestFirst() ? chapters.reverse() : chapters;
+    }
+
+    discussionEnabled() {
+        return this.hasApi("forumPosts") && !this.onTv();
+    }
+
+    postUrl(id) {
+        return BASE + "/posts/" + id + "/";
+    }
+
+    // Il lettore riceve testo, non HTML. Conserva i capoversi del messaggio.
+    forumText(html) {
+        var markup = html.replace(/<br\b[^>]*>|<\/(?:div|p|li|h[1-6])>/gi, "\n");
+        var text = /[<&]/.test(markup) ? new Document("<div>" + markup + "</div>").body.text : markup;
+        return String(text || "").replace(/[ \t\u00a0]+/g, " ").replace(/ *\n */g, "\n").replace(/\n{3,}/g, "\n\n").trim();
+    }
+
+    forumBlocks(body, media) {
+        var html = String(body.innerHtml || ""), blocks = [], self = this;
+        var hidden = "script, style, template, [hidden], .u-hidden, .is-hidden, .bbCodeSpoiler, " +
+            ".bbCodeInlineSpoiler, .bbCodeBlock--spoiler, .bbCodeBlock--hide, .bbCodeBlock--hidden";
+        var selector = hidden + ", .bbCodeBlock--quote, iframe.saint-iframe, a";
+        var start = 0, end = 0;
+        function addText(fragment) {
+            var text = self.forumText(fragment);
+            if (text) blocks.push({ type: "text", text: text });
+        }
+        // innerHtml e outerHtml sono serializzati dallo stesso parser. I figli di
+        // un blocco già consumato (es. un video citato) non vanno emessi due volte.
+        for (var node of body.select(selector)) {
+            var markup = node.outerHtml;
+            var offset = markup ? html.indexOf(markup, start) : -1;
+            if (offset < 0) continue;
+            start = offset + 1;
+            if (offset < end) continue;
+            addText(html.slice(end, offset));
+            end = offset + markup.length;
+            var classes = String(node.className || "").split(/\s+/);
+            if (node.hasAttr("hidden") || classes.indexOf("u-hidden") >= 0 || classes.indexOf("is-hidden") >= 0) continue;
+            if (classes.indexOf("bbCodeBlock--quote") >= 0) {
+                var quoted = node.selectFirst(".bbCodeBlock-expandContent") || node;
+                if (quoted.selectFirst(hidden)) continue;
+                var quote = String(quoted.text || "").trim();
+                if (quote) blocks.push({ type: "quote", author: node.attr("data-quote") || "", text: quote });
+                continue;
+            }
+            if (node.localName !== "a" && node.localName !== "iframe") continue;
+            var href = node.attr("href") || node.attr("src") || "";
+            var player = this.player(href);
+            if (player) {
+                var item = media.get(player.key);
+                if (item) blocks.push(item);
+                media.delete(player.key);
+            } else if (node.localName === "a") {
+                var thread = this.threadPath(href), label = String(node.text || "").trim();
+                if (thread) blocks.push({ type: "link", url: BASE + thread, text: label || "Discussione" });
+                else if (label) blocks.push({ type: "text", text: label });
+            }
+        }
+        addText(html.slice(end));
+        return blocks;
+    }
+
+    forumPost(post, page, row) {
+        var body = post.selectFirst("article.message-body .bbWrapper");
+        var match = /^(?:js-)?post-([1-9]\d*)$/.exec(post.attr("id") || post.attr("data-content") || "");
+        if (!body || !match) return null;
+        var id = match[1], date = post.selectFirst("time.u-dt");
+        var stamp = date && date.attr("data-timestamp");
+        var timestamp = /^[1-9]\d{0,10}$/.test(stamp) ? Number(stamp) : 0;
+        var user = post.selectFirst(".message-name .username");
+        var avatar = this.thumbnail(post.selectFirst(".message-avatar img"));
+        var media = new Map(), videos = [];
+        // Stessi lettori e ID della scheda Video. Nessuna apertura di album o
+        // richiesta a un host esterno durante la lettura di una discussione.
+        for (var player of this.postPlayers(body, [])) {
+            if (player.album) {
+                media.set(player.key, { type: "album", name: player.name, url: player.url });
+            } else {
+                videos.push({ player: player, post: id, page: page, row: row,
+                    position: videos.length, timestamp: timestamp, thumb: player.preview });
+            }
+        }
+        var episodes = this.chaptersFor(videos, "");
+        for (var episode of episodes) {
+            var source = this.player(episode.url);
+            if (source) media.set(source.key, { type: "video", episodeId: episode.id, episode: episode });
+        }
+        var blocks = this.forumBlocks(body, media), text = [], quote = null, visible = [];
+        for (var block of blocks) {
+            if (block.type === "text" || block.type === "link") text.push(block.text);
+            if (block.type === "quote" && !quote) quote = { author: block.author, text: block.text };
+            if (block.type === "video") visible.push(block.episode);
+        }
+        return {
+            id: id, author: post.attr("data-author") || (user && user.text) || "",
+            avatarUrl: avatar.indexOf(BASE + "/") === 0 ? avatar.split(/[?#]/)[0] : "",
+            dateUpload: timestamp ? String(timestamp * 1000) : "",
+            text: text.join("\n"), quote: quote, episodes: visible, blocks: blocks, originalUrl: this.postUrl(id),
+        };
+    }
+
+    // Solo su richiesta della scheda Discussione. Non aggiorna l'indice video,
+    // non percorre le pagine precedenti e non memorizza i messaggi sul dispositivo.
+    async getForumPosts(url, page, cursor) {
+        if (!this.discussionEnabled()) return null;
+        var thread = this.threadPath(url);
+        if (!thread) throw new Error("Indirizzo della discussione SimpCity non riconosciuto.");
+        var value = cursor == null || cursor === "" ? (page == null ? 1 : page) : cursor;
+        if (!/^[1-9]\d{0,6}$/.test(String(value))) throw new Error("Pagina della discussione non valida.");
+        var number = Number(value), path = number === 1 ? thread : thread + "page-" + number;
+        var doc = await this.page(path);
+        var last = Math.max(number, this.threadPages(doc, thread).last);
+        var posts = [], seen = new Set();
+        for (var article of doc.select("article.message--post")) {
+            var post = this.forumPost(article, number, posts.length + 1);
+            if (!post || seen.has(post.id)) continue;
+            seen.add(post.id);
+            posts.push(post);
+        }
+        return { posts: posts, page: number, pagesTotal: last, hasNextPage: number < last,
+            cursor: number < last ? String(number + 1) : "" };
     }
 
     async getDetail(url) {
@@ -1325,22 +1563,24 @@ class DefaultExtension extends MProvider {
         }
         if (!offline && !current.recent) await this.updatePreviews(report.videos);
         var chapters = this.chaptersFor(report.videos, cover);
-        var lines = [];
-        if (info.section) lines.push(info.section);
-        lines.push(chapters.length + " video riconosciuti · Pagine lette: " + current.count + " di " + current.last);
+        var lines = [], compact = this.hasApi("episodes");
+        if (info.section && !compact) lines.push(info.section);
+        lines.push(compact ? chapters.length + " video · " + current.count + "/" + current.last + " pagine"
+            : chapters.length + " video riconosciuti · Pagine lette: " + current.count + " di " + current.last);
         if (limited) lines.push(this.limitError().message);
         if (current.errors.length) lines.push("Pagine non aggiornate: " + current.errors.join(", ") + ".");
         if (!current.complete) {
-            lines.push("Elenco parziale. Aggiorna la scheda più tardi per continuare dalle pagine mancanti.");
+            lines.push(compact ? "Elenco parziale. Aggiorna la scheda per continuare."
+                : "Elenco parziale. Aggiorna la scheda più tardi per continuare dalle pagine mancanti.");
         }
-        if (chapters.length) {
+        if (chapters.length && !compact) {
             var latest = Math.max(Number(chapters[0].dateUpload) || 0, Number(chapters[chapters.length - 1].dateUpload) || 0);
             if (latest) lines.push("Video più recente: " + this.dateLabel(latest / 1000));
             lines.push("Lettori: " + hosts.join(", "));
-        } else if (current.complete && !report.failed && !report.deferred) {
+        } else if (!chapters.length && current.complete && !report.failed && !report.deferred) {
             lines.push("Nessun video riconosciuto nei messaggi visibili con questo account.");
         }
-        if (report.read) lines.push("Album letti: " + report.read + ".");
+        if (report.read && !compact) lines.push("Album letti: " + report.read + ".");
         if (report.missing) lines.push("Album non più disponibili: " + report.missing + ".");
         if (report.failed) lines.push("Album non letti o incompleti: " + report.failed + ".");
         if (report.deferred) lines.push("Album da leggere al prossimo aggiornamento: " + report.deferred + ".");
@@ -1350,10 +1590,12 @@ class DefaultExtension extends MProvider {
         for (var name of hosts) {
             if (labels.indexOf(name) < 0) labels.push(name);
         }
-        return {
+        var detail = {
             name: info.name, link: current.path, imageUrl: cover || undefined,
             description: lines.join("\n"), genre: labels, status: 0, chapters: chapters,
         };
+        if (this.discussionEnabled()) detail.hasDiscussion = true;
+        return detail;
     }
 
     // Si memorizza l'indirizzo del lettore, mai il collegamento temporaneo del CDN.
@@ -1546,7 +1788,8 @@ class DefaultExtension extends MProvider {
             },
             {
                 type_name: "HeaderFilter",
-                name: "Senza testo, Home mostra l'ultima discussione di ogni sezione attiva. Per le altre categorie seleziona Altre sezioni e poi Sezione.",
+                name: this.hasApi("filtersOnLists", 135) ? "Per altre categorie scegli Altre sezioni, poi Sezione."
+                    : "Senza testo, Home mostra l'ultima discussione di ogni sezione attiva. Per le altre categorie seleziona Altre sezioni e poi Sezione.",
             },
             {
                 type_name: "SelectFilter",
@@ -1568,7 +1811,8 @@ class DefaultExtension extends MProvider {
             },
             {
                 type_name: "HeaderFilter",
-                name: "Ordine e periodo della sezione si applicano senza testo. Per i tag di tutto il forum cerca #tag o scegli Tag esatto.",
+                name: this.hasApi("filtersOnLists", 135) ? "Per i tag del forum cerca #tag."
+                    : "Ordine e periodo della sezione si applicano senza testo. Per i tag di tutto il forum cerca #tag o scegli Tag esatto.",
             },
             {
                 type_name: "SelectFilter",

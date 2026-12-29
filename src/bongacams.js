@@ -8,7 +8,7 @@ const mangayomiSources = [
         "typeSource": "single",
         "isNsfw": true,
         "itemType": 1,
-        "version": "1.0.0",
+        "version": "1.0.1",
         "dateFormat": "",
         "dateFormatLocale": "",
         "pkgPath": "anime/src/it/bongacams.js",
@@ -57,6 +57,11 @@ const SORTS = [
 ];
 
 class DefaultExtension extends MProvider {
+    hasApi(name) {
+        return typeof mangayomi !== "undefined" && !!mangayomi &&
+            typeof mangayomi.has === "function" && mangayomi.has(name);
+    }
+
     constructor() {
         super();
         this.client = new Client();
@@ -81,16 +86,19 @@ class DefaultExtension extends MProvider {
         }
         var body = String(res.body || "");
         if (/<title>\s*(just a moment|attention required)/i.test(body)) {
+            if (this.hasApi("webview")) throw new Error("BongaCams richiede una verifica nel browser. Riprova più tardi.");
             throw new Error("BongaCams chiede il controllo del browser (Cloudflare). Tocca Webview, aspetta che il sito si apra, poi torna qui e tocca Riprova.");
         }
         // Verifica dell'età obbligatoria per legge: la fa la persona nella Webview.
         if (!/^\s*[\[{]/.test(body) && /verify your age|age[ _-]?verif|verifica (la tua |dell.)et|yoti|agekey|face ?scan/i.test(body.slice(0, 200000))) {
+            if (this.hasApi("webview")) throw new Error("BongaCams richiede una verifica dell’età. Questa schermata non può completarla.");
             throw new Error("BongaCams chiede la verifica dell'età (obbligatoria in Italia). Tocca Webview, completala, poi torna qui e tocca Riprova.");
         }
         if (res.statusCode >= 400) throw new Error("BongaCams ha risposto con errore " + res.statusCode + ". Tocca Riprova.");
         try {
             return JSON.parse(body);
         } catch (e) {
+            if (this.hasApi("webview")) throw new Error("BongaCams ha restituito una risposta inattesa. Riprova più tardi.");
             throw new Error("BongaCams ha risposto in modo inatteso. Tocca Webview per controllare il sito, poi Riprova.");
         }
     }
@@ -198,21 +206,33 @@ class DefaultExtension extends MProvider {
         var user = this.user(url);
         if (!user) throw new Error("Link di BongaCams non riconosciuto.");
         var m = await this.findModel(user);
-        var lines = [m ? "In diretta adesso" : "Non in show pubblico adesso (offline, privato o tra le meno viste)."];
+        var details = this.hasApi("episodes");
+        // Il catalogo mostra solo una parte delle stanze pubbliche: assente non significa offline.
+        var lines = [m ? "In diretta adesso" : details ? "La stanza non compare nell’elenco delle dirette pubbliche."
+            : "Non in show pubblico adesso (offline, privato o tra le meno viste)."];
+        var quality = m && /^\d+x\d+$/.test(m.vq) ? m.vq.split("x")[1] + "p" : "";
         if (m) {
-            lines.push(m.viewers + " spettatori");
-            if (m.vq) lines.push("Qualità della diretta: " + String(m.vq).split("x").pop() + "p");
+            if (m.viewers != null) lines.push(m.viewers + " spettatori");
+            if (m.vq && !(details && quality)) lines.push("Qualità della diretta: " + String(m.vq).split("x").pop() + "p");
         }
         var thumb = m ? this.card(m).imageUrl : "";
         var link = m ? "/" + m.username + "#e=" + m.esid : "/" + user;
+        var chapter = { name: m ? "▶ Diretta" : "Diretta (non pubblica adesso)", url: link };
+        if (details) {
+            if (thumb) chapter.thumbnailUrl = thumb;
+            chapter.kind = "live";
+            chapter.name = m ? "Diretta" : "Stato non disponibile";
+            if (quality) chapter.resolution = quality;
+        }
+        if (this.hasApi("stableEpisodeIds")) chapter.id = "live:" + String(user).toLowerCase();
         return {
             name: m ? (m.display_name || m.username) : user,
             imageUrl: thumb,
             link: link,
-            description: lines.join("\n\n"),
+            description: lines.join(details ? "\n" : "\n\n"),
             genre: ["Diretta"],
             status: m ? 0 : 5,
-            chapters: [{ name: m ? "▶ Diretta" : "Diretta (non pubblica adesso)", url: link }],
+            chapters: [chapter],
         };
     }
 
@@ -233,7 +253,8 @@ class DefaultExtension extends MProvider {
         var got = await this.master(user, esid);
         if (!got) {
             var m = await this.findModel(user);
-            if (!m) throw new Error(user + " non è in show pubblico adesso (offline o in privato). Riprova più tardi o scegli un'altra stanza.");
+        if (!m && this.hasApi("episodes")) throw new Error("Diretta pubblica non trovata per " + user + ". Riprova più tardi.");
+        if (!m) throw new Error(user + " non è in show pubblico adesso (offline o in privato). Riprova più tardi o scegli un'altra stanza.");
             user = m.username;
             got = await this.master(user, m.esid);
         }

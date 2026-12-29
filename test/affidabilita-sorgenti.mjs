@@ -817,3 +817,664 @@ test("Cataloghi: il 429 è un limite, non un elenco vuoto né un errore JSON", a
         }
     }
 });
+
+// Contratto della versione di Adam: più operazioni possono usare runtime diversi.
+function ambienteApi4({ build = 135, senza = [] } = {}) {
+    const flags = new Set([
+        "episodes", "partialEpisodes", "stableEpisodeIds", "filtersOnLists", "dependentFilters",
+        "homeSections", "webview", "imageHeaders", "cache", "http", "related", "login", "polyfills",
+    ].filter(flag => !senza.includes(flag)));
+    const dati = new Map();
+    return {
+        apiVersion: 4, appVersion: "0.9.98", build, os: "ios",
+        has: flag => flags.has(flag),
+        cache: {
+            get(key) {
+                const voce = dati.get(key);
+                return voce && voce.scadenza > Date.now() ? voce.valore : null;
+            },
+            set(key, value, ttl) {
+                assert.equal(typeof value, "string");
+                assert.ok(ttl > 0);
+                dati.set(key, { valore: value, scadenza: Date.now() + ttl });
+            },
+            remove(key) { dati.delete(key); },
+            clear() { dati.clear(); },
+        },
+    };
+}
+
+function caricaApi4(nome, api = ambienteApi4(), memoria = new Map(), origine = null) {
+    const motore = carica(nome, false, memoria, origine);
+    motore.mangayomi = api;
+    return motore.est;
+}
+
+test("API 4: inizializzazione sincrona dei filtri e avvio senza nuove API obbligatorie", () => {
+    for (const voce of indice) {
+        const nome = voce.sourceCodeUrl.split("/").pop().replace(/\.js$/, "");
+        const motore = carica(nome, false, new Map(), voce);
+        const { est } = motore;
+        assert.equal(est.hasApi("episodes"), false, nome);
+        motore.mangayomi = {};
+        assert.equal(est.hasApi("episodes"), false, nome);
+        motore.mangayomi = ambienteApi4();
+        assert.ok(est.hasApi("episodes"), nome);
+        if (typeof est.getFilterList === "function") {
+            const filtri = est.getFilterList();
+            assert.ok(Array.isArray(filtri), nome);
+            for (const voce of filtri) {
+                if (voce.type_name !== "SelectFilter") continue;
+                assert.ok(voce.values[voce.state], `${nome}: ${voce.name}`);
+                if (!voce.dependsOn) continue;
+                const padre = filtri.find(v => v.name === voce.dependsOn);
+                assert.ok(padre?.values?.[Number(voce.showWhen)], `${nome}: ${voce.name}`);
+            }
+        }
+    }
+});
+
+test("API 4: Gofile offre il catalogo alla prima apertura, senza Reset o griglie di categorie", async () => {
+    const memoria = new Map();
+    const api = ambienteApi4();
+    const est = caricaApi4("gofile", api, memoria);
+    const richieste = [];
+    const catalogo = Array.from({ length: 172 }, (_, i) => voceCategoriaBk(`sezione-${i}`, `Raccolta ${i}`, i + 1));
+    est.bkHtml = async path => {
+        richieste.push(path);
+        if (path === "/categories") return "<main>" + catalogo.join("") + "</main>";
+        if (path === "/category/sezione-171") return cartaBk("Ultimo") + '<a href="/category/sezione-171/2">Next</a>';
+        if (path === "/category/sezione-171/2") return cartaBk("Altro");
+        throw new Error("Pagina non prevista: " + path);
+    };
+    const iniziali = est.getFilterList();
+    assert.ok(Array.isArray(iniziali));
+    assert.equal(iniziali[1].name, "Categoria Bunkr Search");
+    assert.equal(iniziali[1].values.length, 4);
+    assert.equal(richieste.length, 0);
+    const filtri = await est.getFilterList({ filters: iniziali });
+    assert.equal(filtri[1].values.length, catalogo.length + 4);
+    assert.ok(!filtri.some(f => /Reset/.test(f.name)));
+    const ordine = filtri.find(f => f.name === "Ordine Gofile-douga");
+    assert.equal(ordine.dependsOn, "Cosa cerco");
+    assert.equal(filtri[0].values[Number(ordine.showWhen)].value, "douga");
+    scegliBk(filtri, "Categoria Bunkr Search", "sezione-171");
+    const popolari = await est.getPopular(1, filtri);
+    assert.deepEqual(Array.from(popolari.list, c => c.link), ["/bk/bk~a~Ultimo"]);
+    assert.equal(popolari.hasNextPage, true);
+    const recenti = await est.getLatestUpdates(2, filtri);
+    assert.deepEqual(Array.from(recenti.list, c => c.link), ["/bk/bk~a~Altro"]);
+    assert.equal(recenti.hasNextPage, false);
+    const riaperta = caricaApi4("gofile", api, memoria);
+    riaperta.bkHtml = est.bkHtml;
+    const salvati = await riaperta.getFilterList({ filters: filtri });
+    assert.equal(riaperta.selectValue(salvati, "Categoria Bunkr Search"), "sezione-171");
+    assert.deepEqual(richieste, ["/categories", "/category/sezione-171", "/category/sezione-171/2"]);
+});
+
+test("API 4: Gofile conserva la categoria per valore e riusa la copia locale in caso di errore", async () => {
+    const memoria = new Map();
+    const apri = () => caricaApi4("gofile", ambienteApi4(), memoria);
+    const scadi = () => {
+        const indice = JSON.parse(memoria.get("gofile_bk_covers_2"));
+        indice.at = Date.now() - 2 * 86400000;
+        memoria.set("gofile_bk_covers_2", JSON.stringify(indice));
+    };
+    const est = apri();
+    est.bkHtml = async () => copertineBk;
+    const prima = await est.getFilterList({ filters: [] });
+    scegliBk(prima, "Categoria Bunkr Search", "asian");
+    scadi();
+    const nuova = apri();
+    nuova.bkHtml = async () => voceCategoriaBk("asian", "Asia", 200) + voceCategoriaBk("nuova", "Nuova", 5);
+    const dopo = await nuova.getFilterList({ filters: prima });
+    assert.notEqual(prima[1].state, dopo[1].state);
+    assert.equal(nuova.selectValue(dopo, "Categoria Bunkr Search"), "asian");
+    scadi();
+    const offline = apri();
+    offline.bkHtml = async () => { throw new Error("HTTP 503"); };
+    const copia = await offline.getFilterList({ filters: dopo });
+    assert.equal(offline.selectValue(copia, "Categoria Bunkr Search"), "asian");
+    assert.ok(copia.some(f => /Categorie salvate/.test(f.name)));
+    const vuota = caricaApi4("gofile");
+    vuota.bkHtml = offline.bkHtml;
+    const senzaRete = await vuota.getFilterList({ filters: [] });
+    assert.ok(senzaRete.some(f => /Riapri Filtri/.test(f.name)));
+    assert.equal(senzaRete[1].values.length, 4);
+});
+
+test("API 4: Gofile non usa il titolo o l'indirizzo temporaneo come identità", () => {
+    const est = caricaApi4("gofile");
+    const primo = est.chapterFields("Prova", "https://a.gofile.io/download/web/demo/dati.mp4?x=1", "", 10);
+    const secondo = est.chapterFields("Altro", "https://b.gofile.io/download/web/demo/altro.mp4?x=2", "", 20);
+    assert.equal(primo.id, "gf:demo");
+    assert.equal(primo.id, secondo.id);
+    assert.notEqual(primo.url, secondo.url);
+    assert.equal(est.chapterFields("Prova", "https://example.invalid/movie.mp4", "", 10).id, undefined);
+});
+
+function schedaPaginata(api, memoria, richieste) {
+    const est = caricaApi4("livecamrips", api, memoria);
+    est.page = async path => {
+        richieste.push(path);
+        const numero = Number(path.match(/nome\/(\d+)/)?.[1] || 1);
+        return {
+            numero,
+            selectFirst: s => s === "h1" ? { text: "Nome" } : s === "small" ? { text: `Page ${numero} of 3` } : null,
+        };
+    };
+    est.rows = doc => [{
+        id: String(10 - doc.numero), date: "2026-01-02 03:04", site: "Cam4", duration: "01:02", category: "Demo",
+    }];
+    return est;
+}
+
+test("API 4: LiveCamRips apre una sola pagina e riprende anche in un nuovo runtime", async () => {
+    const api = ambienteApi4(), memoria = new Map(), richieste = [];
+    const caricaPagina = () => schedaPaginata(api, memoria, richieste);
+    const path = "/model/7/nome";
+    const scheda = await caricaPagina().getDetail(path);
+    assert.equal(scheda.kind, "profile");
+    assert.equal(scheda.chapters.length, 1);
+    const prima = await caricaPagina().getEpisodes(scheda.link, 1, null);
+    assert.deepEqual(richieste, [path]);
+    assert.equal(prima.episodes[0].id, "lcr:9");
+    assert.equal(prima.episodes[0].url, scheda.chapters[0].url);
+    assert.ok(prima.episodes[0].url.endsWith("/video/9"));
+    assert.equal(prima.episodes[0].duration, "01:02");
+    assert.doesNotMatch(prima.episodes[0].name, /01:02/);
+    assert.equal(prima.pagesTotal, 3);
+    assert.equal(prima.partial, true);
+    assert.equal(prima.hasNextPage, true);
+    api.cache.clear();
+    const seconda = await caricaPagina().getEpisodes(path, 2, prima.cursor);
+    assert.equal(seconda.episodes[0].id, "lcr:8");
+    assert.equal(seconda.pagesDone, 2);
+    const terza = await caricaPagina().getEpisodes(path, 3, seconda.cursor);
+    assert.equal(terza.episodes[0].id, "lcr:7");
+    assert.equal(terza.cursor, "");
+    assert.equal(terza.partial, false);
+    assert.equal(terza.hasNextPage, false);
+    assert.deepEqual(richieste, [path, `${path}/2`, `${path}/3`]);
+    assert.equal(await caricaPagina().getEpisodes("/video/1", 1, null), null);
+});
+
+test("API 4: LiveCamRips non confonde profili e ordini e non segue cursori arbitrari", async () => {
+    const memoria = new Map(), richieste = [];
+    const est = schedaPaginata(ambienteApi4({ senza: ["cache"] }), memoria, richieste);
+    const path = "/model/7/nome";
+    const prima = await est.getEpisodes(path, 1, null);
+    await assert.rejects(est.getEpisodes("/model/8/nome", 2, prima.cursor), /aggiorna/);
+    await assert.rejects(est.getEpisodes(path, 2, "https://example.invalid/"), /aggiorna/);
+    memoria.set("livecamrips_profile_order", "views");
+    await assert.rejects(est.getEpisodes(path, 2, prima.cursor), /aggiorna/);
+    assert.deepEqual(richieste, [path]);
+    const nuova = await est.getEpisodes(path, 1, null);
+    assert.equal(nuova.episodes[0].id, prima.episodes[0].id);
+    assert.equal(richieste.at(-1), path + "?sort=views");
+    const vecchia = caricaApi4("livecamrips", ambienteApi4({ senza: ["partialEpisodes"] }));
+    assert.equal(await vecchia.getEpisodes(path, 1, null), null);
+    assert.ok(vecchia.getSourcePreferences().some(p => p.key === "livecamrips_profile_load"));
+});
+
+function discussioneDimostrativa(completa = false) {
+    return {
+        path: "/threads/esempio.77/", time: Date.now(), checked: Date.now(), count: 1,
+        last: completa ? 1 : 4, complete: completa, data: { 1: { ids: ["p1"], videos: [], other: [] } },
+        info: { name: "Titolo temporaneo", cover: "https://example.invalid/copertina.jpg?scadenza=1", genre: [] },
+    };
+}
+
+test("API 4: SimpCity mostra solo una riga utile, non salva titoli su disco e la toglie al completamento", async () => {
+    const api = ambienteApi4(), memoria = new Map();
+    const riapri = () => caricaApi4("simpcity", api, memoria);
+    const est = riapri();
+    const richieste = [];
+    est.page = async path => { richieste.push(path); };
+    assert.equal((await est.getHomeSections()).length, 0);
+    assert.equal(richieste.length, 0);
+    est._viewer = "100";
+    const esempio = discussioneDimostrativa();
+    est.saveProgress(esempio);
+    assert.doesNotMatch(memoria.get("simpcity_progress_v1"), /Titolo temporaneo|scadenza|esempio/);
+    const ritorno = riapri();
+    ritorno.page = async path => {
+        richieste.push(path);
+        ritorno._viewer = "100";
+    };
+    const sezioni = await ritorno.getHomeSections();
+    assert.equal(sezioni.length, 1);
+    assert.equal(sezioni[0].title, "Da completare");
+    assert.equal(sezioni[0].items.length, 1);
+    assert.equal(sezioni[0].items[0].link, esempio.path);
+    assert.equal(sezioni[0].items[0].imageUrl, "");
+    assert.equal(sezioni[0].hasNextPage, false);
+    assert.deepEqual(richieste, ["/"]);
+    ritorno.saveProgress(discussioneDimostrativa(true));
+    assert.equal((await ritorno.getSection("resume", 1, [])).items.length, 0);
+    assert.deepEqual(richieste, ["/"]);
+});
+
+test("API 4: SimpCity nasconde i progressi dopo il cambio account, in pausa o senza sessione", async () => {
+    const api = ambienteApi4(), memoria = new Map();
+    const carica = () => caricaApi4("simpcity", api, memoria);
+    const primo = carica();
+    primo._viewer = "100";
+    primo.saveProgress(discussioneDimostrativa());
+    const altro = carica();
+    let richieste = 0;
+    altro.page = async () => {
+        richieste++;
+        altro._viewer = "200";
+    };
+    memoria.set("simpcity_pause_until", String(Date.now() + 60000));
+    assert.equal((await altro.getHomeSections()).length, 0);
+    assert.equal(richieste, 0);
+    memoria.delete("simpcity_pause_until");
+    assert.equal((await carica().getHomeSections()).length, 0);
+    const secondo = carica();
+    secondo.page = async () => {
+        richieste++;
+        secondo._viewer = "200";
+    };
+    assert.equal((await secondo.getHomeSections()).length, 0);
+    assert.equal(richieste, 1);
+    assert.equal(api.cache.get("threads:pending"), null);
+    primo.saveProgress(discussioneDimostrativa());
+    assert.doesNotMatch(primo.loginError().message, /webview/i);
+    assert.equal(api.cache.get("threads:pending"), null);
+    assert.equal(memoria.get("simpcity_progress_v1"), "");
+});
+
+test("API 4: SimpCity usa campi nativi e un id indipendente dall'ordine, senza cambiare l'URL salvato", () => {
+    const nuovo = caricaApi4("simpcity"), classico = carica("simpcity").est;
+    const video = {
+        player: { name: "Demo", key: "demo:77", url: "https://example.invalid/77" },
+        timestamp: 1700000000, thumb: "https://example.invalid/77.jpg",
+    };
+    for (const est of [nuovo, classico]) {
+        est._metadata[video.player.key] = { size: "75 MiB", resolution: "720p", duration: "03:00" };
+    }
+    const vecchia = classico.chaptersFor([video])[0];
+    const attuale = nuovo.chaptersFor([video])[0];
+    assert.match(vecchia.name, /03:00/);
+    assert.equal(attuale.name, "Video 1 · Demo");
+    assert.equal(attuale.duration, "03:00");
+    assert.equal(attuale.resolution, "720p");
+    assert.equal(attuale.downloadSize, "75 MiB");
+    assert.equal(attuale.url, vecchia.url);
+    assert.equal(attuale.dateUpload, vecchia.dateUpload);
+    assert.equal(attuale.id, "sc:demo:77");
+    const altro = { player: { name: "Demo", key: "demo:88", url: "https://example.invalid/88" }, timestamp: 1700000001 };
+    const lista = nuovo.chaptersFor([altro, video, video]);
+    assert.equal(lista.length, 2);
+    assert.equal(lista.find(item => item.url === vecchia.url).id, attuale.id);
+});
+
+test("API 4: Asian usa la fonte scelta, con Recenti se non esiste la classifica", async () => {
+    const est = caricaApi4("asian");
+    const filtri = est.getFilterList();
+    const sezione = filtri.find(f => f.name === "Korz · Sezione");
+    const fonte = filtri.find(f => f.name === "Fonte");
+    assert.equal(sezione.dependsOn, "Fonte");
+    assert.equal(fonte.values[Number(sezione.showWhen)].value, "korz");
+    scegliBk(filtri, "Fonte", "korz");
+    scegliBk(filtri, "Korz · Sezione", "free");
+    const accessi = [];
+    est.korzList = async (pagina, testo, classifica, scelta) => {
+        accessi.push(["korz", pagina, classifica, scelta.value]);
+        return { list: [{ link: "/prova/1", name: "Prova" }], hasNextPage: false };
+    };
+    est.directList = async (fonte, pagina, testo, classifica) => {
+        accessi.push([fonte.key, pagina, classifica]);
+        return { list: [{ link: "/prova/2", name: "Seconda" }], hasNextPage: false };
+    };
+    assert.equal((await est.getPopular(1, filtri)).list.length, 1);
+    scegliBk(filtri, "Fonte", "kpm");
+    assert.equal((await est.getPopular(1, filtri)).list.length, 1);
+    assert.equal(est.listingChoice(filtri).section, "all");
+    assert.deepEqual(accessi, [["korz", 1, false, "free"], ["kpm", 1, false]]);
+});
+
+test("API 4: XChina mantiene Popolari e Recenti distinti e usa i filtri dalla build 135", async () => {
+    for (const build of [null, 134, 135, "135"]) {
+        const est = caricaApi4("xchina", ambienteApi4({ build }));
+        const filtri = est.getFilterList();
+        const righe = [];
+        est.inItalian = dati => dati;
+        est.ranking = async (pagina, ordine) => righe.push(ordine);
+        est.listing = async (pagina, sezione) => righe.push(sezione.value);
+        await est.getPopular(1, filtri);
+        await est.getLatestUpdates(1, filtri);
+        scegliBk(filtri, "Sezione", "cn");
+        await est.getPopular(1, filtri);
+        await est.getLatestUpdates(1, filtri);
+        assert.deepEqual(righe, Number(build) >= 135 ? ["read", "new", "cn", "cn"] : ["read", "new", "read", "new"]);
+        assert.doesNotMatch(est.verification().message, /webview/i);
+    }
+});
+
+test("API 4: senza capacità o numero di build i filtri attivi non sostituiscono Popolari", async () => {
+    for (const nome of ["animeworld", "animesaturn", "hentaisaturn", "hentaiworld"]) {
+        const est = caricaApi4(nome);
+        const iniziali = est.getFilterList();
+        assert.equal(est.activeFilters(iniziali), false, nome);
+        const scelta = [{ type_name: "SelectFilter", state: 1 }];
+        assert.equal(est.activeFilters(scelta), true, nome);
+        est.search = async (testo, pagina, filtri) => ({ testo, pagina, filtri });
+        const prova = await est.getPopular(3, scelta);
+        assert.equal(prova.testo, "");
+        assert.equal(prova.pagina, 3);
+        assert.equal(prova.filtri, scelta);
+        assert.equal(caricaApi4(nome, ambienteApi4({ build: null })).activeFilters(scelta), false);
+        assert.equal(caricaApi4(nome, ambienteApi4({ senza: ["filtersOnLists"] })).activeFilters(scelta), false);
+    }
+});
+
+test("API 4: BongaCams non ripete la qualità nella descrizione e riconosce la stessa diretta", async () => {
+    const est = caricaApi4("bongacams");
+    let sessione = 1;
+    est.findModel = async () => ({
+        username: "Demo", viewers: 12, vq: "1280x720", esid: sessione, thumb_image: "https://example.invalid/demo.jpg",
+    });
+    const prima = await est.getDetail("/Demo");
+    sessione++;
+    const seconda = await est.getDetail("/demo");
+    assert.equal(prima.chapters[0].kind, "live");
+    assert.equal(prima.chapters[0].resolution, "720p");
+    assert.doesNotMatch(prima.description, /720p/);
+    assert.match(prima.description, /12 spettatori/);
+    assert.equal(prima.chapters[0].id, seconda.chapters[0].id);
+    assert.notEqual(prima.chapters[0].url, seconda.chapters[0].url);
+});
+
+test("API 4: schede con data mancante, data del sito e dimensioni reali", async () => {
+    for (const [nome, url] of [["pervertium", "/videos/22/"], ["noodlemagazine", "/watch/22_44"]]) {
+        const est = caricaApi4(nome);
+        est.fetchText = async () => "<title>Demo</title><h1>Demo</h1>";
+        const prima = (await est.getDetail(url)).chapters[0];
+        assert.ok(prima.id);
+        assert.equal(prima.dateUpload, undefined);
+        est.fetchText = async () => '<h1>Demo</h1><script>{"uploadDate":"2026-01-10T12:00:00Z"}</script>';
+        const seconda = (await est.getDetail(url)).chapters[0];
+        assert.equal(prima.id, seconda.id);
+        assert.equal(seconda.dateUpload, String(Date.parse("2026-01-10T12:00:00Z")));
+    }
+    const est = caricaApi4("iwara");
+    est.getJson = async () => ({ id: "demo", title: "Demo", file: { size: 10485760 } });
+    const capitolo = (await est.getDetail("/video/demo")).chapters[0];
+    assert.equal(capitolo.downloadSize, "10.0 MiB");
+    assert.equal(capitolo.id, "iwara:demo");
+});
+
+test("Dirette: Chaturbate distingue privacy, gruppo, pausa e flusso assente senza riprodurli", async () => {
+    const est = caricaApi4("chaturbate");
+    const stati = [
+        ["public", "https://example.invalid/prova", "Diretta"],
+        ["public", "", "Flusso non disponibile"],
+        ["hidden", "", "Privata"],
+        ["private", "", "Privata"],
+        ["group", "", "Di gruppo"],
+        ["away", "", "In pausa"],
+        ["offline", "", "Offline"],
+        ["ended", "", "Diretta terminata"],
+        [null, "", "Stato non disponibile"],
+    ];
+    for (const [stato, flusso, etichetta] of stati) {
+        est.context = async () => ({ room_status: stato, hls_source: flusso, num_viewers: 29 });
+        const scheda = await est.getDetail("/demo/");
+        assert.equal(scheda.chapters[0].name, etichetta);
+        assert.equal(scheda.chapters[0].id, "live:demo");
+        assert.equal(scheda.status === 0, etichetta === "Diretta");
+        assert.equal(scheda.description.includes("spettatori"), etichetta === "Diretta");
+        if (!flusso) assert.equal(est._firstPlay, null);
+    }
+    est.json = async () => ({ rooms: [{ username: "demo", is_following: true, current_show: "private", num_users: 7 }] });
+    const seguite = await est.rooms(1, { follow: true, offline: true });
+    assert.equal(seguite.list[0].name, "demo · Privata");
+    assert.equal((await est.rooms(1, {})).list.length, 0);
+});
+
+test("Dirette: Stripchat non scambia stanze private o non trovate per dirette aperte", async () => {
+    const est = caricaApi4("stripchat");
+    const stati = [
+        [{ status: "private" }, "Privata"], [{ status: "p2pVoice" }, "Privata"],
+        [{ status: "virtualPrivate" }, "Privata"], [{ status: "groupShow" }, "Di gruppo"],
+        [{ status: "idle" }, "In pausa"], [{ status: "off" }, "Offline"],
+        [{ status: "public", isOnline: false }, "Offline"], [{ status: "public", isLive: false }, "Non in diretta"],
+        [{ status: "public", isLive: true }, "Diretta"], [null, "Stato non disponibile"],
+    ];
+    for (const [stato, etichetta] of stati) {
+        est.model = async () => stato && { username: "Demo", viewersCount: 22, ...stato };
+        const dettaglio = await est.getDetail("/Demo");
+        assert.equal(dettaglio.chapters[0].name, etichetta);
+        assert.equal(dettaglio.status === 0, etichetta === "Diretta");
+        assert.equal(dettaglio.description.includes("spettatori"), etichetta === "Diretta");
+        if (etichetta !== "Diretta") await assert.rejects(est.getVideoList(dettaglio.link));
+    }
+    const bonga = caricaApi4("bongacams");
+    bonga.findModel = async () => null;
+    const incerta = await bonga.getDetail("/Demo");
+    assert.equal(incerta.chapters[0].name, "Stato non disponibile");
+    assert.doesNotMatch(incerta.description, /offline|privat/i);
+});
+
+test("Dirette: PandaTV separa registrazione in onda, trasmissione terminata, blocco e accesso riservato", async () => {
+    const est = caricaApi4("pandatv");
+    const stati = [
+        [{ media: { isLive: true, liveType: "rec" } }, "Registrazione", true],
+        [{ media: { isLive: true, liveType: "live" } }, "Diretta", true],
+        [{ media: { isLive: false } }, "Offline", false],
+        [{ errorData: { code: "castEnd" } }, "Diretta terminata", false],
+        [{ errorData: { code: "needPw" } }, "Protetta da password", false],
+        [{ errorData: { code: "block" } }, "Non disponibile", false],
+        [{ media: { type: "fan" } }, "Solo fan", false],
+        [{ result: false }, "Stato non disponibile", false],
+    ];
+    for (const [play, nome, disponibile] of stati) {
+        est.loadRoom = async () => ({
+            userId: "Demo", title: "Cinema", nick: "Demo", info: {}, play, media: play.media || {},
+            known: { isLive: true, liveType: "rec" },
+        });
+        const scheda = await est.getDetail("/play/Demo");
+        assert.equal(scheda.chapters[0].name, nome);
+        assert.equal(scheda.chapters[0].kind, nome === "Registrazione" ? "video" : "live");
+        assert.equal(scheda.status === 0, disponibile);
+        if (!disponibile) assert.doesNotMatch(scheda.description, /In diretta adesso|Registrazione in onda/);
+    }
+});
+
+for (const fonte of ["asian", "xchina"]) {
+    test(`${fonte}: traduce titolo e trama, conserva l'autore e cerca solo il titolo anche al riavvio`, async () => {
+        const memoria = new Map();
+        const motore = carica(fonte, false, memoria);
+        motore.mangayomi = ambienteApi4();
+        const { est } = motore;
+        const autore = "星野";
+        const titolo = "星野 · 海边";
+        const trama = "星野 · 明天";
+        const detail = { name: titolo, genre: ["Film", autore], author: autore, description: "" };
+        const inviati = [];
+        function risposta(body) {
+            inviati.push(new URLSearchParams(body).get("q"));
+            return JSON.stringify({ sentences: [{ trans: "[1] QZX1XZQ · Mare.\n[2] QZX1XZQ · Domani." }] });
+        }
+        let scheda;
+        if (fonte === "asian") {
+            est.directInfo = async () => ({ detail, authors: [autore], plot: [trama] });
+            est.read = async (site, url, headers, body) => risposta(body);
+            scheda = await est.directDetail({ key: "kpm" }, "scheda");
+        } else {
+            est.info = async () => ({ detail, plot: trama, facts: "", master: true });
+            motore.Client = class {
+                async post(url, headers, body) {
+                    return { statusCode: 200, body: risposta(body) };
+                }
+            };
+            scheda = await est.getDetail("scheda");
+        }
+        assert.equal(inviati.length, 1);
+        assert.doesNotMatch(inviati[0], /星野/);
+        assert.equal(inviati[0].match(/QZX1XZQ/g).length, 2);
+        assert.equal(scheda.name, "星野 · Mare");
+        assert.equal(scheda.author, autore);
+        assert.ok(scheda.genre.includes(autore));
+        assert.match(scheda.description, /Trama: 星野 · Domani/);
+        const riaperta = caricaApi4(fonte, ambienteApi4(), memoria);
+        assert.equal(riaperta.original("  星野 ·  MARE "), titolo);
+        assert.equal(riaperta.original("星野 · Domani"), "星野 · Domani");
+        assert.equal(riaperta.original(titolo), titolo);
+    });
+
+    test(`${fonte}: rifiuta segnaposti persi o duplicati e non invia indirizzi o nomi isolati`, () => {
+        const est = caricaApi4(fonte);
+        const nomi = ["星野", "A+B"];
+        const maschera = testo => est.translationLine(testo, nomi, new Map());
+        const piano = maschera("星野 · A+B · 海边");
+        assert.equal(piano.line, "QZX1XZQ · QZX2XZQ · 海边");
+        assert.equal(est.restoreNames("QZX2XZQ e QZX1XZQ al mare", piano), "A+B e 星野 al mare");
+        assert.equal(est.restoreNames("QZX2XZQ al mare", piano), "");
+        assert.equal(est.restoreNames("QZX1XZQ QZX2XZQ QZX1XZQ", piano), "");
+        assert.equal(maschera("星野"), null);
+        assert.equal(maschera("星野 https://esempio.invalid/"), null);
+        assert.equal(maschera("星野海边").line, "星野海边");
+    });
+}
+
+function apiDiscussioni() {
+    const api = ambienteApi4();
+    return { ...api, has: chiave => chiave === "forumPosts" || api.has(chiave) };
+}
+
+function schedaDiscussione() {
+    return { ...discussioneDimostrativa(true), errors: [], albums: {} };
+}
+
+test("SimpCity: Discussione è facoltativa, nessuna lettura aggiuntiva nelle schede Video, TV e app precedenti", async () => {
+    for (const [tv, api, attiva] of [
+        [false, undefined, false], [false, ambienteApi4(), false], [true, apiDiscussioni(), false],
+        [false, apiDiscussioni(), true],
+    ]) {
+        const motore = carica("simpcity", tv);
+        motore.mangayomi = api;
+        const { est } = motore;
+        const scheda = schedaDiscussione();
+        est.page = async () => assert.fail("La scheda non deve avviare la lettura dei messaggi");
+        est.openThread = async () => est.presentThread(scheda, true, false);
+        const dati = await est.getDetail(scheda.path);
+        assert.equal(dati.hasDiscussion, attiva ? true : undefined);
+        assert.equal(dati.chapters.length, 0);
+        if (!attiva) assert.equal(await est.getForumPosts(scheda.path, 1, ""), null);
+    }
+});
+
+test("SimpCity: salta direttamente alla pagina richiesta, non segue URL arbitrari e rispetta gli errori di accesso", async () => {
+    const est = caricaApi4("simpcity", apiDiscussioni());
+    const path = schedaDiscussione().path;
+    const richieste = [];
+    est.page = async indirizzo => {
+        richieste.push(indirizzo);
+        return {
+            select: selettore => selettore.includes("pageNav") ? [{ attr: () => path + "page-4" }] : [],
+        };
+    };
+    await assert.rejects(est.getForumPosts("https://example.invalid/threads/96/", 1, ""), /non riconosciuto/);
+    await assert.rejects(est.getForumPosts(path, 1, "https://example.invalid/"), /non valida/);
+    await assert.rejects(est.getForumPosts(path, -1, ""), /non valida/);
+    assert.deepEqual(richieste, []);
+    const terza = await est.getForumPosts(path, 3, "");
+    assert.equal(terza.page, 3);
+    assert.equal(terza.pagesTotal, 4);
+    assert.equal(terza.hasNextPage, true);
+    assert.equal(terza.cursor, "4");
+    const ultima = await est.getForumPosts(path, 4, terza.cursor);
+    assert.equal(ultima.hasNextPage, false);
+    assert.equal(ultima.cursor, "");
+    await est.getForumPosts(path);
+    assert.deepEqual(richieste, [path + "page-3", path + "page-4", path]);
+    est.page = async () => { throw new Error("Accesso richiesto"); };
+    await assert.rejects(est.getForumPosts(path, 2, ""), /Accesso richiesto/);
+});
+
+test("SimpCity: testo, citazioni e media in ordine, ID video condiviso, niente contenuti nascosti o richieste agli album", async () => {
+    const memoria = new Map();
+    const motore = carica("simpcity", false, memoria);
+    motore.mangayomi = apiDiscussioni();
+    motore.Document = class {
+        constructor(html) {
+            this.body = { text: html.replace(/<[^>]+>/g, "").replace(/&amp;/g, "&") };
+        }
+    };
+    const { est } = motore;
+    const scheda = schedaDiscussione();
+    const video = "https://example.invalid/video/1", album = "https://example.invalid/album/2";
+    const citato = "https://example.invalid/video/3", nascosto = "https://example.invalid/video/4";
+    est.player = url => [video, album, citato, nascosto].includes(url)
+        ? { name: "Demo", key: "demo:" + url.slice(-1), url, album: url === album } : null;
+    const selettoreVideo = "iframe.saint-iframe, a.link--external";
+    const nodo = (localName, className, testo, attributi = {}) => ({
+        localName, className, text: testo,
+        outerHtml: `<${localName} class="${className}" href="${attributi.href || ""}">${testo}</${localName}>`,
+        attr: nome => attributi[nome] || "", hasAttr: nome => nome in attributi,
+        select: () => [], selectFirst: () => null,
+    });
+    const link = url => nodo("a", "link--external", "Esempio", { href: url });
+    const vecchio = link(citato), diretto = link(video), raccolta = link(album), privato = link(nascosto);
+    const citazione = nodo("blockquote", "bbCodeBlock--quote", "Messaggio precedente" + vecchio.outerHtml, { "data-quote": "Sara" });
+    citazione.select = selettore => selettore === selettoreVideo ? [vecchio] : [];
+    citazione.selectFirst = selettore => selettore === ".bbCodeBlock-expandContent"
+        ? { text: "Messaggio precedente", selectFirst: () => null } : null;
+    const escluso = nodo("div", "bbCodeSpoiler", "Riservato" + privato.outerHtml);
+    const interno = nodo("a", "link--internal", "Altra discussione", { href: "/threads/due.88/" });
+    const pezzi = ["Prima &amp; dopo", citazione, "Ora", diretto, "Fine", raccolta, escluso, interno];
+    const corpo = {
+        innerHtml: pezzi.map(p => p.outerHtml || p).join(""),
+        select(selettore) {
+            if (selettore === ".bbCodeBlock--quote") return [citazione];
+            if (selettore === selettoreVideo) return [vecchio, diretto, raccolta, privato];
+            if (selettore.includes("[hidden]")) return [citazione, vecchio, diretto, raccolta, escluso, privato, interno];
+            return [];
+        },
+    };
+    function messaggio(id, contenuto) {
+        return {
+            attr: nome => ({ id: `js-post-${id}`, "data-author": "Carla" }[nome] || ""),
+            selectFirst(selettore) {
+                if (selettore === "article.message-body .bbWrapper") return contenuto;
+                if (selettore === "time.u-dt") return { attr: () => "1710000000" };
+                if (selettore === ".message-avatar img") return nodo("img", "", "", { src: "/avatar.png?x=1" });
+                return null;
+            },
+        };
+    }
+    const primo = messaggio(101, corpo);
+    const secondo = messaggio(102, { innerHtml: "Solo testo<br>seconda riga", select: () => [] });
+    const doc = { select: selettore => selettore === "article.message--post" ? [primo, primo, secondo] : [] };
+    est.page = async () => doc;
+    est.readAlbum = est.external = async () => assert.fail("Nessuna richiesta agli host esterni");
+    const { posts } = await est.getForumPosts(scheda.path, 1, "");
+    assert.equal(posts.length, 2);
+    const [misto, semplice] = posts;
+    assert.equal(misto.id, "101");
+    assert.equal(misto.author, "Carla");
+    assert.equal(misto.dateUpload, "1710000000000");
+    assert.equal(misto.avatarUrl, "https://simpcity.cr/avatar.png");
+    assert.equal(misto.originalUrl, "https://simpcity.cr/posts/101/");
+    assert.equal(misto.quote.author, "Sara");
+    assert.equal(misto.quote.text, "Messaggio precedente");
+    assert.equal(misto.text, "Prima & dopo\nOra\nFine\nAltra discussione");
+    assert.deepEqual(Array.from(misto.blocks, b => b.type), ["text", "quote", "text", "video", "text", "album", "link"]);
+    assert.equal(misto.blocks[5].url, album);
+    assert.equal(misto.episodes.length, 1);
+    assert.doesNotMatch(JSON.stringify(misto), /Riservato|demo:3|demo:4/);
+    const capitolo = est.chaptersFor(est.postVideos(doc, 1, "").filter(v => v.player.url === video), "")[0];
+    assert.equal(capitolo.id, "sc:demo:1");
+    assert.equal(misto.episodes[0].id, capitolo.id);
+    assert.equal(misto.blocks[3].episodeId, capitolo.id);
+    assert.equal(capitolo.postId, misto.id);
+    assert.equal(capitolo.postUrl, misto.originalUrl);
+    assert.equal(semplice.text, "Solo testo\nseconda riga");
+    assert.equal(semplice.quote, null);
+    assert.equal(semplice.episodes.length, 0);
+    assert.equal(memoria.size, 0);
+});

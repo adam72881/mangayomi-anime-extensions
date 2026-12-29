@@ -8,7 +8,7 @@ const mangayomiSources = [
         "typeSource": "single",
         "isNsfw": true,
         "itemType": 1,
-        "version": "1.0.3",
+        "version": "1.0.4",
         "dateFormat": "",
         "dateFormatLocale": "",
         "pkgPath": "anime/src/it/pervertium.js",
@@ -19,6 +19,13 @@ const BASE = "https://www.pervertium.com";
 const UA = "Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.0 Mobile/15E148 Safari/604.1";
 
 class DefaultExtension extends MProvider {
+    hasApi(name, minBuild) {
+        if (typeof mangayomi === "undefined" || !mangayomi ||
+            typeof mangayomi.has !== "function" || !mangayomi.has(name)) return false;
+        // Le build precedenti espongono gli stessi flag ma non tutte le correzioni.
+        return !minBuild || (/^\d+$/.test(String(mangayomi.build)) && Number(mangayomi.build) >= minBuild);
+    }
+
     constructor() {
         super();
         this.client = new Client();
@@ -116,7 +123,11 @@ class DefaultExtension extends MProvider {
         return { list: list, hasNextPage: more || raw >= 20 };
     }
 
-    async getPopular(page) {
+    async getPopular(page, filters) {
+        if (this.hasApi("filtersOnLists", 135) && filters &&
+            (this.selectValue(filters, "Categoria") || this.selectValue(filters, "Ordine") === "latest")) {
+            return this.search("", page, filters);
+        }
         page = page || 1;
         var url = BASE + "/most-popular/" + (page > 1 ? page + "/" : "");
         return this.cards(await this.fetchText(url));
@@ -175,18 +186,23 @@ class DefaultExtension extends MProvider {
         if (!title) title = this.decode((html.match(/video_title:\s*'([^']*)'/) || [])[1] || "");
         if (this.blockedTitle(title)) throw new Error("Contenuto non disponibile");
         var img = (html.match(/preview_url:\s*'(https?:\/\/[^']+)'/) || [])[1] || "";
+        var chapter = { name: "Video", url: full, scanlator: "", thumbnailUrl: img };
+        var videoId = (full.match(/\/videos\/(\d+)(?:\/|$)/) || [])[1];
+        if (this.hasApi("stableEpisodeIds") && videoId) chapter.id = "pervertium:" + videoId;
+        if (this.hasApi("episodes")) {
+            // Non mostrare la data di apertura come se fosse la data di pubblicazione.
+            var upload = html.match(/"uploadDate"\s*:\s*"([^"]+)"/i);
+            var timestamp = upload && Date.parse(upload[1]);
+            if (timestamp > 0) chapter.dateUpload = String(timestamp);
+        } else {
+            chapter.dateUpload = String(Date.now());
+        }
         return {
             name: title || "Video",
             imageUrl: img,
             description: "",
             status: 1,
-            chapters: [{
-                name: "Video",
-                url: full,
-                dateUpload: String(Date.now()),
-                scanlator: "",
-                thumbnailUrl: img,
-            }],
+            chapters: [chapter],
         };
     }
 

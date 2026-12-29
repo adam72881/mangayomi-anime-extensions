@@ -8,7 +8,7 @@ const mangayomiSources = [
         "typeSource": "single",
         "isNsfw": true,
         "itemType": 1,
-        "version": "1.0.2",
+        "version": "1.0.3",
         "dateFormat": "",
         "dateFormatLocale": "",
         "pkgPath": "anime/src/it/rule34tv.js",
@@ -273,6 +273,11 @@ function videoIdOf(href) {
 }
 
 class DefaultExtension extends MProvider {
+    hasApi(name) {
+        return typeof mangayomi !== "undefined" && !!mangayomi &&
+            typeof mangayomi.has === "function" && mangayomi.has(name);
+    }
+
     constructor() {
         super();
         this.client = new Client();
@@ -686,6 +691,11 @@ class DefaultExtension extends MProvider {
                 // Solo «Episodio N»: un numero nel titolo (77133, 2026…) diventa
                 // per Mangayomi il numero dell'episodio e fa comparire «episodi mancanti».
                 var ch = { name: "Episodio " + (chapters.length + 1), url: absUrl(this.getBaseUrl(), v.href) };
+                if (this.hasApi("stableEpisodeIds")) ch.id = "video:" + id;
+                if (this.hasApi("episodes")) {
+                    if (v.title && v.title.trim()) ch.name = v.title.trim();
+                    if (v.dur) ch.duration = String(v.dur);
+                }
                 if (v.img) ch.thumbnailUrl = v.img;
                 chapters.push(ch);
             }
@@ -746,7 +756,7 @@ class DefaultExtension extends MProvider {
         var desc = /id="desc-clamp"[^>]*>([\s\S]*?)<\/div>/i.exec(html);
         if (desc) about = stripTags(desc[1]);
         var head = [];
-        if (dur) head.push("Durata " + dur);
+        if (dur && !this.hasApi("episodes")) head.push("Durata " + dur);
         if (views) head.push(views + " visualizzazioni");
         if (artist) head.push(artist);
         var description = head.join(" · ");
@@ -767,6 +777,12 @@ class DefaultExtension extends MProvider {
         // è già il nome della scheda. I simili e gli altri video dell'artista non
         // stanno qui; quelli dell'artista si aprono toccando il suo genere.
         var chapter = { name: "Episodio 1", url: full };
+        if (this.hasApi("episodes")) {
+            chapter.name = "Guarda";
+            if (dur) chapter.duration = dur;
+        }
+        var videoId = videoIdOf(full);
+        if (this.hasApi("stableEpisodeIds") && videoId) chapter.id = "video:" + videoId;
         if (image) chapter.thumbnailUrl = image;
         if (when) chapter.dateUpload = when;
         var chapters = [chapter];
