@@ -8,7 +8,7 @@ const mangayomiSources = [
         "typeSource": "single",
         "isNsfw": true,
         "itemType": 1,
-        "version": "1.0.6",
+        "version": "1.0.7",
         "dateFormat": "",
         "dateFormatLocale": "",
         "pkgPath": "anime/src/it/noodlemagazine.js",
@@ -157,15 +157,18 @@ class DefaultExtension extends MProvider {
         return this.cards(html);
     }
 
+    filteredList(filters) {
+        return this.hasApi("filtersOnLists", 135) && Array.isArray(filters) &&
+            (!!this.selectValue(filters, "Categoria") || (this.selectValue(filters, "Ordine") || "month") !== "month");
+    }
+
     async getPopular(page, filters) {
-        if (this.hasApi("filtersOnLists", 135) && filters &&
-            (this.selectValue(filters, "Categoria") || (this.selectValue(filters, "Ordine") || "month") !== "month")) {
-            return this.search("", page, filters);
-        }
+        if (this.filteredList(filters)) return this.search("", page, filters);
         return this.listAt(BASE + "/home?range=month", page || 1);
     }
 
-    async getLatestUpdates(page) {
+    async getLatestUpdates(page, filters) {
+        if (this.filteredList(filters)) return this.search("", page, filters);
         return this.listAt(BASE + "/now", page || 1);
     }
 

@@ -1795,6 +1795,7 @@ test("API 4: Popolari e Recenti inoltrano la scelta in tutte le sorgenti", async
         iwara: ["Ordine", "views"],
         rule34tv: ["Sezione", "hot"],
         rule34video: ["Sezione", "votati"],
+        noodlemagazine: ["Ordine", "week"],
         livecamrips: ["Iniziale del profilo", "A"],
         asian: ["Fonte", "korz"],
         xchina: ["Sezione", "cn"],
@@ -1839,7 +1840,7 @@ test("API 4: Popolari e Recenti inoltrano la scelta in tutte le sorgenti", async
 test("API 4: le liste ordinarie restano disponibili dopo Reset e sulle build senza filtri in elenco", () => {
     const nomi = [
         "bongacams", "chaturbate", "hypnotube", "javguru", "linkuniversale", "pandatv",
-        "pmvhaven", "rule34tv", "rule34video", "stripchat",
+        "pmvhaven", "rule34tv", "rule34video", "stripchat", "noodlemagazine",
     ];
     for (const nome of nomi) {
         const est = caricaApi4(nome);
