@@ -8,7 +8,7 @@ const mangayomiSources = [
         "typeSource": "single",
         "isNsfw": true,
         "itemType": 1,
-        "version": "2.6.0",
+        "version": "2.7.0",
         "dateFormat": "",
         "dateFormatLocale": "",
         "pkgPath": "anime/src/it/gofile.js",
@@ -73,7 +73,23 @@ const FILES_TTL = 6 * 3600000;
 const READ_V = 2;
 const VIDEO_EXT = /\.(mp4|mkv|webm|mov|m4v|avi|ts|m3u8)$/i;
 const UA = "Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.0 Mobile/15E148 Safari/604.1";
-const VERSION = "2.6.0";
+const VERSION = "2.7.0";
+
+// Anche quando l'API non risponde, conserva l'indirizzo della sottocartella
+// dalla riga già disegnata. Non seguire il link durante la lettura del padre.
+const GOFILE_DOM_ROW = `
+    var row = {
+        id: r.getAttribute('data-id'), type: r.getAttribute('data-type'),
+        name: p ? p.textContent.trim() : '', img: img ? img.src : ''
+    };
+    if (row.type === 'folder') {
+        var link = r.querySelector('a[href*="/d/"]');
+        row.code = r.getAttribute('data-code') || r.getAttribute('data-folder-code');
+        row.dl = link ? link.href : '';
+        row.videoCount = r.getAttribute('data-video-count');
+        row.imageCount = r.getAttribute('data-image-count');
+    }
+    out.rows.push(row);`;
 
 // La lista di una cartella la disegna il JavaScript di Gofile: la pagina si apre
 // nella WebView nascosta di Mangayomi, come nel browser, e lo script legge le righe.
@@ -104,7 +120,7 @@ function listScript() {
         var out = { title: document.title, cookie: document.cookie, text: body.slice(0, 300), rows: [] };
         for (var i = 0; i < rows.length; i++) {
             var r = rows[i], p = r.querySelector('p'), img = r.querySelector('img');
-            out.rows.push({ id: r.getAttribute('data-id'), type: r.getAttribute('data-type'), name: p ? p.textContent.trim() : '', img: img ? img.src : '' });
+            ${GOFILE_DOM_ROW}
         }
         if (single) {
             var fname = decodeURIComponent(vsrc.split('?')[0].split('/').pop());
@@ -191,7 +207,15 @@ function gofileReadScript(code) {
         var rows = [], ak = Object.keys(all);
         for (var b = 0; b < ak.length; b++) {
             var it = all[ak[b]] || {};
-            rows.push({ id: it.id, type: it.type, name: it.name || '', img: it.thumbnail || '', dl: it.link || '' });
+            var row = { id: it.id, type: it.type, name: it.name || '', img: it.thumbnail || '', dl: it.link || '' };
+            if (it.type === 'folder') {
+                row.id = it.id || ak[b];
+                row.code = it.code || it.folderCode;
+                row.img = row.img || it.thumbnailUrl || '';
+                row.videoCount = it.videoCount;
+                row.imageCount = it.imageCount;
+            }
+            rows.push(row);
         }
         var text = '';
         if (state.gate === 'password') text = 'password';
@@ -278,7 +302,7 @@ function gofileReadScript(code) {
             var out = { title: document.title, cookie: document.cookie, text: text, rows: [], via: 'dom' };
             for (var i = 0; i < rows.length; i++) {
                 var r = rows[i], p = r.querySelector('p'), img = r.querySelector('img');
-                out.rows.push({ id: r.getAttribute('data-id'), type: r.getAttribute('data-type'), name: p ? p.textContent.trim() : '', img: img ? img.src : '' });
+                ${GOFILE_DOM_ROW}
             }
             if (single) { var fname = decodeURIComponent(vsrc.split('?')[0].split('/').pop()); out.rows.push({ id: 'single', type: 'file', name: fname, img: vid.poster || vsrc.replace(/[^\\/]+$/, ''), dl: vsrc }); }
             send(out);
@@ -404,7 +428,8 @@ class DefaultExtension extends MProvider {
     // Accetta https://gofile.io/d/XXXX, gofile.io/d/XXXX o il solo codice.
     codeOf(text) {
         var s = String(text || "").trim();
-        var m = s.match(/gofile\.io\/d\/([A-Za-z0-9]+)/i);
+        // Una sottocartella può avere soltanto l'ID completo, con trattini.
+        var m = s.match(/(?:gofile\.io|^)\/d\/([A-Za-z0-9][A-Za-z0-9_-]*)/i);
         if (m) return m[1];
         return /^[A-Za-z0-9]{4,}$/.test(s) ? s : "";
     }
@@ -1353,6 +1378,48 @@ class DefaultExtension extends MProvider {
         return { name: g.name, imageUrl: cover, link: "/g/" + encodeURIComponent(g.key) };
     }
 
+    // Mantieni separati i video e i soli metadati delle sottocartelle immediate.
+    // L'indirizzo /d/ rientra nello stesso getDetail del link di partenza.
+    gofileListing(code, title, rows) {
+        var files = [], subfolders = [];
+        var valid = /^[a-z0-9][a-z0-9_-]*$/i;
+        for (var row of rows) {
+            if (!row) continue;
+            if (row.type === "file" && VIDEO_EXT.test(row.name || "")) {
+                files.push({ n: row.name, img: row.img, dl: row.dl || "" });
+                continue;
+            }
+            if (row.type !== "folder") continue;
+            var id = String(row.id || "");
+            var child = String(row.code || "");
+            if (!valid.test(child)) {
+                var link = String(row.dl || row.link || "").match(/^(?:https?:\/\/(?:www\.)?gofile\.io)?\/d\/([a-z0-9][a-z0-9_-]*)(?:[/?#]|$)/i);
+                child = link ? link[1] : id;
+            }
+            if (!valid.test(child) || child === code || child in Object.prototype) continue;
+            var name = this.repairUtf8(String(row.name || "").trim()) || child;
+            if (this.blockedTitle(name)) continue;
+            var folder = {
+                kind: "folder", name: name, url: this.linkUrl(child),
+                id: "gf:folder:" + (valid.test(id) ? id : child),
+            };
+            var thumb = this.absHttp(row.img || row.thumbnailUrl || row.thumbnail);
+            if (thumb) folder.thumbnailUrl = thumb;
+            // childrenCount comprende anche altre cartelle: non è un conteggio video.
+            for (var key of ["videoCount", "imageCount"]) {
+                var value = row[key];
+                if ((typeof value === "number" || typeof value === "string") && /^\d+$/.test(String(value))) {
+                    folder[key] = Number(value);
+                }
+            }
+            subfolders.push(folder);
+        }
+        return {
+            title: title, files: files, folders: subfolders.length, subfolders: subfolders,
+            at: Date.now(), v: READ_V,
+        };
+    }
+
     // Legge una cartella e ricorda lista dei video, titolo e (se chiesta) copertina.
     // Se Gofile non risponde non salva niente: si riprova la volta dopo.
     readOne(code) {
@@ -1391,16 +1458,16 @@ class DefaultExtension extends MProvider {
         if (!rows.length && !notFound) return data;
         var title = notFound ? "Gofile " + code + " (non trovata)" : String(data.title || "").replace(/\s*·\s*Gofile\s*$/i, "").trim() || code;
         if (VIDEO_EXT.test(title)) title = this.episodeName(title);
-        var files = rows.filter(function (r) { return r.type === "file" && VIDEO_EXT.test(r.name || ""); })
-            .map(function (r) { return { n: r.name, img: r.img, dl: r.dl || "" }; });
         var fm = this.filesMap();
-        fm[code] = { title: title, files: files, folders: rows.filter(function (r) { return r.type === "folder"; }).length, at: Date.now(), v: READ_V };
+        var listing = this.gofileListing(code, title, rows);
+        fm[code] = listing;
         this.writeStore(STORE_FILES, JSON.stringify(fm));
         var map = this.infoMap();
         var old = map[code] || {};
-        var thumb = files.length && files[0].img ? files[0].img : "";
+        var thumb = listing.files.length && listing.files[0].img ? listing.files[0].img : "";
         map[code] = { name: title, image: thumb || (/^http/.test(old.image || "") ? old.image : "") };
         this.writeStore(STORE_INFO, JSON.stringify(map));
+        data.listing = listing;
         return data;
     }
 
@@ -2227,7 +2294,10 @@ class DefaultExtension extends MProvider {
         // altrimenti i video compaiono solo al secondo «trascina per aggiornare».
         var need = codes.filter(function (c) {
             var f = fm[c];
-            var empty = f && !(f.files && f.files.length) && !/non trovata/.test(f.title || "");
+            // La 2.6 salvava solo il numero delle sottocartelle. Rileggi una
+            // volta questi album, senza invalidare le cache degli altri servizi.
+            if (f && f.folders > 0 && !Array.isArray(f.subfolders)) return true;
+            var empty = f && !(f.files && f.files.length) && !(f.subfolders && f.subfolders.length) && !/non trovata/.test(f.title || "");
             return isEr(c) || again || empty || !f || f.v !== READ_V || Date.now() - (f.at || 0) > FILES_TTL;
         });
         // Mangayomi chiama getDetail con lo stesso link all'apertura e al refresh.
@@ -2253,8 +2323,14 @@ class DefaultExtension extends MProvider {
                     var d = item.d || {};
                     whyOf[c] = String(d.text || "");
                     if (d.waited) whyOf[c + "#w"] = 1;
-                    if ((d.rows || []).length) {
+                    if (d.listing) {
+                        fresh[c] = d.listing;
+                    } else if ((d.rows || []).length) {
                         var rawRows = d.rows, mapped = rawRows;
+                        if (rawRows.some(function (r) { return r && r.type === "folder"; })) {
+                            fresh[c] = self.gofileListing(c, d.title || "", rawRows);
+                            continue;
+                        }
                         if (rawRows[0] && rawRows[0].n == null && (rawRows[0].name != null || rawRows[0].dl)) {
                             mapped = [];
                             for (var mi = 0; mi < rawRows.length; mi++) {
@@ -2264,9 +2340,7 @@ class DefaultExtension extends MProvider {
                                 mapped.push({ n: rr.name || rr.n || "video.mp4", img: rr.img || "", dl: rr.dl || "" });
                             }
                         }
-                        // Una cartella con sole foto o sottocartelle non contiene episodi.
-                        var folderCount = d.folders || rawRows.filter(function (r) { return r && r.type === "folder"; }).length;
-                        fresh[c] = { title: d.title || "", files: mapped, partial: !!d.partial, folders: folderCount };
+                        fresh[c] = { title: d.title || "", files: mapped, partial: !!d.partial, folders: d.folders || 0 };
                     }
                 }
             }
@@ -2290,7 +2364,7 @@ class DefaultExtension extends MProvider {
         fm = this.filesMap();
         info = this.infoMap();
         Object.keys(fresh).forEach(function (c) {
-            if (!fm[c] || !(fm[c].files && fm[c].files.length)) fm[c] = fresh[c];
+            if (fresh[c].subfolders || !fm[c] || !(fm[c].files && fm[c].files.length)) fm[c] = fresh[c];
         });
         var problem = "";
         var explain = function (why) {
@@ -2308,21 +2382,31 @@ class DefaultExtension extends MProvider {
         };
         for (var pi = 0; pi < codes.length; pi++) {
             var pc = codes[pi];
-            if (fm[pc] && fm[pc].files && fm[pc].files.length) continue;
+            if (fm[pc] && ((fm[pc].files && fm[pc].files.length) || (fm[pc].subfolders && fm[pc].subfolders.length))) continue;
             if (!whyOf[pc] && fm[pc] && fm[pc].why) whyOf[pc] = fm[pc].why;
             var msg = explain(whyOf[pc] || "");
             if (msg) problem = msg;
         }
 
         var chapters = [], videos = 0, folders = 0, missingThumb = 0, gone = 0, cut = 0, other = "";
-        var seenUrl = {};
+        var seenUrl = {}, folderRows = [], seenFolders = new Set();
         for (var i = 0; i < codes.length; i++) {
             var f = fm[codes[i]];
             if (!f) continue;
             if (/non trovata/.test(f.title || "")) gone++;
             if (f.embState === "cut") cut++;
             if (f.embState === "other") other = f.otherHost || "quel sito";
-            folders += f.folders || 0;
+            if (this.hasApi("episodes") && Array.isArray(f.subfolders)) {
+                for (var folder of f.subfolders) {
+                    if (seenFolders.has(folder.id) || seenUrl[folder.url]) continue;
+                    seenFolders.add(folder.id);
+                    seenUrl[folder.url] = 1;
+                    folderRows.push(folder);
+                    folders++;
+                }
+            } else {
+                folders += f.folders || 0;
+            }
             for (var j = 0; j < f.files.length; j++) {
                 var v = f.files[j];
                 var epName = this.episodeLabel(chapters.length + 1, v.n);
@@ -2362,6 +2446,8 @@ class DefaultExtension extends MProvider {
             saves[0].dateUpload = String(Date.now() + 2000);
             chapters = saves.concat(chapters);
         }
+        // Non invertire le cartelle e non includerle nella numerazione dei video.
+        if (folderRows.length) chapters = folderRows.concat(chapters);
 
         var single = codes.length === 1 ? (fm[codes[0]] || {}) : null;
         var title = this.repairUtf8(g ? g.name : (this.customName(codes[0]) || (single && single.title) || this.shortLink(codes[0])));
@@ -2373,7 +2459,8 @@ class DefaultExtension extends MProvider {
         for (var qp = 0; qp < codes.length; qp++) if (fm[codes[qp]] && fm[codes[qp]].partial) bunkrPartial = true;
         if (bunkrPartial) lines.push("Album grande: sono riuscito a leggere solo questi " + videos + " video. Le pagine successive dell'album non si scaricano dal tuo telefono (possibile blocco o limite di rete su Bunkr). Prova a cambiare rete, o trascina in basso per riprovare.");
         if (missingThumb) lines.push(missingThumb + " video senza anteprima non si possono aprire da qui.");
-        if (folders) lines.push(folders === 1 ? "1 sottocartella: aggiungila come link a parte." : folders + " sottocartelle: aggiungile come link a parte.");
+        if (folderRows.length) lines.push(folders === 1 ? "1 sottocartella" : folders + " sottocartelle");
+        else if (folders) lines.push(folders === 1 ? "1 sottocartella: aggiungila come link a parte." : folders + " sottocartelle: aggiungile come link a parte.");
         if (gone) lines.push(codes.length > 1 ? gone + " link non esistono più su Gofile." : "Questa cartella non esiste più su Gofile.");
         if (other && !videos) lines = ["Questo link non porta a un file Gofile ma a " + other + ", un sito di streaming con il video protetto. L'estensione apre solo i file Gofile (e gli album Bunkr), non lo streaming protetto di altri siti."];
         else if (other) lines.push("Un link porta a " + other + " (streaming protetto), non apribile qui.");
