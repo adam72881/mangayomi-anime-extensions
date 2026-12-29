@@ -8,7 +8,7 @@ const mangayomiSources = [
         "typeSource": "single",
         "isNsfw": true,
         "itemType": 1,
-        "version": "1.0.1",
+        "version": "1.0.2",
         "dateFormat": "",
         "dateFormatLocale": "",
         "pkgPath": "anime/src/it/bongacams.js",
@@ -57,9 +57,17 @@ const SORTS = [
 ];
 
 class DefaultExtension extends MProvider {
-    hasApi(name) {
-        return typeof mangayomi !== "undefined" && !!mangayomi &&
-            typeof mangayomi.has === "function" && mangayomi.has(name);
+    hasApi(name, minBuild) {
+        if (typeof mangayomi === "undefined" || !mangayomi ||
+            typeof mangayomi.has !== "function" || !mangayomi.has(name)) return false;
+        // Le build precedenti espongono gli stessi flag ma non tutte le correzioni.
+        return !minBuild || (/^\d+$/.test(String(mangayomi.build)) && Number(mangayomi.build) >= minBuild);
+    }
+
+    filteredList(filters) {
+        return this.hasApi("filtersOnLists", 135) && Array.isArray(filters) && filters.some(function (item) {
+            return item && item.type_name === "SelectFilter" && Number(item.state) > 0;
+        });
     }
 
     constructor() {
@@ -153,11 +161,13 @@ class DefaultExtension extends MProvider {
     }
 
     // Popolare = ragazze con più spettatori, dalla più seguita.
-    async getPopular(page) {
+    async getPopular(page, filters) {
+        if (this.filteredList(filters)) return this.search("", page, filters);
         return this.browse(page, "female", { sort: "viewers" });
     }
 
-    async getLatestUpdates(page) {
+    async getLatestUpdates(page, filters) {
+        if (this.filteredList(filters)) return this.search("", page, filters);
         return this.browse(page, "female", { sort: "new" });
     }
 
