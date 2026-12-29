@@ -8,7 +8,7 @@ const mangayomiSources = [
         "typeSource": "single",
         "isNsfw": true,
         "itemType": 1,
-        "version": "2.8.2",
+        "version": "2.8.3",
         "dateFormat": "",
         "dateFormatLocale": "",
         "pkgPath": "anime/src/it/gofile.js",
@@ -77,7 +77,7 @@ const FILES_TTL = 6 * 3600000;
 const READ_V = 2;
 const VIDEO_EXT = /\.(mp4|mkv|webm|mov|m4v|avi|ts|m3u8)$/i;
 const UA = "Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.0 Mobile/15E148 Safari/604.1";
-const VERSION = "2.8.2";
+const VERSION = mangayomiSources[0].version;
 
 // Anche quando l'API non risponde, conserva l'indirizzo della sottocartella
 // dalla riga già disegnata. Non seguire il link durante la lettura del padre.
@@ -4061,30 +4061,37 @@ class DefaultExtension extends MProvider {
         return { list: list, hasNextPage: false };
     }
 
-    // Il sito legge elenchi JSON pubblici: 200 voci per blocco di novità e
-    // un solo elenco per ciascuna classifica. Le pagine dell'app restano da 25.
-    async dougaSnapshot(key) {
+    // Il sito espone le novità e le classifiche a pagine. L'offset è riferito
+    // all'elenco originale, non al numero di cartelle attive rimaste visibili.
+    async dougaPage(order, page) {
+        var limit = 25, offset = (page - 1) * limit;
+        var key = order + ":" + offset;
         var saved = this._douga;
-        if (saved && saved.key === key && Date.now() - saved.at < 120000) return saved.items;
+        if (saved && saved.key === key && Date.now() - saved.at < 120000) return saved.data;
         if (this._dougaPending && this._dougaPending[key]) return this._dougaPending[key];
         this._dougaPending = this._dougaPending || {};
         var self = this;
         var load = async function () {
             var base = "https://www.gofile-douga.com";
-            var url = base + "/snapshot/" + key + ".json";
+            var path = order === "new" ? "/api/new?" : "/api/rankings?tab=" + order + "&";
+            var url = base + path + "limit=" + limit + "&offset=" + offset;
             var headers = { "User-Agent": UA, "Accept": "application/json", "Referer": base + "/" };
             var res = await self.withTimeout(self.client.get(url, headers), 12000);
             var status = Number(res && (res.statusCode || res.status)) || 0;
             if (status === 429) throw new Error("Gofile-douga: troppe richieste (HTTP 429). Riprova più tardi.");
-            if (status === 404 && /^new-[1-9]/.test(key)) return [];
-            if (!res || status >= 300) throw new Error("Gofile-douga: elenco non disponibile" + (status ? " (HTTP " + status + ")" : "") + ".");
-            var items = Array.isArray(res.body) ? res.body : null;
-            if (!items) {
-                try { items = JSON.parse(String(res.body || "")); } catch (e) {}
+            if (status !== 200) throw new Error("Gofile-douga: elenco non disponibile" + (status ? " (HTTP " + status + ")" : "") + ".");
+            var data = res.body;
+            if (typeof data === "string") {
+                try { data = JSON.parse(data); } catch (e) { data = null; }
             }
-            if (!Array.isArray(items)) throw new Error("Gofile-douga: elenco non valido.");
-            self._douga = { key: key, at: Date.now(), items: items };
-            return items;
+            if (!data || data.ok === false || !Array.isArray(data.items) || typeof data.hasMore !== "boolean") {
+                throw new Error("Gofile-douga: elenco non valido.");
+            }
+            if ((data.offset != null && Number(data.offset) !== offset) || (data.tab && data.tab !== order)) {
+                throw new Error("Gofile-douga: il sito ha restituito una pagina o una classifica diversa da quella richiesta.");
+            }
+            self._douga = { key: key, at: Date.now(), data: data };
+            return data;
         };
         var task = load();
         this._dougaPending[key] = task;
@@ -4097,13 +4104,9 @@ class DefaultExtension extends MProvider {
 
     async dougaHome(order, page) {
         page = Math.max(1, parseInt(page, 10) || 1);
-        var ranking = order === "12h" || order === "24h" || order === "3d";
-        var limit = 25, block = 200, offset = (page - 1) * limit;
-        var key = ranking ? "ranking-" + order : "new-" + Math.floor(offset / block);
-        var start = ranking ? offset : offset % block;
-        var snapshot = await this.dougaSnapshot(key);
-        var items = snapshot.slice(start, start + limit);
-        var next = start + limit < snapshot.length || (!ranking && snapshot.length === block);
+        if (order !== "12h" && order !== "24h" && order !== "3d") order = "new";
+        var data = await this.dougaPage(order, page);
+        var items = data.items;
         var self = this;
         var info = this.infoMap(), dirty = false, list = [];
         items.forEach(function (it) {
@@ -4123,7 +4126,7 @@ class DefaultExtension extends MProvider {
             list.push({ name: name, imageUrl: thumb, link: self.cardPath(code) });
         });
         if (dirty) this.writeStore(STORE_INFO, JSON.stringify(info));
-        return { list: list, hasNextPage: !!next && items.length > 0 };
+        return { list: list, hasNextPage: data.hasMore && items.length > 0 };
     }
 
     // Ultimi album Bunkr (novità vere), da freebunkr.com/api/index. A differenza
@@ -4412,13 +4415,14 @@ class DefaultExtension extends MProvider {
         var files = [], n = 0;
         for (var i = 0; i < groups.length; i++) {
             var g = groups[i];
-            var src = (g.match(/<source[^>]*src=["']([^"']+)["'][^>]*>/i) || [])[1] || "";
+            var source = g.match(/<source[^>]*src=["']([^"']+)["'][^>]*>/i);
+            var src = source ? source[1] : "";
             if (!/\.mp4(\?|$)/i.test(src)) continue;
             n++;
             var poster = (g.match(/poster=["']([^"']+)["']/i) || [])[1] || "";
-            var resN = (g.match(/\bres=["'](\d+)["']/i) || [])[1];
-            var label = (g.match(/\blabel=["']([^"']+)["']/i) || [])[1] || "";
-            files.push({ n: "Video " + n, img: this.absHttp(poster), er: src, q: resN ? resN + "p" : (label || "720p") });
+            var resN = (source[0].match(/\bres=["'](\d+)["']/i) || [])[1];
+            var label = (source[0].match(/\blabel=["']([^"']+)["']/i) || [])[1] || "";
+            files.push({ n: "Video " + n, img: this.absHttp(poster), er: src, q: resN ? resN + "p" : label });
         }
         var fm = this.filesMap();
         fm[code] = { title: title || id, files: files, folders: 0, at: Date.now(), v: READ_V };
@@ -4433,15 +4437,19 @@ class DefaultExtension extends MProvider {
     async eromeVideo(spec) {
         var bits = String(spec || "").split(":");
         var code = bits[0];
-        var idx = parseInt(bits[1], 10) || 0;
+        if (!this.isErome(code) || bits.length > 2 || (bits.length === 2 && !/^\d+$/.test(bits[1]))) {
+            throw new Error("Erome: riferimento al video non valido. Aggiorna la scheda.");
+        }
+        var idx = bits.length === 2 ? Number(bits[1]) : 0;
         var headers = { "Referer": "https://www.erome.com/", "Origin": "https://www.erome.com", "User-Agent": UA };
         var cached = this.filesMap()[code] || {};
         var fresh = cached.files && cached.files.length && Date.now() - (cached.at || 0) < 120000;
         if (!fresh) await this.readErome(code);
         var files = (this.filesMap()[code] || {}).files || [];
-        var file = files[idx] || files[0];
-        if (!file || !file.er) throw new Error("Erome non risponde: forse è bloccato dall'operatore");
-        var q = file.q || "720p";
+        // Se l'album si è accorciato non aprire un altro filmato al suo posto.
+        var file = files[idx];
+        if (!file || !file.er) throw new Error("Erome: il video selezionato non è più disponibile in questa posizione. Aggiorna la scheda.");
+        var q = file.q || "MP4";
         return [{ url: file.er, originalUrl: file.er, quality: "Erome · " + q, headers: headers }];
     }
 

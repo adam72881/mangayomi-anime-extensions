@@ -509,26 +509,87 @@ test('Gofile: il 429 lascia visibili i video letti e riprende solo gli album man
     assert.equal(richieste.filter(path => path === '/albums/A2').length, 1);
 });
 
-test("Gofile: Tutti, pagine da 25, riuso dei blocchi e fine della classifica", async () => {
+test("Gofile: un video Erome assente non riparte dal primo e la qualità non è inventata", async () => {
+    const { est } = carica("gofile");
+    const sorgente = "https://example.org/video.mp4";
+    let letture = 0;
+    est.client.get = async () => {
+        letture++;
+        return {
+            statusCode: 200,
+            body: '<div class="media-group"><video><source src="' + sorgente + '"></video></div>',
+        };
+    };
+    const primo = await est.getVideoList("erome:er~Prova:0");
+    assert.equal(primo[0].url, sorgente);
+    assert.equal(primo[0].quality, "Erome · MP4");
+    await assert.rejects(est.getVideoList("erome:er~Prova:1"), /non è più disponibile/);
+    await assert.rejects(est.getVideoList("erome:er~Prova:0abc"), /non valido/);
+    assert.equal(letture, 1);
+});
+
+test("Gofile-douga: pagine da 25, cache per ordine e fine delle classifiche", async () => {
     const { est } = carica("gofile");
     assert.equal(est.searchMode(est.getFilterList()), "all");
     const chiamate = [];
-    est.client.get = async url => {
-        chiamate.push(url);
-        const classifica = url.endsWith("/ranking-12h.json");
-        const base = url.endsWith("/new-1.json") ? 200 : 0;
-        const righe = Array.from({ length: classifica ? 54 : 200 }, (_, i) => ({
-            gofileCode: "Prova" + (i + base), contentTitle: "Voce " + i, status: "active",
+    est.client.get = async (url, headers) => {
+        const richiesta = new URL(url);
+        assert.equal(richiesta.origin, "https://www.gofile-douga.com");
+        assert.equal(headers.Accept, "application/json");
+        assert.equal(headers.Referer, richiesta.origin + "/");
+        const tab = richiesta.searchParams.get("tab");
+        assert.equal(richiesta.pathname, tab ? "/api/rankings" : "/api/new");
+        assert.equal(richiesta.searchParams.get("limit"), "25");
+        const offset = Number(richiesta.searchParams.get("offset"));
+        chiamate.push([tab, offset]);
+        const totale = tab ? 54 : 225;
+        const items = Array.from({ length: Math.min(25, totale - offset) }, (_, i) => ({
+            gofileCode: "Prova" + (i + offset), contentTitle: "Voce " + i,
+            status: i + offset === 1 ? "broken" : "active",
+            representativeThumbnailUrl: "https://example.org/immagine.jpg",
         }));
-        return { statusCode: 200, body: JSON.stringify(righe) };
+        const dati = { ok: true, items, tab, limit: 25, offset, hasMore: offset + items.length < totale };
+        return { statusCode: 200, body: JSON.stringify(dati) };
     };
-    assert.equal((await est.dougaHome("new", 1)).list.length, 25);
-    assert.equal((await est.dougaHome("new", 8)).list[0].link, "/d/Prova175");
-    assert.equal((await est.dougaHome("new", 9)).list[0].link, "/d/Prova200");
-    assert.equal(chiamate.length, 2);
-    const fine = await est.dougaHome("12h", 3);
-    assert.equal(fine.list.length, 4);
-    assert.equal(fine.hasNextPage, false);
+    const [prima, insieme] = await Promise.all([est.dougaHome("new", 1), est.dougaHome("new", 1)]);
+    assert.equal(prima.list.length, 24);
+    assert.equal(prima.hasNextPage, true);
+    assert.equal(prima.list[0].imageUrl, "https://example.org/immagine.jpg");
+    assert.equal(prima.list[1].link, "/d/Prova2");
+    assert.equal(insieme.list.length, prima.list.length);
+    assert.equal((await est.dougaHome("new", 1)).list.length, 24);
+    assert.equal((await est.dougaHome("new", 2)).list[0].link, "/d/Prova25");
+    const ultima = await est.dougaHome("new", 9);
+    assert.equal(ultima.list.length, 25);
+    assert.equal(ultima.hasNextPage, false);
+    for (const ordine of ["12h", "24h", "3d"]) {
+        const fine = await est.dougaHome(ordine, 3);
+        assert.equal(fine.list.length, 4);
+        assert.equal(fine.hasNextPage, false);
+    }
+    assert.deepEqual(chiamate, [[null, 0], [null, 25], [null, 200], ["12h", 50], ["24h", 50], ["3d", 50]]);
+});
+
+test("Gofile-douga: errori visibili, niente pagine sbagliate in cache e recupero", async () => {
+    const { est } = carica("gofile", true);
+    const risposte = [
+        { statusCode: 429 },
+        { statusCode: 404 },
+        { statusCode: 200, body: "<html></html>" },
+        { statusCode: 200, body: { ok: false, items: [], hasMore: false } },
+        { statusCode: 200, body: { items: [], hasMore: "false" } },
+        { statusCode: 200, body: { items: [], hasMore: true, offset: 0 } },
+        { statusCode: 200, body: { items: [], hasMore: true, tab: "3d" } },
+        { statusCode: 200, body: { items: [], hasMore: false, offset: 25 } },
+    ];
+    est.client.get = async () => risposte.shift();
+    for (const errore of [/429/, /404/, /non valido/, /non valido/, /non valido/, /diversa/, /diversa/]) {
+        await assert.rejects(est.dougaHome("12h", 2), errore);
+    }
+    const vuota = await est.dougaHome("12h", 2);
+    assert.equal(vuota.list.length, 0);
+    assert.equal(vuota.hasNextPage, false);
+    assert.equal(risposte.length, 0);
 });
 
 test("Gofile: senza timer si attendono davvero le risposte dei servizi", async () => {
