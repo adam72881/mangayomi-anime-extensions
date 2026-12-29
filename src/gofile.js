@@ -8,7 +8,7 @@ const mangayomiSources = [
         "typeSource": "single",
         "isNsfw": true,
         "itemType": 1,
-        "version": "2.3.1",
+        "version": "2.5.0",
         "dateFormat": "",
         "dateFormatLocale": "",
         "pkgPath": "anime/src/it/gofile.js",
@@ -58,6 +58,13 @@ const DEFAULT_REMOTE_URL = "https://raw.githubusercontent.com/adam72881/mangayom
 const BUNKR_HOSTS = ["bunkr.cr", "bunkr.si", "bunkr.fi", "bunkr.ph", "bunkr.ws", "bunkr.site", "bunkr.pk"];
 // Indice pubblico di Bunkr con API JSON in chiaro (niente anti-bot): cerca album e file.
 const BUNKR_SEARCH_HOST = "bunkrsearch.link";
+
+const BK_CATALOG = "https://bunkrsearch.com";
+const BK_THUMBS = "https://cdn.bunkrsearch.com";
+const BK_HOME_PREF = "gofile_bk_home";
+const BK_CATEGORY_FILTER = "Categoria Bunkr Search";
+const BK_COVERS = "gofile_bk_covers_2";
+const BK_PROGRESS = "gofile_bk_category_1_";
 const FILES_TTL = 6 * 3600000;
 // Versione dello schema della cache (lista file di una scheda). Aumentandola, le schede
 // salvate con una versione precedente vengono rilette una volta, anche se non scadute:
@@ -66,7 +73,7 @@ const FILES_TTL = 6 * 3600000;
 const READ_V = 2;
 const VIDEO_EXT = /\.(mp4|mkv|webm|mov|m4v|avi|ts|m3u8)$/i;
 const UA = "Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.0 Mobile/15E148 Safari/604.1";
-const VERSION = "2.3.1";
+const VERSION = "2.5.0";
 
 // La lista di una cartella la disegna il JavaScript di Gofile: la pagina si apre
 // nella WebView nascosta di Mangayomi, come nel browser, e lo script legge le righe.
@@ -329,6 +336,48 @@ function bunkrAlbumScript() {
             .catch(function () { send({ title: document.title, files: [] }); });
     }, 500);
 })();`;
+}
+
+// L'indice mostra i primi 60 file. Solo per un album che dichiara altri
+// video, la WebView legge le schede aggiunte dal pulsante pubblico «Show more».
+// Non usa URL di download né apre il lettore o i link agli altri siti.
+function bkMoreScript() {
+    return `(function () {
+        var started = Date.now(), last = -1, idle = 0, finished = false;
+        function send(items, complete) {
+            if (finished) return;
+            finished = true;
+            var rows = [];
+            for (var i = 0; i < items.length; i++) {
+                var li = items[i], title = li.querySelector('[data-f="name"]');
+                var play = li.querySelector('[data-f="play"]');
+                if (!title || !play || play.hidden) continue;
+                var image = li.querySelector('img[data-thumb]');
+                rows.push({
+                    externalId: li.getAttribute('data-id'), kind: 'video',
+                    name: title.getAttribute('title') || title.textContent,
+                    thumbPath: image ? image.getAttribute('src') : ''
+                });
+            }
+            window.flutter_inappwebview.callHandler('setResponse', JSON.stringify({ data: rows, complete: complete }));
+        }
+        function step() {
+            var grid = document.querySelector('[data-file-grid]');
+            var items = grid ? grid.querySelectorAll('li[data-id]') : [];
+            var more = grid && grid.querySelector('button[data-more]');
+            if (items.length && (!more || more.hidden)) return send(items, true);
+            if (Date.now() - started > 15500 || idle > 12) return send(items, false);
+            if (items.length > 0 && items.length !== last && more && !more.disabled && more.getAttribute('aria-busy') !== 'true') {
+                last = items.length;
+                idle = 0;
+                more.click();
+            } else {
+                idle++;
+            }
+            setTimeout(step, 450);
+        }
+        setTimeout(step, 450);
+    })();`;
 }
 
 class DefaultExtension extends MProvider {
@@ -1823,10 +1872,10 @@ class DefaultExtension extends MProvider {
             try { Promise.resolve(this.settleRemote()).catch(function () {}); } catch (e) {}
             try { Promise.resolve(this.refreshRemote()).catch(function () {}); } catch (e) {}
         }
-        return this.recentAll(page);
+        return this.bkPopular(page);
     }
 
-    async recentAll(page) {
+    async recentAll(page, includeBunkrSearch) {
         var slots = [];
         var track = function (p) {
             var s = { done: false, r: null };
@@ -1834,6 +1883,7 @@ class DefaultExtension extends MProvider {
             slots.push(s);
             return s;
         };
+        if (includeBunkrSearch) track(this.bkAlbumGrid("_latest", page));
         track(this.freebunkrLatest(page));
         track(this.eromeHome(page));
         track(this.findrHome(page, true));
@@ -1985,6 +2035,15 @@ class DefaultExtension extends MProvider {
             if (code) return { list: [this.card(code)], hasNextPage: false };
         }
         var mode = this.searchMode(filters);
+        // Il filtro in basso è sufficiente da solo, anche con «Tutti».
+        // Un link incollato ha comunque la precedenza. Non si mescolano i
+        // Consigliati con le pagine della categoria scelta.
+        var section = this.selectValue(filters, BK_CATEGORY_FILTER) || this.selectValue(filters, "Bunkr Search · vista");
+        if (section) return this.bkAlbumGrid(section, page || 1);
+        if (mode === "bk-categories") {
+            if (q) return this.bunkrTitleSearch(q, page || 1);
+            return this.bkAlbumGrid("_latest", page || 1);
+        }
         // Gofile-douga e Bunkr: ultimi non cercano per parola. Se un Consigliati è
         // ancora selezionato, non deve coprirli: altrimenti douga resta sulla lista
         // di prima e «Carica altri» rimette quegli album.
@@ -2009,6 +2068,7 @@ class DefaultExtension extends MProvider {
     // video singoli (così le due voci non mostrano la stessa cosa).
     async homeSearch(mode, page) {
         page = page || 1;
+        if (mode === "bk-categories") return this.bkAlbumGrid("_latest", page);
         if (mode === "douga") return this.dougaHome("new", page);
         if (mode === "bunkr-new") return this.freebunkrLatest(page);
         if (mode === "erome") return this.eromeHome(page);
@@ -2102,6 +2162,9 @@ class DefaultExtension extends MProvider {
     // nuovo entro 2 minuti: è il «trascina in basso per aggiornare».
     async getDetail(url) {
         var raw = String(url);
+        var category = raw.match(/^(?:https?:\/\/gofile\.io)?\/bkcat\/([a-z0-9_-]+)\/?(?:[?#].*)?$/i);
+        // Compatibilità con le vecchie raccolte di categoria già in libreria.
+        if (category) return this.bkCategory(category[1]);
         this.savedLinks(); // aggiorna le copie interne (URL della lista) prima di leggerla
         try { await this.settleRemote(); } catch (e) {}
         // La lista condivisa non serve a disegnare gli episodi: si aggiorna dopo,
@@ -2527,6 +2590,10 @@ class DefaultExtension extends MProvider {
     }
 
     getFilterList() {
+        var categories = this.bkSectionOptions();
+        var hint = categories.length > 4
+            ? "Scegli una categoria e applica il filtro: vedrai gli album con le loro copertine. Non serve cambiare «Cosa cerco»."
+            : "Dopo il primo caricamento di Popolari, premi Reset nei filtri o riapri Gofile per vedere le categorie del sito.";
         return [
             {
                 type_name: "SelectFilter",
@@ -2541,6 +2608,7 @@ class DefaultExtension extends MProvider {
                     { type_name: "SelectOption", name: "Tutti (Bunkr + Erome + findr)", value: "all" },
                     { type_name: "SelectOption", name: "Bunkr: ultimi (novità)", value: "bunkr-new" },
                     { type_name: "SelectOption", name: "Gofile-douga", value: "douga" },
+                    { type_name: "SelectOption", name: "Bunkr Search · album", value: "bk-categories" },
                 ],
             },
             {
@@ -2685,6 +2753,13 @@ class DefaultExtension extends MProvider {
                     { type_name: "SelectOption", name: "113. 车震 · sesso in macchina", value: "车震" },
                 ],
             },
+            {
+                type_name: "SelectFilter",
+                name: BK_CATEGORY_FILTER,
+                state: 0,
+                values: categories,
+            },
+            { type_name: "HeaderFilter", name: hint },
             { type_name: "HeaderFilter", name: "Senza testo vedi gli ultimi album del filtro scelto. Con una parola cerchi. «Tutti» alterna Bunkr, Erome e findr. «Gofile-douga» sfoglia i video Gofile (non cerca per parola) e usa l'ordine qui sotto. «Consigliati»: in cima c’è Video estremi (anale estremo, fisting, dilatazioni, gaping, prolasso e il resto che è troppo), poi Prostitute (hooker, escort, prostitute, squillo e gli equivalenti), poi Album italiani, Album cinesi (semplificato e tradizionale), coreani, thai (Thailandia, Vietnam, Filippine, Indonesia, Malesia, Cambogia, Laos, Myanmar) e giapponesi, poi Sissy (sissy, femboy, 伪娘, 女装 e gli equivalenti), Esibizionismo cinese (titoli cinesi con 露出 o in pubblico) ed Esibizionismo (pubblico e all'aperto, senza titoli asiatici). Bunkr, Erome e findr insieme. Gli altri termini cercano con il motore impostato in «Cosa cerco» (Album su Bunkr, Tutti, findr…). Un link incollato si apre subito." },
         ];
     }
@@ -3052,6 +3127,7 @@ class DefaultExtension extends MProvider {
     searchMode(filters) {
         var v = this.selectValue(filters, "Cosa cerco");
         if (v === "both") return "all";
+        if (v === "bk-categories") return v;
         if (v === "video" || v === "erome" || v === "album" || v === "all" || v === "findr" || v === "douga" || v === "bunkr-new" || v === "bunkr-title") return v;
         return "all"; // predefinito: «Tutti»
     }
@@ -3060,6 +3136,409 @@ class DefaultExtension extends MProvider {
     dougaOrder(filters) {
         var v = this.selectValue(filters, "Ordine Gofile-douga");
         return (v === "12h" || v === "24h" || v === "3d") ? v : "new";
+    }
+
+    // Popolari mostra subito gli album. L'indice alimenta soltanto il filtro:
+    // una lettura per apertura/refresh, mai per le pagine successive.
+    async bkPopular(page) {
+        page = Math.max(1, parseInt(page, 10) || 1);
+        var mode = String(this.setting(BK_HOME_PREF) || "mixed");
+        var catalog = null;
+        if (page === 1) {
+            catalog = this.bkCatalog(true).catch(function () { return null; });
+        }
+        var albums;
+        if (mode === "bunkr-views" || mode === "1") {
+            albums = this.bkAlbumGrid("_views", page);
+        } else if (mode === "bunkr-latest" || mode === "3" || mode === "categories") {
+            albums = this.bkAlbumGrid("_latest", page);
+        } else {
+            albums = this.recentAll(page, mode !== "original" && mode !== "2");
+        }
+        // Senza cache il primo Reset dei filtri deve già trovare le categorie.
+        // Se l'indice fallisce, la griglia degli album resta utilizzabile.
+        if (catalog && !this.bkSavedCatalog()) {
+            var loaded = await Promise.all([albums, catalog]);
+            return loaded[0];
+        }
+        return albums;
+    }
+
+    // Il filtro di Mangayomi è sincrono. Usa l'ultimo indice letto in Popolari,
+    // senza fare richieste HTTP dalla costruzione dei filtri o delle preferenze.
+    bkSavedCatalog() {
+        var saved = this.readJson(BK_COVERS, null);
+        if (saved && Array.isArray(saved.items) && saved.items.length) return saved;
+        return this._bkCatalog || null;
+    }
+
+    bkSectionOptions() {
+        var options = [
+            { type_name: "SelectOption", name: "Nessuna · usa «Cosa cerco»", value: "" },
+            { type_name: "SelectOption", name: "Ultimi album", value: "_latest" },
+            { type_name: "SelectOption", name: "Album più visti", value: "_views" },
+            { type_name: "SelectOption", name: "Album di tendenza", value: "_trending" },
+        ];
+        var index = this.bkSavedCatalog();
+        if (index) {
+            index.items.forEach(function (item) {
+                var label = item.name + (item.count ? " · " + item.count + " album" : "");
+                options.push({ type_name: "SelectOption", name: label, value: item.slug });
+            });
+        }
+        return options;
+    }
+
+    bkSlug(slug) {
+        return typeof slug === "string" && /^[a-z0-9][a-z0-9_-]*$/i.test(slug);
+    }
+
+    bkExclude(s) {
+        var t = String(s || "").replace(/[\u200B-\u200F\uFEFF]/g, "");
+        if (typeof t.normalize === "function") t = t.normalize("NFKC");
+        t = t.toLowerCase().replace(/[_.+\-]+/g, " ");
+        if (this.blockedTitle(t)) return true;
+        if (/\b(?:leaks?|leaked|stolen|private|revenge|voyeur\w*|candid|spycam|upskirt|non\s?consensual|noncon|forced|rape|drugged|unconscious|sleeping|hidden\s*cam\w*|senza consenso|rubat[ieoa])\b/i.test(t)) return true;
+        if (/\b(?:teen\w*|preteen|barely|child\w*|kids?|loli\w*|shota\w*|school\w*|young\w*|minorenn[ei]|minorenne|jk|js|jc)\b/i.test(t)) return true;
+        if (/(?:^|\D)(?:[1-9]|1[0-7])\s*(?:歳|才|岁|anni\b|yo\b|y\s*\/\s*o\b)/i.test(t)) return true;
+        return /未成年|児童|小学生|中学生|高校生|制服|幼女|ロリ|盗撮|隠し撮|流出|無断|偷拍|未满|未滿|未成[年人]|미성년|몰카|유출/.test(t);
+    }
+
+    bkThumb(value) {
+        var src = this.decodeHtml(value || "");
+        if (src.indexOf(BK_THUMBS + "/") === 0) src = src.slice(BK_THUMBS.length);
+        if (!/^\/v1\/thumbs\/[^\s<>"\\]+$/i.test(src) || /(?:\.\.|%2e%2e)\//i.test(src)) return "";
+        var name = src.split("/").pop();
+        try { name = decodeURIComponent(name); } catch (e) {}
+        return this.bkExclude(name) ? "" : BK_THUMBS + src;
+    }
+
+    bkFirstThumb(block) {
+        var re = /<img\b[^>]*?\ssrc=["']([^"']+)["']/gi;
+        var match;
+        while ((match = re.exec(block))) {
+            var src = this.bkThumb(match[1]);
+            if (src) return src;
+        }
+        return "";
+    }
+
+    async bkHtml(path) {
+        var res;
+        try {
+            res = await this.withTimeout(this.client.get(BK_CATALOG + path, {
+                "User-Agent": UA, "Accept": "text/html", "Referer": BK_CATALOG + "/",
+            }), 8500);
+        } catch (e) {
+            throw new Error("Bunkr Search non risponde. Riprova più tardi.");
+        }
+        var status = Number(res && (res.statusCode || res.status)) || 0;
+        if (status !== 200) {
+            var message = status === 429 ? "Troppe richieste. Attendi prima di aggiornare." : "Pagina non disponibile.";
+            var error = new Error("Bunkr Search: " + message + " (HTTP " + status + ")");
+            error.status = status;
+            throw error;
+        }
+        return String(res.body || "");
+    }
+
+    // /categories condivide la barra e il piè di pagina con i profili.
+    // Solo la griglia centrale contiene le schede delle categorie. L'array
+    // conserva l'ordine del sito anche se un identificatore è numerico.
+    bkParseCovers(html) {
+        var main = /<main\b[^>]*>([\s\S]*?)<\/main>/i.exec(html);
+        var grid = main ? main[1] : html;
+        var links = /<a\b[^>]*?\shref=["'](?:https:\/\/bunkrsearch\.com)?\/category\/([a-z0-9_-]+)\/?(?:[?#][^"']*)?["'][^>]*>([\s\S]*?)<\/a>/gi;
+        var rows = [], bySlug = Object.create(null), match;
+        while ((match = links.exec(grid))) {
+            var slug = match[1], body = match[2];
+            if (!this.bkSlug(slug)) continue;
+            // Alcune classi CSS contengono il carattere > fra virgolette.
+            var label = body.replace(/<(?:[^<>"']|"[^"]*"|'[^']*')*>/g, " ");
+            label = this.decodeHtml(label).replace(/&nbsp;|\u00a0/gi, " ").replace(/\s+/g, " ").trim();
+            var counter = /\b([0-9][0-9,]*\+?)\s+albums?\b/i.exec(label);
+            var image = this.bkFirstThumb(body);
+            if (!counter && !image) continue;
+            var count = counter ? counter[1].replace(/,/g, "") : "";
+            var name = counter ? label.replace(counter[0], "").trim() : label;
+            var present = bySlug[slug];
+            if (present) {
+                if (!present.image && image) present.image = image;
+                if (!present.count && count) present.count = count;
+                if (present.name === slug && name) present.name = name;
+                continue;
+            }
+            var item = { slug: slug, name: name || slug, image: image, count: count };
+            bySlug[slug] = item;
+            rows.push(item);
+        }
+        if (!rows.length) throw new Error("Bunkr Search: non trovo la griglia delle categorie.");
+        return rows;
+    }
+
+    // A ogni apertura/refresh della prima pagina si rilegge l'indice. Una
+    // richiesta in corso serve anche un secondo tocco. La copia locale è il
+    // ripiego in caso di errore, non una lista fissa di categorie consentite.
+    async bkCatalog(refresh) {
+        if (this._bkCoverTask) return this._bkCoverTask;
+        var cache = this.bkSavedCatalog();
+        if (!refresh && cache && Date.now() - cache.at < FILES_TTL) return cache.items;
+        var self = this;
+        var task = this.bkHtml("/categories").then(function (html) {
+            var items = self.bkParseCovers(html);
+            self._bkCatalog = { at: Date.now(), items: items };
+            self.writeStore(BK_COVERS, JSON.stringify(self._bkCatalog));
+            return items;
+        }).catch(function (error) {
+            if (cache && Date.now() - cache.at < 86400000) return cache.items;
+            throw error;
+        });
+        this._bkCoverTask = task;
+        try {
+            return await task;
+        } finally {
+            this._bkCoverTask = null;
+        }
+    }
+
+    bkListPath(slug, page) {
+        if (slug === "_latest") return page > 1 ? "/page/" + page : "/";
+        if (slug === "_views") return "/most-viewed";
+        if (slug === "_trending") return "/trending";
+        if (!this.bkSlug(slug)) throw new Error("Bunkr Search: categoria non riconosciuta.");
+        return "/category/" + slug + (page > 1 ? "/" + page : "");
+    }
+
+    bkParseList(html, slug, page) {
+        var articles = /<article\b([^>]*)>([\s\S]*?)<\/article>/gi;
+        var rows = [], seen = {}, found = 0, match;
+        while ((match = articles.exec(html))) {
+            var id = (match[1].match(/\sdata-slug=["']([A-Za-z0-9]+)["']/) || [])[1];
+            if (!id || seen[id] || match[2].indexOf("/albums/" + id) < 0) continue;
+            found++;
+            seen[id] = true;
+            var body = match[2];
+            var title = (body.match(/<span\b[^>]*class="truncate text-base[^\"]*"[^>]*>([^<]+)<\/span>/i) ||
+                body.match(/\sdata-alt="([^"]+)"/) || [])[1] || "";
+            title = this.decodeHtml(title);
+            if (!title || this.bkExclude(title)) continue;
+            var published = Number((match[1].match(/\bdata-published="(\d+)"/) || [])[1]) || 0;
+            var count = (body.match(/([\d,]+)\s+files?\b/i) || [])[1] || "";
+            rows.push({ id: id, name: title, image: this.bkFirstThumb(body), at: published, count: count.replace(/,/g, "") });
+        }
+        if (!found && !/\b(?:0 albums|no albums (?:found|yet))\b/i.test(html)) {
+            throw new Error("Bunkr Search: non riesco a leggere gli album di questa pagina.");
+        }
+        var next = this.bkListPath(slug, page + 1);
+        var more = next !== this.bkListPath(slug, page) &&
+            (html.indexOf('href="' + next + '"') >= 0 || html.indexOf("href='" + next + "'") >= 0);
+        return { rows: rows, more: more };
+    }
+
+    async bkList(slug, page) {
+        var path = this.bkListPath(slug, page);
+        return this.bkParseList(await this.bkHtml(path), slug, page);
+    }
+
+    async bkAlbumGrid(slug, page) {
+        page = Math.max(1, parseInt(page, 10) || 1);
+        if (page > 1 && (slug === "_views" || slug === "_trending")) return { list: [], hasNextPage: false };
+        var data = await this.bkList(slug, page);
+        var list = [], info = this.infoMap();
+        for (var i = 0; i < data.rows.length; i++) {
+            var row = data.rows[i], code = "bk~a~" + row.id;
+            var image = row.image || (info[code] || {}).image || "";
+            info[code] = { name: row.name, image: image };
+            list.push({ name: row.name + (row.count ? " · " + row.count + " file" : ""), imageUrl: image, link: this.cardPath(code) });
+        }
+        if (list.length) this.writeStore(STORE_INFO, JSON.stringify(info));
+        return { list: list, hasNextPage: data.more };
+    }
+
+    bkVideoRows(files) {
+        var rows = [], seen = {};
+        for (var i = 0; i < files.length; i++) {
+            var f = files[i];
+            if (!f || f.kind !== "video") continue;
+            var id = String(f.externalId || "");
+            if (!/^[a-zA-Z0-9_-]{4,80}$/.test(id) || seen[id]) continue;
+            var title = this.decodeHtml(f.name || "");
+            if (!title || this.bkExclude(title) || /\.(?:png|jpe?g|webp|gif|zip|rar|exe|pdf)$/i.test(title)) continue;
+            seen[id] = true;
+            rows.push([id, this.episodeName(title), this.bkThumb(f.thumbPath)]);
+        }
+        return rows;
+    }
+
+    // Dalla scheda pubblica si usa l'identificativo della pagina Bunkr /f/.
+    // downloadUrl rimanda a un altro servizio e non identifica l'episodio.
+    bkParseAlbum(html, id) {
+        var grid = (html.match(/<div\b[^>]*\bdata-file-grid\b[^>]*>/i) || [])[0] || "";
+        var actual = (grid.match(/\bdata-slug="([A-Za-z0-9]+)"/) || [])[1];
+        if (actual && actual !== id) throw new Error("Bunkr Search: album diverso da quello richiesto.");
+        var data = null, counts = {};
+        var json = (html.match(/<script\b[^>]*\bdata-first-page\b[^>]*>([\s\S]*?)<\/script>/i) || [])[1];
+        try { data = JSON.parse(json); } catch (e) {}
+        try { counts = JSON.parse(this.decodeHtml((grid.match(/\bdata-counts="([^"]+)"/) || [])[1] || "{}")); } catch (e) {}
+        if (!data || !Array.isArray(data.data)) throw new Error("Bunkr Search: elenco dei file non disponibile.");
+        var listed = data.data.filter(function (f) { return f && f.kind === "video"; }).length;
+        var expected = counts && typeof counts.video === "number" ? counts.video : null;
+        var more = expected == null ? !!(data.meta && data.meta.nextOffset != null) : expected > listed;
+        return { rows: this.bkVideoRows(data.data), more: more, expected: expected };
+    }
+
+    async bkExpandAlbum(album) {
+        if (typeof evaluateJavascriptViaWebview !== "function") return false;
+        var reply;
+        try {
+            var html = await evaluateJavascriptViaWebview(BK_CATALOG + "/albums/" + album.id, {}, [bkMoreScript()], 21);
+            reply = JSON.parse(html || "null");
+        } catch (e) {
+            return false;
+        }
+        if (!reply || !Array.isArray(reply.data)) return false;
+        var extra = this.bkVideoRows(reply.data), seen = {};
+        album.videos.forEach(function (v) { seen[v[0]] = true; });
+        extra.forEach(function (v) { if (!seen[v[0]]) album.videos.push(v); });
+        return !!reply.complete || (album.expected != null && reply.data.length >= album.expected);
+    }
+
+    async bkReadAlbum(row) {
+        var html;
+        try {
+            html = await this.bkHtml("/albums/" + row.id);
+        } catch (e) {
+            if (e.status === 404 || e.status === 410) return null;
+            throw e;
+        }
+        var data = this.bkParseAlbum(html, row.id);
+        return { id: row.id, name: row.name, at: row.at, videos: data.rows, more: data.more, expected: data.expected };
+    }
+
+    bkCategoryState(slug) {
+        var state = this.readJson(BK_PROGRESS + slug, null);
+        if (state && state.slug === slug && Array.isArray(state.queue) && Array.isArray(state.checked) && Array.isArray(state.albums)) {
+            var ttl = state.page || state.queue.length || state.albums.some(function (a) { return a.more; }) ? 86400000 : FILES_TTL;
+            if (Date.now() - state.saved < ttl) return state;
+        }
+        return { slug: slug, page: 1, queue: [], checked: [], albums: [], missing: 0, saved: 0 };
+    }
+
+    bkSaveCategory(state) {
+        state.saved = Date.now();
+        this.writeStore(BK_PROGRESS + state.slug, JSON.stringify(state));
+        // Non conservare indefinitamente gli elenchi di tutte le categorie aperte.
+        var key = BK_PROGRESS + "_recent", recent = this.readJson(key, []);
+        if (!Array.isArray(recent)) recent = [];
+        recent = recent.filter(function (s) { return s !== state.slug; });
+        recent.unshift(state.slug);
+        while (recent.length > 4) {
+            var expired = recent.pop();
+            if (this.bkSlug(expired)) this.writeStore(BK_PROGRESS + expired, "");
+        }
+        this.writeStore(key, JSON.stringify(recent));
+    }
+
+    // Una pagina di categoria per volta, al massimo due richieste simultanee.
+    // Il cursore è persistente: un refresh su iOS spesso ricrea l'estensione.
+    async bkCollectCategory(state) {
+        var start = Date.now(), seen = {}, self = this;
+        state.checked.forEach(function (id) { seen[id] = true; });
+        if (!state.queue.length && state.page) {
+            var page = await this.bkList(state.slug, state.page);
+            state.page = page.more ? state.page + 1 : 0;
+            state.queue = page.rows.filter(function (r) { return !seen[r.id]; });
+        }
+        var count = 0;
+        while (state.queue.length && count < 24) {
+            if (count && Date.now() - start > 9500) break;
+            var group = state.queue.slice(0, 2);
+            var results = await Promise.all(group.map(function (row) {
+                return self.bkReadAlbum(row).then(function (album) { return { album: album }; }, function (e) { return { error: e }; });
+            }));
+            var failed = null, pending = [];
+            for (var i = 0; i < results.length; i++) {
+                var result = results[i];
+                if (result.error) {
+                    failed = failed || result.error;
+                    pending.push(group[i]);
+                    continue;
+                }
+                var album = result.album;
+                state.checked.push(group[i].id);
+                if (!album) state.missing++;
+                else if (album.more || album.videos.length) state.albums.push(album);
+            }
+            state.queue = pending.concat(state.queue.slice(group.length));
+            count += group.length;
+            if (failed) throw failed;
+            if (state.queue.length) await this.sleep(250);
+        }
+        // Completa un album grande alla volta e non blocca gli album successivi.
+        var extended = state.albums.filter(function (a) { return a.more; });
+        if (extended.length && (Date.now() - start < 9500 || !state.queue.length)) {
+            extended.sort(function (a, b) { return (a.attempts || 0) - (b.attempts || 0); });
+            var item = extended[0];
+            item.attempts = (item.attempts || 0) + 1;
+            item.more = !(await this.bkExpandAlbum(item));
+        }
+    }
+
+    async bkLoadCategory(slug) {
+        var items = await this.bkCatalog(false);
+        var cover = items.find(function (item) { return item.slug === slug; });
+        if (!cover) throw new Error("Bunkr Search: categoria non riconosciuta.");
+        var title = cover.name;
+        var state = this.bkCategoryState(slug), problem = "";
+        var incomplete = state.albums.some(function (a) { return a.more; });
+        if (state.page || state.queue.length || incomplete) {
+            try {
+                await this.bkCollectCategory(state);
+            } catch (e) {
+                problem = String(e.message || e);
+            }
+            if (state.checked.length || state.page !== 1) this.bkSaveCategory(state);
+        }
+        var seen = {}, chapters = [], partial = 0, thumb = cover.image || "";
+        for (var i = 0; i < state.albums.length; i++) {
+            var album = state.albums[i];
+            if (album.more) partial++;
+            for (var j = 0; j < album.videos.length; j++) {
+                var v = album.videos[j];
+                if (seen[v[0]]) continue;
+                seen[v[0]] = true;
+                var link = "bunkr:https://bunkr.cr/f/" + v[0];
+                var chapter = this.chapterFields((chapters.length + 1) + " - " + v[1], link, v[2], album.at);
+                chapter.scanlator = album.name;
+                chapters.push(chapter);
+                if (!thumb && v[2]) thumb = v[2];
+            }
+        }
+        if (problem && !chapters.length) throw new Error(problem);
+        var lines = [chapters.length + " video · " + state.checked.length + (cover.count ? " su " + cover.count : "") + " album controllati"];
+        if (state.page || state.queue.length || partial) lines.push("Trascina verso il basso per caricare altri video. Riprendo da qui.");
+        if (partial) lines.push("Album ancora da completare: " + partial + (typeof evaluateJavascriptViaWebview === "function" ? "." : ". Serve la WebView di Mangayomi."));
+        if (state.missing) lines.push("Album non più disponibili: " + state.missing + ".");
+        if (problem) lines.push(problem);
+        if (!chapters.length && !state.page && !state.queue.length && !partial) lines.push("Nessun video disponibile in questa categoria.");
+        return {
+            name: title + " · Bunkr Search", link: "/bkcat/" + slug, author: "Bunkr Search",
+            imageUrl: thumb, description: lines.join("\n"), genre: [title], status: 0,
+            chapters: chapters.reverse(),
+        };
+    }
+
+    async bkCategory(slug) {
+        if (!this.bkSlug(slug)) throw new Error("Bunkr Search: categoria non riconosciuta.");
+        var tasks = this._bkTasks || (this._bkTasks = Object.create(null));
+        if (tasks[slug]) return tasks[slug];
+        var job = this.bkLoadCategory(slug);
+        tasks[slug] = job;
+        try {
+            return await job;
+        } finally {
+            delete tasks[slug];
+        }
     }
 
     // Gli album di kittyy25. Il più grande, «Kittyy25» con 139 video, ha i file
@@ -3870,6 +4349,21 @@ class DefaultExtension extends MProvider {
                 });
             }
         }
+        prefs.push({
+            key: BK_HOME_PREF,
+            listPreference: {
+                title: "Popolari · album",
+                summary: "Le categorie si scelgono in Filtri → Categoria Bunkr Search. Qui scegli gli album da mostrare all’apertura.",
+                valueIndex: 0,
+                entries: [
+                    "Bunkr Search e altre fonti",
+                    "Bunkr Search · più visti",
+                    "Altre fonti, senza Bunkr Search",
+                    "Bunkr Search · ultimi album",
+                ],
+                entryValues: ["mixed", "bunkr-views", "original", "bunkr-latest"],
+            },
+        });
         return prefs;
     }
 }

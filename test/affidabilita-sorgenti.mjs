@@ -126,6 +126,389 @@ test("Stripchat: una sola ricerca per la scheda, niente richieste video su stanz
     assert.equal(await est.playable("https://cdn.example/master.m3u8", {}), false);
 });
 
+// Fixture locali: solo titoli inventati, niente file, cookie o rete.
+function voceCategoriaBk(slug, nome, conta, immagine = slug + '.png') {
+    return `<a href="/category/${slug}" class="group block">
+        <img data-thumb src="https://cdn.bunkrsearch.com/v1/thumbs/1/${immagine}" class="[&>span]:hidden">
+        <span class="figures">${conta} albums</span>
+        <span class="absolute bottom-0">${nome}</span>
+    </a>`;
+}
+
+const copertineBk = `
+    <nav><a href="/category/chinese">Cina</a></nav>
+    <main>
+        ${voceCategoriaBk('chinese', 'Chinese', '85', 'cina.png')}
+        ${voceCategoriaBk('asian', 'Asian', '1,234', 'asia.png')}
+        <a href="/category/asian"><img src="https://cdn.bunkrsearch.com/v1/thumbs/2/altro.png"></a>
+        <a href="/category/voce-menu">Solo collegamento</a>
+    </main>
+    <footer>${voceCategoriaBk('profilo', 'Esempio di profilo', 50)}</footer>`;
+
+function cartaBk(id, titolo = 'Raccolta di prova') {
+    return `<article data-card data-slug="${id}" data-published="1700000000000">
+        <a href="/albums/${id}"><img src="https://cdn.bunkrsearch.com/v1/thumbs/2/${id}.jpg">
+            <span class="truncate text-base leading-snug">${titolo}</span><span>4 files</span>
+        </a></article>`;
+}
+
+function videoBk(id, nome = 'Esempio.mp4') {
+    return {
+        externalId: id,
+        name: nome,
+        kind: 'video',
+        thumbPath: '/v1/thumbs/1/' + id + '.png',
+        downloadUrl: 'https://non-usare.invalid/altro'
+    };
+}
+
+function albumBk(id, voci, totaleVideo) {
+    const dati = { data: voci, meta: { nextOffset: totaleVideo > voci.length ? 60 : null } };
+    return `<div data-file-grid data-slug="${id}" data-counts="{&quot;video&quot;:${totaleVideo}}">
+        <script type="application/json" data-first-page>${JSON.stringify(dati)}</script></div>`;
+}
+
+function scegliBk(filtri, nome, valore) {
+    const filtro = filtri.find(f => f.name === nome);
+    assert.ok(filtro, nome);
+    filtro.state = filtro.values.findIndex(opzione => opzione.value === valore);
+    assert.ok(filtro.state >= 0, valore);
+}
+
+function avvioGofile(memoria, richiesta) {
+    const { est } = carica('gofile', false, memoria);
+    est.fixOnce = () => {};
+    est.savedLinks = () => [];
+    est.settleRemote = est.refreshRemote = async () => {};
+    est.client.get = async url => {
+        const indirizzo = new URL(url);
+        assert.equal(indirizzo.origin, 'https://bunkrsearch.com');
+        return richiesta(indirizzo.pathname);
+    };
+    return est;
+}
+
+function filtroCategoriaBk(est) {
+    return est.getFilterList().find(f => f.name === 'Categoria Bunkr Search');
+}
+
+test('Gofile: Popolari alterna gli album delle fonti senza inserire schede di categoria', async () => {
+    const richieste = [];
+    const est = avvioGofile(new Map(), path => {
+        richieste.push(path);
+        if (path === '/categories') return {statusCode: 200, body: copertineBk};
+        if (path === '/') return {statusCode: 200, body: cartaBk('Primo') + '<a href="/page/2">Next</a>'};
+        if (path === '/page/2') return {statusCode: 200, body: cartaBk('Secondo')};
+        throw new Error('Pagina non prevista');
+    });
+    const altre = nome => async page => ({list: [{link: '/d/' + nome + page}], hasNextPage: false});
+    est.freebunkrLatest = async () => ({list: [{link: '/bk/bk~a~Primo'}], hasNextPage: false});
+    est.eromeHome = altre('Erome');
+    est.findrHome = altre('Findr');
+    est.dougaHome = async (order, page) => altre('Douga')(page);
+    assert.equal(filtroCategoriaBk(est).values.length, 4);
+    assert.ok(est.getFilterList().some(f => f.type_name === 'HeaderFilter' && /Reset/.test(f.name)));
+    assert.deepEqual(richieste, []);
+    const pagina = await est.getPopular(1);
+    assert.deepEqual(Array.from(pagina.list, c => c.link), ['/bk/bk~a~Primo', '/d/Erome1', '/d/Findr1', '/d/Douga1']);
+    assert.equal(pagina.list[0].imageUrl, 'https://cdn.bunkrsearch.com/v1/thumbs/2/Primo.jpg');
+    assert.equal(pagina.hasNextPage, true);
+    const opzioni = filtroCategoriaBk(est).values;
+    assert.deepEqual(Array.from(opzioni.slice(4), v => v.value), ['chinese', 'asian']);
+    assert.equal(opzioni[5].name, 'Asian · 1234 album');
+    const seconda = await est.getPopular(2);
+    assert.ok(seconda.list.some(c => c.link === '/bk/bk~a~Secondo'));
+    assert.ok(!seconda.list.some(c => c.link.startsWith('/bkcat/')));
+    assert.equal(seconda.hasNextPage, false);
+    assert.deepEqual(richieste, ['/categories', '/', '/page/2']);
+});
+
+test('Gofile: preferenze vecchie e nuove iniziano dagli album, senza saltare la prima pagina', async () => {
+    const memoria = new Map();
+    const richieste = [];
+    function istanza() {
+        return avvioGofile(memoria, path => {
+            richieste.push(path);
+            if (path === '/categories') return {statusCode: 200, body: copertineBk};
+            if (path === '/most-viewed') return {statusCode: 200, body: cartaBk('Visti')};
+            if (path === '/') return {statusCode: 200, body: cartaBk('Primo') + '<a href="/page/2">Next</a>'};
+            if (path === '/page/2') return {statusCode: 200, body: cartaBk('Secondo')};
+            throw new Error('Pagina non prevista');
+        });
+    }
+    const opzione = istanza().getSourcePreferences().find(p => p.key === 'gofile_bk_home').listPreference;
+    assert.equal(opzione.valueIndex, 0);
+    assert.equal(opzione.entries.length, opzione.entryValues.length);
+    assert.ok(!opzione.entries.some(t => /categorie/i.test(t)));
+    for (const modalita of ['categories', 'bunkr-latest', 3]) {
+        memoria.set('gofile_bk_home', modalita);
+        const prima = await istanza().getPopular(1);
+        assert.equal(prima.list[0].link, '/bk/bk~a~Primo');
+        assert.equal(prima.hasNextPage, true);
+        const seconda = await istanza().getPopular(2);
+        assert.equal(seconda.list[0].link, '/bk/bk~a~Secondo');
+        assert.equal(seconda.hasNextPage, false);
+    }
+    memoria.set('gofile_bk_home', 'bunkr-views');
+    assert.equal((await istanza().getPopular(1)).list[0].link, '/bk/bk~a~Visti');
+    memoria.set('gofile_bk_home', 'original');
+    const classica = istanza();
+    classica.recentAll = async (page, includeBunkrSearch) => {
+        assert.equal(includeBunkrSearch, false);
+        return {list: [{link: '/d/Altra'}], hasNextPage: false};
+    };
+    assert.equal((await classica.getPopular(1)).list[0].link, '/d/Altra');
+    assert.equal(richieste.filter(p => p === '/page/2').length, 3);
+});
+
+test('Gofile: un errore sulle novità non rilegge le categorie e non salta la pagina', async () => {
+    const memoria = new Map([['gofile_bk_home', 'bunkr-latest']]);
+    const richieste = [];
+    const est = avvioGofile(memoria, path => {
+        richieste.push(path);
+        if (richieste.length === 1) return {statusCode: 429};
+        return {statusCode: 200, body: cartaBk('Ripresa')};
+    });
+    await assert.rejects(est.getPopular(2), /HTTP 429/);
+    const risposta = await est.getPopular(2);
+    assert.equal(risposta.list[0].link, '/bk/bk~a~Ripresa');
+    assert.equal(risposta.hasNextPage, false);
+    assert.deepEqual(richieste, ['/page/2', '/page/2']);
+});
+
+test('Gofile: le categorie del sito, anche quelle nuove, si aggiornano solo nel filtro', async () => {
+    const memoria = new Map([['gofile_bk_home', 'bunkr-latest']]);
+    const griglia = Array.from({length: 153}, (_, i) => voceCategoriaBk('tema-' + i, 'Tema ' + i, i + 1));
+    let documento = '<main>' + griglia.join('') + '</main>';
+    let letture = 0;
+    function istanza() {
+        return avvioGofile(memoria, path => {
+            if (path === '/categories') {
+                letture++;
+                return {statusCode: 200, body: documento};
+            }
+            if (path === '/') return {statusCode: 200, body: cartaBk('Home')};
+            if (path === '/category/nuova-voce') return {statusCode: 200, body: cartaBk('AlbumProva')};
+            if (path === '/albums/AlbumProva') return {statusCode: 200, body: albumBk('AlbumProva', [videoBk('FileProva')], 1)};
+            throw new Error('Percorso non previsto');
+        });
+    }
+    const est = istanza();
+    const [prima, seconda] = await Promise.all([est.getPopular(1), est.getPopular(1)]);
+    assert.equal(letture, 1);
+    assert.equal(prima.list.length, 1);
+    assert.equal(seconda.list[0].link, '/bk/bk~a~Home');
+    assert.equal(filtroCategoriaBk(est).values.length, griglia.length + 4);
+    assert.equal(filtroCategoriaBk(est).values.at(-1).value, 'tema-152');
+    const nuova = voceCategoriaBk('nuova-voce', 'Cinema &amp; Musica', '5,000+', 'nuova.png');
+    documento = `<main>${nuova}${griglia.slice(1).reverse().join('')}${nuova}</main>`;
+    const aggiornata = await est.getPopular(1);
+    assert.equal(letture, 2);
+    assert.deepEqual(Array.from(aggiornata.list, c => c.link), ['/bk/bk~a~Home']);
+    const riaperta = istanza();
+    const opzioni = filtroCategoriaBk(riaperta).values.slice(4);
+    assert.equal(opzioni.length, griglia.length);
+    assert.equal(opzioni[0].name, 'Cinema & Musica · 5000+ album');
+    assert.equal(opzioni[0].value, 'nuova-voce');
+    assert.equal(opzioni[1].value, 'tema-152');
+    assert.equal(opzioni.some(c => c.value === 'tema-0'), false);
+    const filtri = riaperta.getFilterList();
+    scegliBk(filtri, 'Categoria Bunkr Search', 'nuova-voce');
+    const album = await riaperta.search('', 1, filtri);
+    assert.equal(album.list[0].link, '/bk/bk~a~AlbumProva');
+    assert.equal(album.list[0].imageUrl, 'https://cdn.bunkrsearch.com/v1/thumbs/2/AlbumProva.jpg');
+    assert.equal(letture, 2);
+    const salvata = await riaperta.getDetail('/bkcat/nuova-voce');
+    assert.equal(salvata.name, 'Cinema & Musica · Bunkr Search');
+    assert.equal(salvata.chapters.length, 1);
+    await assert.rejects(riaperta.getDetail('/bkcat/tema-0'), /non riconosciuta/);
+});
+
+test('Gofile: l’indice non disponibile non nasconde gli album, e il refresh recupera le categorie', async () => {
+    const memoria = new Map([['gofile_bk_home', 'bunkr-latest']]);
+    const risposte = [
+        {statusCode: 503},
+        {statusCode: 200, body: copertineBk},
+        {statusCode: 503},
+        {statusCode: 200, body: '<main>Pagina non disponibile</main>'},
+        {statusCode: 200, body: '<main>' + voceCategoriaBk('cambio', 'Cambio', '12') + '</main>'}
+    ];
+    const est = avvioGofile(memoria, path => path === '/categories'
+        ? risposte.shift()
+        : {statusCode: 200, body: cartaBk('Visibile')});
+    for (const numero of [0, 2, 2, 2, 1]) {
+        const lista = await est.getPopular(1);
+        assert.equal(lista.list.length, 1);
+        assert.equal(lista.list[0].link, '/bk/bk~a~Visibile');
+        assert.equal(filtroCategoriaBk(est).values.slice(4).length, numero);
+    }
+    assert.equal(filtroCategoriaBk(est).values.at(-1).value, 'cambio');
+    assert.equal(risposte.length, 0);
+});
+
+test('Gofile: dal filtro agli album e al dettaglio, paginazione isolata e ritorno a Tutti', async () => {
+    const memoria = new Map([['gofile_bk_home', 'bunkr-latest']]);
+    const chiamate = [];
+    const est = avvioGofile(memoria, path => {
+        chiamate.push(path);
+        if (path === '/categories') return {statusCode: 200, body: copertineBk};
+        if (path === '/category/asian') {
+            const body = cartaBk('Primo') + cartaBk('Primo') + cartaBk('Secondo', 'Natura &amp; Sport') +
+                cartaBk('Scarta', 'Underage') + '<a href="/category/asian/2">Next</a>';
+            return {statusCode: 200, body};
+        }
+        if (path === '/category/asian/2') return {statusCode: 200, body: cartaBk('Terzo')};
+        if (path === '/category/chinese') return {statusCode: 200, body: cartaBk('Quarto')};
+        return {statusCode: 200, body: cartaBk('Home')};
+    });
+    await est.getPopular(1);
+    let filtri = est.getFilterList();
+    assert.equal(est.searchMode(filtri), 'all');
+    assert.equal(filtri[0].values[7].value, 'douga');
+    scegliBk(filtri, 'Categoria Bunkr Search', 'asian');
+    const pagina = await est.search('', 1, filtri);
+    assert.equal(pagina.hasNextPage, true);
+    assert.equal(pagina.list.length, 2);
+    assert.equal(pagina.list[1].link, '/bk/bk~a~Secondo');
+    assert.equal(pagina.list[1].name, 'Natura & Sport · 4 file');
+    assert.equal(pagina.list[1].imageUrl, 'https://cdn.bunkrsearch.com/v1/thumbs/2/Secondo.jpg');
+    const seconda = await est.search('', 2, filtri);
+    assert.deepEqual(Array.from(seconda.list, r => r.link), ['/bk/bk~a~Terzo']);
+    assert.equal(seconda.hasNextPage, false);
+    const albumAperti = [];
+    est.readOne = async code => {
+        albumAperti.push(code);
+        return {title: 'Natura & Sport', rows: [{n: 'Prova.mp4', bf: 'FileTest', bh: 'bunkr.cr'}]};
+    };
+    const scheda = await est.getDetail(pagina.list[1].link);
+    assert.deepEqual(albumAperti, ['bk~a~Secondo']);
+    assert.equal(scheda.link, pagina.list[1].link);
+    assert.ok(scheda.chapters.some(ch => ch.url === 'bunkr:https://bunkr.cr/f/FileTest'));
+    scegliBk(filtri, 'Categoria Bunkr Search', 'chinese');
+    assert.equal((await est.search('', 1, filtri)).list[0].link, '/bk/bk~a~Quarto');
+    assert.deepEqual(chiamate, ['/categories', '/', '/category/asian', '/category/asian/2', '/category/chinese']);
+    const diretto = await est.search('https://gofile.io/d/Prova12', 1, filtri);
+    assert.equal(diretto.list[0].link, '/d/Prova12');
+    est.allHome = async () => ({list: [{link: '/d/Tutti'}], hasNextPage: false});
+    filtri = est.getFilterList();
+    assert.equal((await est.search('', 1, filtri)).list[0].link, '/d/Tutti');
+    for (const [id, percorso] of [['_latest', '/'], ['_views', '/most-viewed'], ['_trending', '/trending']]) {
+        scegliBk(filtri, 'Categoria Bunkr Search', id);
+        await est.search('', 1, filtri);
+        assert.equal(chiamate.at(-1), percorso);
+    }
+    filtri = est.getFilterList();
+    scegliBk(filtri, 'Cosa cerco', 'bk-categories');
+    assert.equal((await est.search('', 1, filtri)).list[0].link, '/bk/bk~a~Home');
+    est.bunkrTitleSearch = async (termine, n) => ({list: [{name: termine + n}], hasNextPage: false});
+    assert.equal((await est.search('prova', 2, filtri)).list[0].name, 'prova2');
+    await assert.rejects(est.getDetail('/bkcat/inesistente'), /non riconosciuta/);
+});
+
+test('Gofile: categoria con più album e pagine, video unici, ripresa dopo riavvio e player', async () => {
+    const memoria = new Map();
+    const richieste = [];
+    const pagine = new Map([
+        ['/categories', copertineBk],
+        ['/category/asian', cartaBk('Uno') + cartaBk('Due') + cartaBk('Foto') + '<a href="/category/asian/2">Next</a>'],
+        ['/category/asian/2', cartaBk('Due') + cartaBk('Tre')],
+        ['/albums/Uno', albumBk('Uno', [videoBk('File01'), videoBk('File02'), videoBk('File03', 'underage.mp4')], 3)],
+        ['/albums/Due', albumBk('Due', [videoBk('File02'), videoBk('File04')], 2)],
+        ['/albums/Foto', albumBk('Foto', [{kind: 'image', name: 'Esempio.jpg', externalId: 'Foto01'}], 0)],
+        ['/albums/Tre', albumBk('Tre', [videoBk('File05'), videoBk('../bad')], 2)]
+    ]);
+    const nuovaIstanza = () => {
+        const { est } = carica('gofile', false, memoria);
+        est.client.get = async url => {
+            const path = new URL(url).pathname;
+            richieste.push(path);
+            return {statusCode: pagine.has(path) ? 200 : 404, body: pagine.get(path)};
+        };
+        return est;
+    };
+    const prima = nuovaIstanza();
+    const [a, b] = await Promise.all([prima.getDetail('/bkcat/asian'), prima.getDetail('https://gofile.io/bkcat/asian')]);
+    assert.equal(a.chapters.length, 3);
+    assert.equal(a, b);
+    assert.match(a.description, /Trascina/);
+    assert.equal(a.imageUrl, 'https://cdn.bunkrsearch.com/v1/thumbs/1/asia.png');
+    assert.equal(a.chapters.at(-1).thumbnailUrl, 'https://cdn.bunkrsearch.com/v1/thumbs/1/File01.png');
+    assert.equal(a.chapters[0].dateUpload, '1700000000000');
+    const seconda = nuovaIstanza();
+    const completo = await seconda.getDetail(a.link);
+    assert.equal(completo.chapters.length, 4);
+    assert.equal(new Set(completo.chapters.map(ch => ch.url)).size, 4);
+    assert.doesNotMatch(completo.description, /Trascina/);
+    assert.equal(richieste.filter(path => path === '/albums/Due').length, 1);
+    const n = richieste.length;
+    assert.equal((await nuovaIstanza().getDetail(a.link)).chapters.length, 4);
+    assert.equal(richieste.length, n);
+    seconda.bunkrVideo = async url => [{ url }];
+    const lettore = await seconda.getVideoList(completo.chapters[0].url);
+    assert.equal(lettore[0].url, 'https://bunkr.cr/f/File05');
+    assert.ok(!memoria.has('gofile_folder_files'));
+});
+
+test('Gofile: album lungo, immagini iniziali, secondo blocco di video nella WebView', async () => {
+    const runtime = carica('gofile');
+    const { est } = runtime;
+    let richieste = 0;
+    est.client.get = async url => {
+        if (url.endsWith('/categories')) return {statusCode: 200, body: copertineBk};
+        const foto = Array.from({length: 60}, (_, i) => ({kind: 'image', name: 'Immagine' + i + '.png'}));
+        return {statusCode: 200, body: url.includes('/category/') ? cartaBk('Grande') : albumBk('Grande', foto, 2)};
+    };
+    runtime.evaluateJavascriptViaWebview = async (url, headers, scripts) => {
+        richieste++;
+        assert.equal(url, 'https://bunkrsearch.com/albums/Grande');
+        let risposta, aperto = false;
+        const fintoNodo = id => ({
+            getAttribute: attr => attr === 'data-id' ? id : null,
+            querySelector: selettore => {
+                if (selettore.includes('play')) return id === 'Foto01' ? null : {hidden: false};
+                return {getAttribute: attr => attr === 'title' ? 'Esempio.mp4' : '/v1/thumbs/1/' + id + '.jpg'};
+            }
+        });
+        const griglia = {
+            querySelectorAll: () => (aperto ? ['Foto01', 'Nuovo1', 'Nuovo2'] : ['Foto01']).map(fintoNodo),
+            querySelector: () => ({hidden: aperto, getAttribute: () => 'false', click() { aperto = true; }})
+        };
+        vm.runInNewContext(scripts[0], {
+            document: {querySelector: () => griglia},
+            setTimeout: fn => fn(),
+            window: {flutter_inappwebview: {callHandler: (key, value) => { risposta = value; }}}
+        }, {timeout: 800});
+        assert.ok(aperto);
+        return risposta;
+    };
+    const scheda = await est.getDetail('/bkcat/chinese');
+    assert.equal(scheda.chapters.length, 2);
+    assert.equal(richieste, 1);
+    assert.doesNotMatch(scheda.description, /Trascina/);
+});
+
+test('Gofile: il 429 lascia visibili i video letti e riprende solo gli album mancanti', async () => {
+    const { est } = carica('gofile');
+    const richieste = [];
+    est.client.get = async url => {
+        const path = new URL(url).pathname;
+        if (path === '/categories') return {statusCode: 200, body: voceCategoriaBk('solo', 'Solo', '3')};
+        richieste.push(path);
+        if (path.startsWith('/category/')) return {statusCode: 200, body: cartaBk('A1') + cartaBk('A2') + cartaBk('A3')};
+        if (path === '/albums/A1' && richieste.length === 2) return {statusCode: 429};
+        const id = path.split('/').at(-1);
+        return {statusCode: 200, body: albumBk(id, [videoBk('File' + id)], 1)};
+    };
+    const prima = await est.getDetail('/bkcat/solo');
+    assert.equal(prima.chapters.length, 1);
+    assert.match(prima.description, /HTTP 429/);
+    assert.ok(!richieste.includes('/albums/A3'));
+    const dopo = await est.getDetail('/bkcat/solo');
+    assert.equal(dopo.chapters.length, 3);
+    assert.doesNotMatch(dopo.description, /429/);
+    assert.equal(richieste.filter(path => path === '/albums/A2').length, 1);
+});
+
 test("Gofile: Tutti, pagine da 25, riuso dei blocchi e fine della classifica", async () => {
     const { est } = carica("gofile");
     assert.equal(est.searchMode(est.getFilterList()), "all");
