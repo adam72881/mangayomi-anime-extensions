@@ -8,7 +8,7 @@ const mangayomiSources = [
         "typeSource": "single",
         "isNsfw": true,
         "itemType": 1,
-        "version": "1.0.4",
+        "version": "1.0.5",
         "dateFormat": "",
         "dateFormatLocale": "",
         "pkgPath": "anime/src/it/pervertium.js",
@@ -123,17 +123,20 @@ class DefaultExtension extends MProvider {
         return { list: list, hasNextPage: more || raw >= 20 };
     }
 
+    filteredList(filters) {
+        return this.hasApi("filtersOnLists", 135) && Array.isArray(filters) &&
+            (!!this.selectValue(filters, "Categoria") || this.selectValue(filters, "Ordine") === "latest");
+    }
+
     async getPopular(page, filters) {
-        if (this.hasApi("filtersOnLists", 135) && filters &&
-            (this.selectValue(filters, "Categoria") || this.selectValue(filters, "Ordine") === "latest")) {
-            return this.search("", page, filters);
-        }
+        if (this.filteredList(filters)) return this.search("", page, filters);
         page = page || 1;
         var url = BASE + "/most-popular/" + (page > 1 ? page + "/" : "");
         return this.cards(await this.fetchText(url));
     }
 
-    async getLatestUpdates(page) {
+    async getLatestUpdates(page, filters) {
+        if (this.filteredList(filters)) return this.search("", page, filters);
         page = page || 1;
         var url = BASE + "/last-updates/" + (page > 1 ? page + "/" : "");
         return this.cards(await this.fetchText(url));
