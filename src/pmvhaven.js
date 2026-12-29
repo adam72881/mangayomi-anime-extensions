@@ -8,7 +8,7 @@ const mangayomiSources = [
         "typeSource": "single",
         "isNsfw": true,
         "itemType": 1,
-        "version": "1.8.1",
+        "version": "1.8.2",
         "dateFormat": "",
         "dateFormatLocale": "",
         "pkgPath": "anime/src/it/pmvhaven.js",
@@ -1532,8 +1532,8 @@ class DefaultExtension extends MProvider {
 
         // Le versioni HLS (360p…2160p) partono subito e caricano a pezzi;
         // l'mp4 originale pesa centinaia di MB e si blocca spesso.
-        var streams = [];
-        var variants = Array.isArray(v.hlsVariants) ? v.hlsVariants.slice() : [];
+        var streams = [], heights = [];
+        var variants = Array.isArray(v.hlsVariants) ? v.hlsVariants.filter(Boolean) : [];
         variants.sort(function (a, b) {
             return (Number(b.height) || 0) - (Number(a.height) || 0);
         });
@@ -1542,6 +1542,7 @@ class DefaultExtension extends MProvider {
             if (!hls) continue;
             var label = this.cleanLine(variants[i].resolution) || (variants[i].height + "p");
             var h = Number(variants[i].height) || 0;
+            heights.push(h);
             if (h >= 2160) label += " (4K)";
             else if (h >= 1440) label += " (2K)";
             streams.push({ url: hls, originalUrl: hls, quality: label, headers: headers });
@@ -1555,7 +1556,7 @@ class DefaultExtension extends MProvider {
         }
         if (!streams.length) throw new Error("Nessuno stream trovato per questo video");
 
-        var wanted = this.getPreference(PREF_QUALITY) || "720";
+        var wanted = this.getPreference(PREF_QUALITY) || "max";
         var pick = -1;
         if (wanted === "max") {
             pick = 0; // le varianti HLS sono già dalla più alta
@@ -1567,10 +1568,11 @@ class DefaultExtension extends MProvider {
         } else {
             // La più alta non sopra quella scelta, altrimenti la più bassa disponibile.
             var target = Number(wanted);
-            for (var j = 0; j < variants.length && j < streams.length; j++) {
-                if ((Number(variants[j].height) || 0) <= target) { pick = j; break; }
+            // Conta solo le varianti con URL: Auto e MP4 non hanno un indice HLS.
+            for (var j = 0; j < heights.length; j++) {
+                if (heights[j] <= target) { pick = j; break; }
             }
-            if (pick < 0 && variants.length) pick = Math.min(variants.length, streams.length) - 1;
+            if (pick < 0 && heights.length) pick = heights.length - 1;
         }
         if (pick > 0) streams.unshift(streams.splice(pick, 1)[0]);
         return streams;
@@ -1651,7 +1653,7 @@ class DefaultExtension extends MProvider {
                     summary: "La prima della lista quando apri un video. Le altre restano da scegliere nel player.",
                     // La voce nuova va in fondo: l'app salva la posizione scelta, e spostare
                     // le altre cambierebbe la qualità a chi l'ha già impostata.
-                    valueIndex: 1,
+                    valueIndex: 6,
                     entries: ["1080p", "720p", "480p", "360p", "Auto (adattiva)", "Originale (mp4, pesante)", "Massima disponibile (fino a 4K)", "2160p (4K)", "1440p (2K)"],
                     entryValues: ["1080", "720", "480", "360", "auto", "mp4", "max", "2160", "1440"],
                 },

@@ -108,6 +108,32 @@ test("Chaturbate: le seguite non includono altre stanze e una verifica vera ferm
     assert.equal(richieste, 1);
 });
 
+test("PMVHaven: massima di default, qualità salvata e varianti mancanti", async () => {
+    const memoria = new Map();
+    const { est } = carica("pmvhaven", false, memoria);
+    const preferenza = est.getSourcePreferences().find(p => p.key === "pmvhaven_quality").listPreference;
+    assert.equal(preferenza.entryValues[preferenza.valueIndex], "max");
+    assert.equal(preferenza.entryValues[1], "720");
+    est.api = async () => ({
+        hlsVariants: [
+            { height: 720, playlistUrl: "https://example.org/720.m3u8" },
+            { height: 2160, playlistUrl: "" },
+            { height: 1080, playlistUrl: "https://example.org/1080.m3u8" },
+            null,
+            { height: 480, playlistUrl: "https://example.org/480.m3u8" },
+        ],
+        hlsMasterPlaylistUrl: "https://example.org/master.m3u8",
+        videoUrl: "https://example.org/originale.mp4",
+    });
+    for (const [valore, prima] of [[null, "1080p"], ["max", "1080p"], ["720", "720p"], ["360", "480p"], ["auto", "Auto"], ["mp4", "Originale"]]) {
+        if (valore) memoria.set("pmvhaven_quality", valore);
+        const video = await est.getVideoList("/prova");
+        assert.ok(video[0].quality.startsWith(prima), valore);
+        assert.equal(video.length, 5);
+        assert.equal(new Set(video.map(v => v.url)).size, 5);
+    }
+});
+
 test("Stripchat: una sola ricerca per la scheda, niente richieste video su stanze private", async () => {
     const { est } = carica("stripchat");
     let chiamate = 0;
