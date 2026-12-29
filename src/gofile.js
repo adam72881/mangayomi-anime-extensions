@@ -8,7 +8,7 @@ const mangayomiSources = [
         "typeSource": "single",
         "isNsfw": true,
         "itemType": 1,
-        "version": "2.8.0",
+        "version": "2.8.1",
         "dateFormat": "",
         "dateFormatLocale": "",
         "pkgPath": "anime/src/it/gofile.js",
@@ -64,6 +64,8 @@ const BK_THUMBS = "https://cdn.bunkrsearch.com";
 const BK_HOME_PREF = "gofile_bk_home";
 const GOFILE_FEED_URL = "https://raw.githubusercontent.com/zeichi126-dot/gofile-feed/main/data/gofile-feed.json";
 const GOFILE_FEED_TTL = 15 * 60000;
+const GOFILE_FEED_KEY = "gf-feed:titles:2";
+const GOFILE_LOGO = "https://gofile.io/assets/img/logo-small-og.png";
 const BK_CATEGORY_FILTER = "Categoria Bunkr Search";
 const BK_COVERS = "gofile_bk_covers_2";
 const BK_PROGRESS = "gofile_bk_category_1_";
@@ -75,7 +77,7 @@ const FILES_TTL = 6 * 3600000;
 const READ_V = 2;
 const VIDEO_EXT = /\.(mp4|mkv|webm|mov|m4v|avi|ts|m3u8)$/i;
 const UA = "Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.0 Mobile/15E148 Safari/604.1";
-const VERSION = "2.8.0";
+const VERSION = "2.8.1";
 
 // Anche quando l'API non risponde, conserva l'indirizzo della sottocartella
 // dalla riga già disegnata. Non seguire il link durante la lettura del padre.
@@ -209,11 +211,10 @@ function gofileReadScript(code) {
         var rows = [], ak = Object.keys(all);
         for (var b = 0; b < ak.length; b++) {
             var it = all[ak[b]] || {};
-            var row = { id: it.id, type: it.type, name: it.name || '', img: it.thumbnail || '', dl: it.link || '' };
+            var row = { id: it.id, type: it.type, name: it.name || '', img: it.thumbnail || it.thumbnailUrl || '', dl: it.link || '' };
             if (it.type === 'folder') {
                 row.id = it.id || ak[b];
                 row.code = it.code || it.folderCode;
-                row.img = row.img || it.thumbnailUrl || '';
                 row.videoCount = it.videoCount;
                 row.imageCount = it.imageCount;
             }
@@ -323,7 +324,9 @@ function gofileReadScript(code) {
         clearTimeout(apiTimer);
         if (!done) viaDom();
     });
-    setTimeout(function () { send({ title: document.title || '', cookie: document.cookie || '', text: '', rows: [], via: 'dom' }); }, 48000);
+    setTimeout(function () {
+        send({ title: document.title || '', text: 'unreachable', rows: [], via: 'dom' });
+    }, 22000);
 })();`;
 }
 
@@ -1422,6 +1425,29 @@ class DefaultExtension extends MProvider {
         };
     }
 
+    // Solo anteprime già disponibili: mai aprire un figlio per disegnare il padre.
+    gofileCover(listing, saved) {
+        var self = this;
+        function thumb(value) {
+            var url = self.absHttp(value), path = url.split(/[?#]/)[0];
+            // Una pagina con un solo video può restituire la directory al posto del poster.
+            if (!/^https:\/\/[^/\s]+\/\S+$/i.test(url) || /\/$/.test(path) || VIDEO_EXT.test(path)) return "";
+            return url;
+        }
+        var image;
+        for (var file of (listing && listing.files) || []) {
+            image = thumb(file && file.img);
+            if (image) return image;
+        }
+        image = thumb(saved);
+        if (image) return image;
+        for (var folder of (listing && listing.subfolders) || []) {
+            image = thumb(folder && folder.thumbnailUrl);
+            if (image) return image;
+        }
+        return "";
+    }
+
     // Legge una cartella e ricorda lista dei video, titolo e (se chiesta) copertina.
     // Se Gofile non risponde non salva niente: si riprova la volta dopo.
     readOne(code) {
@@ -1448,16 +1474,21 @@ class DefaultExtension extends MProvider {
             this.step("gf-catch:" + String((e && e.message) || e || "errore").replace(/\s+/g, " ").replace(/:/g, " ").slice(0, 40));
             data = null;
         }
-        if (!data) {
+        if (!data || (!data.rows.length && !data.text)) {
             try { data = await this.readWebFolder(code, listScript(), "old"); } catch (e2) {
                 this.step("gf-catch:" + String((e2 && e2.message) || e2 || "errore").replace(/\s+/g, " ").replace(/:/g, " ").slice(0, 40));
-                return null;
+                data = null;
             }
         }
-        if (!data) return null;
-        var rows = data.rows || [];
+        // L'API e la lettura della pagina sono già state provate: niente secondo
+        // giro di WebView, né una cartella vuota in cache dopo un errore di rete.
+        if (!data) return { rows: [], text: "unreachable", waited: true };
+        var rows = data.rows;
         var notFound = !rows.length && /not found/i.test(String(data.text || ""));
-        if (!rows.length && !notFound) return data;
+        if (!rows.length && !notFound) {
+            data.waited = true;
+            return data;
+        }
         var title = notFound ? "Gofile " + code + " (non trovata)" : String(data.title || "").replace(/\s*·\s*Gofile\s*$/i, "").trim() || code;
         if (VIDEO_EXT.test(title)) title = this.episodeName(title);
         var fm = this.filesMap();
@@ -1466,8 +1497,7 @@ class DefaultExtension extends MProvider {
         this.writeStore(STORE_FILES, JSON.stringify(fm));
         var map = this.infoMap();
         var old = map[code] || {};
-        var thumb = listing.files.length && listing.files[0].img ? listing.files[0].img : "";
-        map[code] = { name: title, image: thumb || (/^http/.test(old.image || "") ? old.image : "") };
+        map[code] = { name: title, image: this.gofileCover(listing, old.image) };
         this.writeStore(STORE_INFO, JSON.stringify(map));
         data.listing = listing;
         return data;
@@ -2188,9 +2218,13 @@ class DefaultExtension extends MProvider {
             this.step("gf-err:no-webview:0s");
             throw new Error("Gofile: serve Mangayomi 0.9.96 o successivo (WebView per le estensioni).");
         }
-        var raw;
-        try { raw = await evaluateJavascriptViaWebview("https://gofile.io/d/" + code, {}, [script], old ? 40 : 55); }
-        catch (e) {
+        // La build 135 ferma l'intera scheda a 40 s. Lascia tempo per il
+        // ripiego sulla vecchia pagina e per restituire un errore leggibile.
+        var raw, seconds = old ? 7 : 24;
+        try {
+            var reading = evaluateJavascriptViaWebview(this.linkUrl(code), {}, [script], seconds);
+            raw = await this.withTimeout(reading, (seconds + 1) * 1000);
+        } catch (e) {
             this.step((old ? "gf-old-err:" : "gf-err:") + brief(e) + ":" + sec() + "s");
             throw e;
         }
@@ -2198,14 +2232,16 @@ class DefaultExtension extends MProvider {
             this.step((old ? "gf-old-null:" : "gf-null:") + sec() + "s");
             return null;
         }
-        var data = null;
-        if (typeof raw === "object") data = raw;
-        else { try { data = JSON.parse(String(raw)); } catch (e2) { data = null; } }
-        if (!data || typeof data !== "object") {
-            this.step((old ? "gf-old-nojson:" : "gf-nojson:") + String(raw).replace(/\s+/g, " ").slice(0, 40));
+        var data = raw;
+        try {
+            // Alcune WebView consegnano la risposta JSON dentro un'altra stringa.
+            for (var i = 0; i < 2 && typeof data === "string"; i++) data = JSON.parse(data);
+        } catch (e2) { data = null; }
+        if (!data || !Array.isArray(data.rows)) {
+            this.step((old ? "gf-old-nojson:" : "gf-nojson:") + sec() + "s");
             return null;
         }
-        var n = (data.rows && data.rows.length) || 0;
+        var n = data.rows.length;
         if (old) this.step("gf-old:" + n);
         else {
             var trail = String(data.t || "").replace(/[^a-zA-Z0-9,._-]/g, "").slice(0, 80);
@@ -2455,9 +2491,20 @@ class DefaultExtension extends MProvider {
         if (folderRows.length) chapters = folderRows.concat(chapters);
 
         var single = codes.length === 1 ? (fm[codes[0]] || {}) : null;
-        var title = this.repairUtf8(g ? g.name : (this.customName(codes[0]) || (single && single.title) || this.shortLink(codes[0])));
-        var image = "";
-        for (var ci = 0; ci < codes.length && !image; ci++) image = this.coverOf(codes[ci]);
+        var title, image = "";
+        if (!g && /^[a-z0-9][a-z0-9_-]*$/i.test(codes[0])) {
+            var code = codes[0], saved = info[code] || {};
+            // Non riscaricare il feed aprendo un link. Usa il titolo dell'elenco
+            // anche se Gofile non risponde o due cartelle hanno lo stesso nome.
+            var feed = this.cachedGofileFeed();
+            var row = feed && feed.find(function (r) { return r[0] === code; });
+            title = this.customName(code) || (row && row[1]) || single.title || saved.name || this.shortLink(code);
+            image = this.gofileCover(single, saved.image) || GOFILE_LOGO;
+        } else {
+            title = g ? g.name : (this.customName(codes[0]) || single.title || this.shortLink(codes[0]));
+            for (var ci = 0; ci < codes.length && !image; ci++) image = this.coverOf(codes[ci]);
+        }
+        title = this.repairUtf8(title);
         var lines = [];
         lines.push(codes.length > 1 ? codes.length + " link · " + videos + " video" : videos + " video");
         var bunkrPartial = false;
@@ -3969,27 +4016,43 @@ class DefaultExtension extends MProvider {
                 rows.push([code, title]);
             }
         }
+        // Mangayomi ritrova una scheda per nome, lingua e sorgente: cartelle
+        // diverse con lo stesso titolo non devono riaprire la prima salvata.
+        var counts = new Map();
+        for (var row of rows) {
+            var key = row[1].toLowerCase();
+            counts.set(key, (counts.get(key) || 0) + 1);
+        }
+        for (var row of rows) {
+            if (counts.get(row[1].toLowerCase()) > 1) row[1] += " [" + row[0] + "]";
+        }
         return rows;
     }
 
-    // Un'unica richiesta anche se «Tutti» avvia più ricerche nello stesso momento.
-    // La cache di Mangayomi è solo in memoria e ha un limite di 512 KiB.
-    async gofileFeedIndex() {
+    cachedGofileFeed() {
         var now = Date.now();
         if (this._feedIndex && this._feedIndex.until > now) return this._feedIndex.rows;
-        if (this._feedLoading) return this._feedLoading;
         var cache = this.hasApi("cache") && mangayomi.cache;
-        var key = "gf-feed:titles:1";
         if (cache) {
             try {
-                var saved = JSON.parse(cache.get(key) || "null");
+                var saved = JSON.parse(cache.get(GOFILE_FEED_KEY) || "null");
                 if (saved && saved.until > now && Array.isArray(saved.rows)) {
                     this._feedIndex = saved;
                     return saved.rows;
                 }
             } catch (e) {}
         }
-        if (this._feedRetry > now) throw new Error("Gofile Feed: riprova tra poco.");
+        return null;
+    }
+
+    // Un'unica richiesta anche se «Tutti» avvia più ricerche nello stesso momento.
+    // La cache di Mangayomi è solo in memoria e ha un limite di 512 KiB.
+    async gofileFeedIndex() {
+        var rows = this.cachedGofileFeed();
+        if (rows) return rows;
+        if (this._feedLoading) return this._feedLoading;
+        var cache = this.hasApi("cache") && mangayomi.cache;
+        if (this._feedRetry > Date.now()) throw new Error("Gofile Feed: riprova tra poco.");
         var self = this;
         async function load() {
             var response;
@@ -4015,7 +4078,7 @@ class DefaultExtension extends MProvider {
             if (cache) {
                 try {
                     var packed = JSON.stringify(self._feedIndex);
-                    if (packed.length < 150000) cache.set(key, packed, GOFILE_FEED_TTL);
+                    if (packed.length < 150000) cache.set(GOFILE_FEED_KEY, packed, GOFILE_FEED_TTL);
                 } catch (e) {}
             }
             return rows;
@@ -4030,7 +4093,7 @@ class DefaultExtension extends MProvider {
         var needle = String(query || "").trim().toLowerCase();
         var words = needle ? needle.split(/\s+/) : [];
         var size = 25, skip = (Math.max(1, parseInt(page, 10) || 1) - 1) * size;
-        var list = [], info = this.infoMap();
+        var list = [], info = this.infoMap(), files = this.filesMap();
         for (var row of rows) {
             if (!Array.isArray(row) || typeof row[1] !== "string") continue;
             if (needle) {
@@ -4042,9 +4105,11 @@ class DefaultExtension extends MProvider {
                 continue;
             }
             if (list.length === size) return { list: list, hasNextPage: true };
-            // Non aprire una cartella solo per ottenere la miniatura.
-            var code = row[0], cover = info[code] && this.absHttp(info[code].image);
-            list.push({ name: row[1], link: this.cardPath(code), imageUrl: cover || "" });
+            // Il feed non pubblica foto. Un imageUrl vuoto fa partire in Mangayomi
+            // un getDetail per ogni scheda: riserva la WebView al tocco dell'utente.
+            var code = row[0], saved = info[code] || {};
+            var cover = this.gofileCover(files[code], saved.image);
+            list.push({ name: row[1], link: this.cardPath(code), imageUrl: cover || GOFILE_LOGO });
         }
         return { list: list, hasNextPage: false };
     }

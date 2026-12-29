@@ -1652,3 +1652,67 @@ test('Login nativo: nessun invio a domini modificati, nessun salvataggio con cre
         await assert.rejects(est.login(campiDemo), e => /connessione/i.test(e.message) && !e.message.includes(campiDemo.password));
     }
 });
+
+test('Gofile Feed: copertina immediata, nomi omonimi distinti, apertura solo al tocco e riuso della miniatura', async () => {
+    const api = ambienteApi4(), memoria = new Map(), visite = [];
+    function istanza() {
+        const motore = carica('gofile', false, memoria);
+        motore.mangayomi = api;
+        motore.est.settleRemote = motore.est.refreshRemote = async () => {};
+        motore.evaluateJavascriptViaWebview = async url => {
+            visite.push(url);
+            return JSON.stringify({ title: 'Alpi', rows: [
+                { type: 'folder', name: 'Lago', code: 'Lago135', id: 'Lago135' },
+                { type: 'file', name: 'Primo.mp4', dl: 'https://store1.gofile.io/download/web/primo/Primo.mp4' },
+                { type: 'file', name: 'Secondo.mp4', img: 'https://example.invalid/secondo.jpg', dl: 'https://store1.gofile.io/download/web/secondo/Secondo.mp4' },
+            ] });
+        };
+        return motore.est;
+    }
+    const elenco = istanza();
+    const filtri = elenco.getFilterList();
+    scegliBk(filtri, 'Cosa cerco', 'gofile-feed');
+    const posts = ['Alpi135', 'Alpi136'].map(codice => {
+        const link = 'https://gofile.io/d/' + codice;
+        return { gofile_links: [link], gofile_titles: { [link]: 'Alpi' } };
+    });
+    let indici = 0;
+    elenco.client.get = async () => {
+        indici++;
+        return { statusCode: 200, body: JSON.stringify({ posts }) };
+    };
+    const pagina = await elenco.search('', 1, filtri);
+    assert.equal(pagina.list.length, 2);
+    assert.ok(pagina.list.every(r => r.imageUrl.startsWith('https://')));
+    assert.notEqual(pagina.list[0].name, pagina.list[1].name);
+    assert.deepEqual(visite, []);
+    const voce = pagina.list[1];
+    const scheda = await istanza().getDetail(voce.link);
+    assert.equal(scheda.link, voce.link);
+    assert.equal(scheda.name, voce.name);
+    assert.equal(scheda.chapters[0].kind, 'folder');
+    assert.equal(scheda.chapters[0].url, 'https://gofile.io/d/Lago135');
+    assert.equal(scheda.imageUrl, 'https://example.invalid/secondo.jpg');
+    const riaperta = await istanza().search('Alpi', 1, filtri);
+    assert.equal(riaperta.list[1].imageUrl, scheda.imageUrl);
+    assert.equal(indici, 1);
+    assert.deepEqual(visite, ['https://gofile.io/d/Alpi136']);
+});
+
+test('Gofile: una WebView vuota non genera quattro letture e non salva una cartella vuota', async () => {
+    const motore = carica('gofile');
+    motore.mangayomi = ambienteApi4();
+    const { est } = motore;
+    est.settleRemote = est.refreshRemote = async () => {};
+    const limiti = [];
+    motore.evaluateJavascriptViaWebview = async (url, headers, scripts, durata) => {
+        limiti.push(durata);
+        return '';
+    };
+    const scheda = await est.getDetail('/d/Prova135');
+    assert.ok(limiti.length > 0 && limiti.length <= 2);
+    assert.ok(limiti.reduce((totale, secondi) => totale + secondi, 0) < 40);
+    assert.match(scheda.description, /non risponde/);
+    assert.ok(scheda.imageUrl);
+    assert.equal(est.filesMap().Prova135, undefined);
+});
