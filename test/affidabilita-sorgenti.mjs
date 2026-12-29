@@ -1570,3 +1570,29 @@ test('SimpCity: non autentica un ospite, un redirect esterno o una verifica; ris
         assert.equal(richieste.length, numero);
     }
 });
+
+test('PMVHaven: Better Auth, sessione nativa, profilo e preferiti invitano ad Accedi senza la sessione', async () => {
+    const { est, memoria, richieste } = accessoFittizio('pmvhaven', [{
+        statusCode: 200, body: { user: { id: 'demo' } },
+        headers: { 'Set-Cookie': 'lingua=it; Path=/, __Secure-better-auth.session_token=demo==; HttpOnly; Secure' },
+    }]);
+    const sessione = await est.login(campiDemo);
+    assert.equal(sessione.cookies, '__Secure-better-auth.session_token=demo==');
+    assert.equal(richieste.length, 1);
+    assert.equal(richieste[0].url, 'https://pmvhaven.com/api/auth/sign-in/email');
+    assert.equal(richieste[0].method, 'POST');
+    assert.ok(richieste[0].client.verifyCertificates && !richieste[0].client.followRedirects);
+    assert.deepEqual({ ...richieste[0].body }, { email: campiDemo.email.trim(), password: campiDemo.password, rememberMe: true });
+    assert.equal(est.headers().Cookie, undefined);
+    assert.equal(memoria.size, 0);
+    await est.logout();
+    est.client.get = async () => ({ statusCode: 200, body: '{}' });
+    est.client.put = async () => ({ statusCode: 401 });
+    const voce = (await est.myProfile(1)).list[0];
+    const scheda = await est.getDetail(voce.link);
+    for (const messaggio of [voce.name, scheda.description]) {
+        assert.match(messaggio, /Accedi.*impostazioni/);
+        assert.doesNotMatch(messaggio, /webview|password/i);
+    }
+    await assert.rejects(est.toggleFavorite('demo'), /NOT_LOGGED_IN.*Accedi/);
+});

@@ -8,7 +8,7 @@ const mangayomiSources = [
         "typeSource": "single",
         "isNsfw": true,
         "itemType": 1,
-        "version": "1.7.4",
+        "version": "1.8.0",
         "dateFormat": "",
         "dateFormatLocale": "",
         "pkgPath": "anime/src/it/pmvhaven.js",
@@ -22,9 +22,7 @@ const PREF_SURPRISE = "pmvhaven_surprise_popular";
 const PREF_POPULAR_PICK = "pmvhaven_popular_pick";
 const PREF_SEEN = "pmvhaven_seen_ids";
 const PREF_QUALITY = "pmvhaven_quality";
-const PREF_EMAIL = "pmvhaven_email";
-const PREF_PASS = "pmvhaven_password";
-const PREF_SESSION = "pmvhaven_session";
+const LOGIN_HINT = "Per il profilo e i preferiti premi «Accedi» nelle impostazioni dell’estensione PMVHaven.";
 const PREF_RELATED = "pmvhaven_related";
 const PREF_FAV_TAGS = "pmvhaven_fav_tags";
 const FAV_TAG = /^[☆★] (?:Aggiungi ai|Togli dai) preferiti: (.+)$/;
@@ -237,7 +235,7 @@ class DefaultExtension extends MProvider {
 
     constructor() {
         super();
-        this.client = new Client();
+        this.client = new Client({ verifyCertificates: true });
     }
 
     getPreference(key) {
@@ -384,39 +382,16 @@ class DefaultExtension extends MProvider {
     }
 
     headers() {
-        var h = {
+        // Il client dell’app aggiunge la sessione solo al sito di destinazione.
+        return {
             "User-Agent": UA,
             "Accept": "application/json",
             "Referer": this.getBaseUrl() + "/",
         };
-        // Con un Cookie esplicito Mangayomi non aggiunge quelli della WebView:
-        // lo mettiamo solo quando c'è una sessione del login salvato.
-        var session = this.credentials() ? this.readPref(PREF_SESSION) : "";
-        if (session) h["Cookie"] = session;
-        return h;
     }
-
-    // Valori delle impostazioni della sorgente: si leggono con get().
-    settingValue(key) {
-        try {
-            var v = new SharedPreferences().get(key);
-            return v == null ? "" : String(v).trim();
-        } catch (e) { return ""; }
-    }
-
     // Archivio interno dell'estensione (getString/setString), separato dalle impostazioni.
     readPref(key) {
         try { return String(new SharedPreferences().getString(key, "") || "").trim(); } catch (e) { return ""; }
-    }
-
-    writePref(key, value) {
-        try { new SharedPreferences().setString(key, value); } catch (e) {}
-    }
-
-    credentials() {
-        var email = this.settingValue(PREF_EMAIL);
-        var pass = this.settingValue(PREF_PASS);
-        return email && pass ? { email: email, pass: pass } : null;
     }
 
     // Tutti i nome=valore di Set-Cookie (Mangayomi li unisce con ", ").
@@ -424,6 +399,9 @@ class DefaultExtension extends MProvider {
         var out = [];
         var parts = String(raw || "").split(/,(?=\s*[A-Za-z0-9_.-]+=)/);
         for (var i = 0; i < parts.length; i++) {
+            if (/;\s*max-age\s*=\s*(?:0|-\d+)\b/i.test(parts[i])) continue;
+            var expires = /;\s*expires=([^;]+)/i.exec(parts[i]);
+            if (expires && Date.parse(expires[1]) <= Date.now()) continue;
             var pair = parts[i].split(";")[0].trim();
             if (pair.indexOf("=") > 0) out.push(pair);
         }
@@ -440,32 +418,71 @@ class DefaultExtension extends MProvider {
         return "";
     }
 
-    // Login del sito (Better Auth): POST /api/auth/sign-in/email. Il cookie di
-    // sessione che restituisce viene salvato e usato nelle richieste successive.
-    async login() {
-        var cred = this.credentials();
-        if (!cred) return false;
-        var res = await this.client.post(
-            this.getBaseUrl() + "/api/auth/sign-in/email",
-            {
-                "User-Agent": UA,
-                "Accept": "application/json",
-                "Content-Type": "application/json",
-                "Origin": this.getBaseUrl(),
-                "Referer": this.getBaseUrl() + "/login",
-            },
-            { email: cred.email, password: cred.pass, rememberMe: true },
-        );
-        if (!res || res.statusCode < 200 || res.statusCode >= 300) return false;
-        var pairs = this.cookiePairs(this.headerOf(res, "set-cookie")).filter(function (p) {
-            return /session/i.test(p.split("=")[0]);
-        });
-        // App per TV (Tizen): il cookie della risposta non si può leggere, ma la TV
-        // può averlo salvato da sola. In quel caso si chiede al sito chi è collegato.
-        if (!pairs.length) return !!(await this.currentUser());
-        this.writePref(PREF_SESSION, pairs.join("; "));
+    supportsLogin() {
         return true;
     }
+
+    getLoginFields() {
+        return [
+            { key: "email", label: "Email", type: "email" },
+            { key: "password", label: "Password", type: "password" },
+        ];
+    }
+
+    // La build 135 chiama login(fields), non legge credenziali dalle preferenze.
+    async login(fields) {
+        return this.loginSource(fields);
+    }
+
+    // Stesso accesso Better Auth del sito. Non inviare mai le credenziali a un
+    // dominio personalizzato o alla destinazione di un reindirizzamento.
+    async loginSource(fields) {
+        var email = String(fields && fields.email || "").trim();
+        var password = String(fields && fields.password || "");
+        if (!email || !password) throw new Error("PMVHaven: inserisci email e password.");
+        if (this.getBaseUrl() !== DEFAULT_BASE) {
+            throw new Error("PMVHaven: per accedere ripristina il dominio ufficiale " + DEFAULT_BASE + ".");
+        }
+        var client = new Client({ followRedirects: false, verifyCertificates: true });
+        var res;
+        try {
+            res = await client.post(
+                DEFAULT_BASE + "/api/auth/sign-in/email",
+                {
+                    "User-Agent": UA,
+                    "Accept": "application/json",
+                    "Content-Type": "application/json",
+                    "Origin": DEFAULT_BASE,
+                    "Referer": DEFAULT_BASE + "/login",
+                },
+                { email: email, password: password, rememberMe: true },
+                15000, { retry: false }
+            );
+        } catch (e) {
+            throw new Error("PMVHaven: connessione non riuscita durante l’accesso.");
+        }
+        var code = Number(res && (res.statusCode || res.status)) || 0;
+        if (code === 429) throw new Error("PMVHaven: troppe richieste (HTTP 429). Riprova più tardi.");
+        if (/challenge/i.test(this.headerOf(res, "cf-mitigated")) || /<title[^>]*>\s*Just a moment/i.test(res && res.body)) {
+            throw new Error("PMVHaven richiede una verifica sul sito prima dell’accesso.");
+        }
+        if (code === 400 || code === 401 || code === 422) throw new Error("LOGIN_FAILED");
+        if (code < 200 || code >= 300) throw new Error("PMVHaven: accesso non riuscito (HTTP " + code + ").");
+        var result = res.body;
+        if (typeof result === "string") {
+            try { result = JSON.parse(result); } catch (e) { result = null; }
+        }
+        if (result && result.twoFactorRedirect) throw new Error("PMVHaven richiede una seconda verifica sul sito.");
+        if (result && (result.error || result.success === false)) throw new Error("LOGIN_FAILED");
+        var pairs = this.cookiePairs(this.headerOf(res, "set-cookie")).filter(function (p) {
+            return /^(?:[a-z0-9_.-]+[._-])?session(?:[._-]?token)?(?:\.\d+)?=[^\s;,]+$/i.test(p);
+        });
+        if (!pairs.length) throw new Error("PMVHaven: il sito non ha restituito una sessione valida.");
+        return { cookies: pairs.join("; ") };
+    }
+
+    // Mangayomi rimuove la sessione e le credenziali dal proprio archivio sicuro.
+    async logout() {}
 
     async currentUser() {
         var session = null;
@@ -734,13 +751,10 @@ class DefaultExtension extends MProvider {
         return { info: info, videos: vids, pagination: pag };
     }
 
-    loginItem(failed) {
+    loginItem() {
         return {
             list: [{
-                name: failed
-                    ? "Accesso non riuscito: controlla email e password nelle impostazioni della sorgente"
-                    : this.hasApi("webview") ? "Accesso richiesto per aprire il profilo"
-                    : "Accedi dalla WebView o metti email e password nelle impostazioni della sorgente",
+                name: LOGIN_HINT,
                 imageUrl: "",
                 link: "pmv:login",
             }],
@@ -756,13 +770,6 @@ class DefaultExtension extends MProvider {
 
     async myProfile(page) {
         var user = await this.currentUser();
-        // Sessione assente o scaduta: con email e password nelle impostazioni si rientra da soli.
-        if (!user && this.credentials()) {
-            var ok = false;
-            try { ok = await this.login(); } catch (e) {}
-            if (ok) user = await this.currentUser();
-            if (!user) return this.loginItem(true);
-        }
         var id = user && (user.id || user._id);
         if (!id) return this.loginItem();
 
@@ -1297,8 +1304,8 @@ class DefaultExtension extends MProvider {
         if (raw.indexOf("pmv:login") !== -1) {
             return {
                 link: "pmv:login",
-                description: this.hasApi("webview") ? "Il profilo richiede una sessione PMVHaven valida."
-                    : "Accedi dalla WebView di Mangayomi per vedere il profilo.",
+                name: "Accesso PMVHaven",
+                description: LOGIN_HINT,
                 genre: [],
                 status: 5,
                 chapters: [],
@@ -1353,11 +1360,11 @@ class DefaultExtension extends MProvider {
 
         var both = await Promise.all([
             this.api("/api/videos/" + id),
-            this.credentials() ? null : this.currentUser().catch(function () { return null; }),
+            this.currentUser(),
         ]);
         var json = both[0];
         var v = json.data || json.video || json;
-        var logged = !!(this.credentials() || both[1]);
+        var logged = !!both[1];
 
         var genre = [];
         var main = Array.isArray(v.top5Tags) ? v.top5Tags.slice(0, 3) : [];
@@ -1461,23 +1468,13 @@ class DefaultExtension extends MProvider {
         var json = await this.api("/api/videos/" + id);
         var v = json.data || json.video || json;
         var action = v.isFavorited ? "unfavorite" : "favorite";
-        var send = async function () {
-            var h = this.headers();
-            h["Content-Type"] = "application/json";
-            h["Origin"] = this.getBaseUrl();
-            return await this.client.put(this.getBaseUrl() + "/api/videos/" + id + "/favorite", h, { action: action });
-        }.bind(this);
-        var res = await send();
-        if (res && (res.statusCode === 401 || res.statusCode === 403) && this.credentials()) {
-            var ok = false;
-            try { ok = await this.login(); } catch (e) {}
-            if (ok) res = await send();
-        }
-        var code = res ? res.statusCode : 0;
-        if (code === 401 || code === 403) {
-            if (this.hasApi("webview")) throw new Error("PMVHaven: i preferiti richiedono una sessione valida.");
-            throw new Error("PMVHaven: accedi (email e password nelle impostazioni, o dalla WebView) per usare i preferiti.");
-        }
+        var h = this.headers();
+        h["Content-Type"] = "application/json";
+        h["Origin"] = this.getBaseUrl();
+        var res = await this.client.put(this.getBaseUrl() + "/api/videos/" + id + "/favorite", h, { action: action });
+        var code = Number(res && (res.statusCode || res.status)) || 0;
+        if (code === 401) throw new Error("NOT_LOGGED_IN: " + LOGIN_HINT);
+        if (code === 403) throw new Error("PMVHaven: accesso negato. " + LOGIN_HINT);
         if (code < 200 || code >= 300) throw new Error("PMVHaven: preferiti non aggiornati (HTTP " + code + ").");
         var title = this.cleanLine(v.title) || "video";
         return {
@@ -1639,26 +1636,6 @@ class DefaultExtension extends MProvider {
                     valueIndex: 0,
                     entries: ["Popolari e recenti", "Solo popolari", "Solo recenti", "Spento"],
                     entryValues: ["mix", "popular", "recent", "off"],
-                },
-            },
-            {
-                key: PREF_EMAIL,
-                editTextPreference: {
-                    title: "Email",
-                    summary: "Account PMVHaven: serve per Tipo → Il mio profilo. Vuoto = nessun accesso automatico.",
-                    value: "",
-                    dialogTitle: "Email PMVHaven",
-                    dialogMessage: "L'email con cui accedi al sito",
-                },
-            },
-            {
-                key: PREF_PASS,
-                editTextPreference: {
-                    title: "Password",
-                    summary: "Salvata solo su questo dispositivo, nelle impostazioni di Mangayomi.",
-                    value: "",
-                    dialogTitle: "Password PMVHaven",
-                    dialogMessage: "Usa una password che non usi altrove",
                 },
             },
             {
