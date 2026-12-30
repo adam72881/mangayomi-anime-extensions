@@ -8,7 +8,7 @@ const mangayomiSources = [
         "typeSource": "single",
         "isNsfw": true,
         "itemType": 1,
-        "version": "1.1.4",
+        "version": "1.1.5",
         "dateFormat": "",
         "dateFormatLocale": "",
         "pkgPath": "anime/src/it/iwara.js",
@@ -19,8 +19,7 @@ const API = "https://api.iwara.tv";
 const FILES = "https://files.iwara.tv";
 // Firma dei video: lo stesso «salt» del frontend di iwara (confermato anche da yt-dlp).
 const SALT = "mSvL05GfEmeEmsEYfGCnVpEjYgTJraJN";
-// iwara dietro Cloudflare accetta un User-Agent da browser senza challenge; con l'UA
-// di default dà 403. I CDN dei file invece rispondono anche senza.
+// Un semplice 403 non è un invito alla verifica del sito.
 const UA = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36";
 const PER = 32;
 
@@ -126,6 +125,8 @@ class DefaultExtension extends MProvider {
     // all'app il tempo di completare lo sblocco Cloudflare invisibile (dalla build 138).
     // La vista web nascosta c'è solo nelle app che espongono la funzione (non sulla TV).
     canWebView() {
+        // Sulla 139 il controllo è già gestito dal client dell’app.
+        if (this.hasApi("browserVerification", 139)) return false;
         if (typeof evaluateJavascriptViaWebview !== "function") return false;
         if (typeof Mly !== "undefined") return false;
         var os = (typeof mangayomi !== "undefined" && mangayomi && mangayomi.os) ? String(mangayomi.os).toLowerCase() : "";
@@ -190,7 +191,12 @@ class DefaultExtension extends MProvider {
             } catch (e) {
                 // La via dal browser non ha funzionato: si riprova quella normale.
                 if (/NEEDS_USER_VERIFICATION/.test(String(e && e.message))) {
-                    try { return await this.getJsonDirect(path); } catch (e2) { throw e; }
+                    try {
+                        return await this.getJsonDirect(path);
+                    } catch (e2) {
+                        if (e2 && e2.iwaraChallenge) throw e;
+                        throw e2;
+                    }
                 }
             }
         }
@@ -235,8 +241,12 @@ class DefaultExtension extends MProvider {
             return key.toLowerCase() === "cf-mitigated" && /\bchallenge\b/i.test(headers[key]);
         });
         var body = res && res.body;
-        if (challenge || /cloudflare (?:verification required|browser check)|resolve challenge/i.test(failure) ||
-            (typeof body === "string" && /^\s*</.test(body) && /<title[^>]*>\s*(?:Just a moment|Attention Required)|_cf_chl_opt/i.test(body))) {
+        if (challenge || /cloudflare (?:verification required|browser check)|verifica cloudflare richiesta|resolve challenge/i.test(failure) ||
+            (typeof body === "string" && /^\s*</.test(body) && /<title[^>]*>\s*(?:Just a moment|Un attimo)|_cf_chl_opt/i.test(body))) {
+            if (this.hasApi("browserVerification", 139) && this.hasApi("webview") &&
+                typeof Mly === "undefined" && !/^(?:tizen|webos)$/i.test(mangayomi.os || "")) {
+                throw new Error("NEEDS_USER_VERIFICATION https://www.iwara.tv/ Iwara: verifica Cloudflare richiesta.");
+            }
             var ce = new Error("Iwara: verifica Cloudflare richiesta. Se appare la notifica dell’app, completa la verifica e riprova.");
             ce.iwaraChallenge = true;
             throw ce;
@@ -373,10 +383,15 @@ class DefaultExtension extends MProvider {
         if (!arr) {
             var fres = null;
             try { fres = await this.client.get(fileUrl, this.hdr({ "X-Version": xver })); } catch (e) { fres = e && e.response || null; }
+            var status = Number(fres && (fres.statusCode || fres.status)) || 0;
+            if (status === 429) throw new Error("Iwara: troppe richieste per i formati video (HTTP 429). Riprova più tardi.");
+            if (status === 404 || status === 410) throw new Error("Iwara: video non disponibile (HTTP " + status + ").");
             if (fres && fres.statusCode === 200) {
                 try { arr = JSON.parse(String(fres.body || "")); } catch (e) { arr = []; }
             } else if (useWeb) {
                 arr = await this.filesViaWebView(fileUrl, xver, true);
+            } else if (status >= 400) {
+                throw new Error("Iwara: impossibile leggere i formati (HTTP " + status + ").");
             }
         }
         if (!Array.isArray(arr)) throw new Error("Iwara: impossibile ottenere i formati del video.");

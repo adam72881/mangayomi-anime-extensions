@@ -1,4 +1,4 @@
-// Prove locali di Iwara 1.1.4: via dalla vista web nascosta quando Cloudflare blocca.
+// Prove locali di Iwara 1.1.5: via dalla vista web nascosta quando Cloudflare blocca.
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
@@ -26,10 +26,10 @@ function avvia({ webview, memoria = new Map(), tv = false, os = "ios" } = {}) {
 const risposta = d => ({ statusCode: 200, headers: {}, body: JSON.stringify(d) });
 const daWeb = (status, testo) => JSON.stringify({ ok: status === 200, status, text: testo });
 
-test("versione 1.1.4 nel file e nell'indice", () => {
+test("versione 1.1.5 nel file e nell'indice", () => {
     const a = avvia();
-    assert.equal(a.meta.version, "1.1.4");
-    assert.equal(indice.find(v => v.name === "Iwara").version, "1.1.4");
+    assert.equal(a.meta.version, "1.1.5");
+    assert.equal(indice.find(v => v.name === "Iwara").version, "1.1.5");
 });
 
 test("senza vista web (app vecchie) resta il messaggio di prima e nessuna chiamata extra", async () => {
@@ -137,4 +137,36 @@ test("formati video: se la richiesta normale fallisce dopo una sfida, passa dall
     // la scheda riesce normalmente, quindi la via non è ricordata; i file però sono bloccati
     const out = await a.est.getVideoList("/video/v1");
     assert.equal(out[0].quality, "Iwara · 540");
+});
+
+
+test("139: niente secondo controllo nella fonte, neppure con una preferenza della 138", async () => {
+    const memoria = new Map([["iwara_webview_until", String(Date.now() + 600000)]]);
+    let tentativi = 0;
+    const a = avvia({ memoria, webview: async () => assert.fail("Controllo duplicato") });
+    a.mangayomi.build = 139;
+    a.est.client.get = async () => {
+        tentativi++;
+        throw new Error("Verifica Cloudflare richiesta (HTTP 403).");
+    };
+    await assert.rejects(a.est.getPopular(1), /NEEDS_USER_VERIFICATION https:\/\/www\.iwara\.tv\//);
+    assert.equal(tentativi, 1);
+    a.est.client.get = async () => ({ statusCode: 403, body: '<title>Attention Required!</title>' });
+    await assert.rejects(a.est.getPopular(1), /accesso negato/);
+});
+
+test("138: una verifica vecchia non nasconde il vero errore della richiesta attuale", async () => {
+    const memoria = new Map([["iwara_webview_until", String(Date.now() + 600000)]]);
+    const a = avvia({ memoria, webview: async () => JSON.stringify({ ok: false, challenge: true }) });
+    a.est.client.get = async () => ({ statusCode: 429 });
+    await assert.rejects(a.est.getPopular(1), /HTTP 429/);
+});
+
+test("138: nessun nuovo tentativo sui formati rimossi o limitati", async () => {
+    for (const statusCode of [404, 410, 429]) {
+        const a = avvia({ webview: async () => assert.fail("Nessun nuovo tentativo") });
+        a.est.client.get = async url => url.includes('files.')
+            ? { statusCode } : risposta({ id: 'v1', fileUrl: 'https://files.iwara.tv/file/abc/abc.mp4?expires=123' });
+        await assert.rejects(a.est.getVideoList('/video/v1'), new RegExp('HTTP ' + statusCode));
+    }
 });
