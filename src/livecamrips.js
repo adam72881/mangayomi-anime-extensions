@@ -8,7 +8,7 @@ const mangayomiSources = [
         "typeSource": "single",
         "isNsfw": true,
         "itemType": 1,
-        "version": "1.4.1",
+        "version": "1.4.2",
         "dateFormat": "",
         "dateFormatLocale": "",
         "pkgPath": "anime/src/it/livecamrips.js",
@@ -131,9 +131,14 @@ class DefaultExtension extends MProvider {
         var check = Object.keys(headers).some(function (key) {
             return key.toLowerCase() === "cf-mitigated" && /\bchallenge\b/i.test(headers[key]);
         });
-        if (status !== 429 && (check || /cloudflare (?:verification required|browser check)|resolve challenge/i.test(reason) ||
-            /<title[^>]*>\s*(?:Just a moment|Attention Required)/i.test(res.body || ""))) {
-            var verification = new Error(name + ": il sito richiede una verifica nel browser.");
+        if (status !== 429 && (check || /cloudflare (?:verification required|browser check)|verifica cloudflare richiesta|resolve challenge/i.test(reason) ||
+            /<title[^>]*>\s*(?:Just a moment|Un attimo)/i.test(res.body || ""))) {
+            // Il 403 da solo non giustifica l’apertura di una pagina. La TV
+            // e gli host video esterni non offrono il controllo della fonte.
+            var interactive = name === "LiveCamRips" && this.hasApi("webview", 138) && !this.onTv() &&
+                !/^(?:tizen|webos)$/i.test(mangayomi.os || "");
+            var marker = interactive ? "NEEDS_USER_VERIFICATION " + BASE + "/ " : "";
+            var verification = new Error(marker + name + ": il sito richiede una verifica nel browser.");
             verification.status = status;
             return verification;
         }
@@ -208,7 +213,11 @@ class DefaultExtension extends MProvider {
             var location = String(res.headers && (res.headers.location || res.headers.Location) || "");
             if (/^https:\/\/mxdrop\.st\/e\//i.test(location)) return this.request(location, headers, name);
         }
-        if (code >= 300) throw this.requestError(name, res);
+        var responseHeaders = res.headers || {};
+        var check = Object.keys(responseHeaders).some(function (key) {
+            return key.toLowerCase() === "cf-mitigated" && /\bchallenge\b/i.test(responseHeaders[key]);
+        });
+        if (code >= 300 || check) throw this.requestError(name, res);
         if (postData != null && res && res.body && typeof res.body === "object") {
             return JSON.stringify(res.body);
         }
@@ -218,8 +227,8 @@ class DefaultExtension extends MProvider {
             empty.empty = true;
             throw empty;
         }
-        if (/<title>\s*(?:Just a moment|Attention Required)/i.test(body)) {
-            throw new Error(name + ": il sito richiede una verifica nel browser.");
+        if (/<title>\s*(?:Just a moment|Un attimo)/i.test(body)) {
+            throw this.requestError(name, { statusCode: code, body: body });
         }
         return body;
     }

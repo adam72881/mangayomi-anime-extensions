@@ -2395,3 +2395,33 @@ test("SimpCity: la verifica durante l'accesso apre la home, che porta al captcha
     prova.motore.mangayomi = ambienteApi4({ build: 138 });
     await assert.rejects(prova.est.login(campiDemo), /^Error: NEEDS_USER_VERIFICATION https:\/\/simpcity\.cr\/ /);
 });
+
+
+test('LiveCamRips 138 e 139: solo la verifica esplicita apre il sito, mai dalla TV', async () => {
+    for (const tv of [false, true]) {
+        for (const build of [138, 139]) {
+            const motore = carica('livecamrips', tv);
+            motore.mangayomi = ambienteApi4({ build });
+            const est = motore.est;
+            for (const risposta of [
+                { statusCode: 403, headers: { 'cf-mitigated': 'challenge' } },
+                { statusCode: 200, body: '<title>Just a moment...</title>' },
+                new Error('Verifica Cloudflare richiesta (HTTP 403).'),
+            ]) {
+                let chiamate = 0;
+                est.client.get = async () => {
+                    chiamate++;
+                    if (risposta instanceof Error) throw risposta;
+                    return risposta;
+                };
+                await assert.rejects(est.getPopular(1), errore => {
+                    assert.equal(errore.message.startsWith('NEEDS_USER_VERIFICATION https://livecamrips.to/ '), !tv);
+                    return /verifica/.test(errore.message);
+                });
+                assert.equal(chiamate, 1);
+            }
+            est.client.get = async () => ({ statusCode: 403, body: '<title>Attention Required!</title>' });
+            await assert.rejects(est.getPopular(1), e => /403/.test(e.message) && !/NEEDS_USER_VERIFICATION/.test(e.message));
+        }
+    }
+});
