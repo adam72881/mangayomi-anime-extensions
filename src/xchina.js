@@ -10,7 +10,7 @@ const mangayomiSources = [
         "isNsfw": true,
         "hasCloudflare": true,
         "itemType": 1,
-        "version": "1.2.0",
+        "version": "1.2.1",
         "dateFormat": "",
         "dateFormatLocale": "",
         "pkgPath": "anime/src/it/xchina.js"
@@ -180,33 +180,48 @@ class DefaultExtension extends MProvider {
             if (!status && code) status = Number(code[1]);
             if (status === 429) throw this.errorFor(status, failure);
             // Un semplice 403 non identifica un controllo Cloudflare.
-            if (this.challenge(failure) || /cloudflare verification required|cloudflare browser check|resolve challenge/i.test(detail)) {
-                throw this.verification();
-            }
+            if (this.browserCheck(failure, status, detail)) throw this.verification(url);
+            if (/timed?\s*out|ETIMEDOUT|-1001\b/i.test(detail)) throw new Error("XChina: tempo di attesa scaduto. Riprova.");
             throw this.errorFor(status, failure);
         }
         var code = Number(response && (response.statusCode || response.status)) || 0;
         if (code === 429) throw this.errorFor(code, response);
         var body = typeof response === "string" ? response : response && response.body;
-        if (this.challenge(response)) throw this.verification();
+        if (this.browserCheck(response, code, "")) throw this.verification(url);
+        if (typeof body === "string" && /^\s*</.test(body) && /<title\b[^>]*>\s*Verify your age\s*<\/title>/i.test(body.slice(0, 2000))) {
+            throw new Error("XChina: il sito richiede la verifica dell’età. Completala sul sito ufficiale.");
+        }
         if (code >= 300) throw this.errorFor(code, response);
         if (typeof body !== "string" || !body.trim()) throw new Error("XChina: risposta vuota.");
         return body;
     }
 
-    challenge(response) {
+    // Una pagina normale può citare la verifica negli script o nel titolo
+    // di un contenuto. Esamina solo la risposta corrente e il titolo della pagina.
+    browserCheck(response, status, reason) {
+        if (status && status !== 200 && status !== 403 && status !== 503) return false;
+        var raw = typeof response === "string" ? response : response && response.body;
+        if (raw && (typeof raw === "object" || /^\s*[\[{]/.test(raw))) return false;
         var h = response && response.headers || {};
         for (var k of Object.keys(h)) {
-            if (k.toLowerCase() === "cf-mitigated" && /(?:^|,)\s*challenge\s*(?:,|$)/i.test(String(h[k]))) return true;
+            if (k.toLowerCase() === "cf-mitigated") return /(?:^|,)\s*challenge\s*(?:,|$)/i.test(String(h[k]));
         }
-        var body = typeof response === "string" ? response : response && response.body;
-        return /<title[^>]*>\s*(?:Just a moment|Attention Required|Verify your age)/i.test(body || "");
+        if (/cloudflare (?:verification required|browser check)|verifica cloudflare richiesta/i.test(reason || "")) return true;
+        if (typeof raw !== "string" || !/^\s*</.test(raw)) return false;
+        var head = raw.slice(0, 32768).split(/<body\b|<\/head\s*>/i)[0];
+        return /<title\b[^>]*>\s*(?:Just a moment|Un attimo|Checking your browser)[.…\s]*<\/title\s*>/i.test(head);
     }
 
-    verification() {
+    verification(url) {
+        if (this.isTV || (typeof mangayomi !== "undefined" && mangayomi && /^(tizen|webos)$/i.test(mangayomi.os || ""))) {
+            return new Error("XChina: il sito richiede una verifica nel browser, non disponibile su questa TV.");
+        }
+        if (url && url.indexOf(BASE + "/") !== 0) return new Error("XChina: verifica richiesta dal servizio esterno.");
+        if (this.hasApi("webview") && this.hasApi("browserVerification", 139)) {
+            return new Error("NEEDS_USER_VERIFICATION " + BASE + "/ XChina: completa la verifica del sito.");
+        }
         if (this.hasApi("webview")) return new Error("XChina: completa la verifica del sito dalla notifica dell’app, se presente, poi riprova.");
-        return new Error(this.isTV ? "XChina: il sito richiede una verifica nel browser, non disponibile su questa TV." :
-            "XChina: verifica interattiva non disponibile nell’app. Apri il sito nel browser e completa la verifica.");
+        return new Error("XChina: completa la verifica nel browser del sito e riprova.");
     }
 
     async waitFor(operation, step, limit) {
