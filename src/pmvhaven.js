@@ -8,7 +8,7 @@ const mangayomiSources = [
         "typeSource": "single",
         "isNsfw": true,
         "itemType": 1,
-        "version": "1.8.2",
+        "version": "1.8.3",
         "dateFormat": "",
         "dateFormatLocale": "",
         "pkgPath": "anime/src/it/pmvhaven.js",
@@ -343,7 +343,11 @@ class DefaultExtension extends MProvider {
     // Ordini peso 5, categorie in cima al filtro peso 1.
     popularPool() {
         var pool = [];
-        for (var i = 0; i < VIDEO_ORDERS.length; i++) pool.push({ pick: "o:" + VIDEO_ORDERS[i][0], w: 5 });
+        // «Più recenti» è già la scheda Recenti: in Popolare non va estratto.
+        for (var i = 0; i < VIDEO_ORDERS.length; i++) {
+            if (VIDEO_ORDERS[i][0] === "-releaseDate") continue;
+            pool.push({ pick: "o:" + VIDEO_ORDERS[i][0], w: 5 });
+        }
         for (var j = 0; j < FRONT_TAGS.length; j++) pool.push({ pick: "q:" + FRONT_TAGS[j][0], w: 1 });
         return pool;
     }
@@ -363,7 +367,8 @@ class DefaultExtension extends MProvider {
             acc += choices[c].w;
             if (hit < acc) {
                 var chosen = choices[c].pick;
-                if (chosen === "o:random") chosen = "o:random:" + (1 + Math.floor(Math.random() * 10));
+                // Pagine 2-11 dei recenti: la pagina 1 è identica alla scheda Recenti.
+                if (chosen === "o:random") chosen = "o:random:" + (2 + Math.floor(Math.random() * 10));
                 return chosen;
             }
         }
@@ -375,9 +380,9 @@ class DefaultExtension extends MProvider {
             return this.api("/api/videos?tags=" + encodeURIComponent(pick.slice(2)) + "&tagMode=AND&expandTags=false&sort=-views&page=" + page);
         }
         if (pick.indexOf("o:random:") === 0) {
-            var start = parseInt(pick.slice(9), 10) || 1;
+            var start = Math.max(2, parseInt(pick.slice(9), 10) || 2);
             var n = start + (page > 1 ? page - 1 : 0);
-            if (n > 10) n = ((n - 1) % 10) + 1;
+            if (n > 11) n = ((n - 2) % 10) + 2;
             return this.api("/api/videos?sort=-releaseDate&page=" + n);
         }
         var sort = pick.indexOf("o:") === 0 ? pick.slice(2) : "-views";
@@ -691,6 +696,7 @@ class DefaultExtension extends MProvider {
         if (this.filteredList(filters)) return this.search("", page, filters);
         if (!this.surpriseOn()) return this.toList(await this.api("/api/videos?sort=-views&page=" + page));
         var prev = this.savedPopular();
+        if (prev === "o:-releaseDate") prev = "";
         var pick = page > 1 && prev ? prev : this.rollPopular(prev);
         if (page <= 1 || !prev) this.savePopular(pick);
         return this.toList(await this.loadPopular(pick, page));
