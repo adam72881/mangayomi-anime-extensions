@@ -2742,3 +2742,49 @@ test('SimpCity 139: le novità dopo un aggiornamento si uniscono mantenendo i bu
     assert.equal(ultima.hasNextPage, false);
     assert.equal(ultima.pagesDone, 6);
 });
+
+
+test("Stripchat: la scheda usa l'ID anche quando la ricerca per nome ha models nullo", async () => {
+    const est = caricaApi4("stripchat");
+    const calls = [];
+    est.client.get = async url => {
+        const path = new URL(url).pathname;
+        calls.push(path);
+        const data = path === "/api/front/models/96231" ? {
+            username: "Prova", id: 96231, isLive: true, isOnline: true, status: "public",
+            isBlocked: false, isApprovedModel: true, isDeleted: false,
+        } : { models: null, totalCount: 0, fw: true };
+        return { statusCode: 200, body: JSON.stringify(data) };
+    };
+    const scheda = await est.getDetail("/Prova#id=96231");
+    assert.equal(scheda.status, 0);
+    assert.deepEqual(calls, ["/api/front/models/96231"]);
+    assert.equal(await est.frontByName("Altra", "96231"), null);
+    assert.equal(await est.frontByName("Prova", ""), null);
+    est.seen.prova._at -= 10000;
+    est.client.get = async () => ({ statusCode: 200, body: JSON.stringify({
+        username: "Prova", id: 96231, status: "private",
+    }) });
+    await assert.rejects(est.getVideoList(scheda.link), /privata/);
+});
+
+test("Stripchat: seleziona la variante pubblica migliore anche con righe intermedie", async () => {
+    const est = caricaApi4("stripchat");
+    const root = "https://video.example.invalid/12345/";
+    const calls = [];
+    est.card({ username: "Demo", id: 12345, status: "public", stream: { url: root + "master.m3u8" } });
+    est.client.get = async url => {
+        calls.push(url);
+        const main = "#EXTM3U\n#EXT-X-STREAM-INF:RESOLUTION=360x480,BANDWIDTH=500\n480.m3u8\n" +
+            "#EXT-X-STREAM-INF:RESOLUTION=1080x1920,BANDWIDTH=900\n\n#nota\n1920.m3u8";
+        return { statusCode: 200, body: url.includes("master") ? main : "#EXTM3U\n#EXTINF:2,\n12345_001.mp4" };
+    };
+    const [prima] = await est.getVideoList("/Demo#id=12345");
+    assert.equal(prima.url, root + "1920.m3u8");
+    assert.equal(prima.quality, "1920p");
+    assert.deepEqual(calls, [root + "master.m3u8", prima.url]);
+    for (const row of ["#EXT-X-KEY:METHOD=AES-128", "#EXT-X-MOUFLON:URI", "#EXT-X-ENDLIST"]) {
+        est.client.get = async () => ({ statusCode: 200, body: "#EXTM3U\n" + row + "\n#EXTINF:2,\n12345_001.mp4" });
+        assert.equal(await est.playable(root + "live.m3u8", {}), false);
+    }
+});
