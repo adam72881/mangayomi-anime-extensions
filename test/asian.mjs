@@ -250,7 +250,8 @@ test("98T: se iOS sospende Stremio si ferma prima del flusso e al rinnovo mostra
     assert.deepEqual(richieste, [link]);
     const scheda = await est.getDetail(link);
     assert.equal(scheda.chapters.length, 0);
-    assert.match(scheda.description, /solo torrent e spesso non partono/);
+    assert.match(scheda.emptyEpisodesMessage, /Stremio non raggiungibile/);
+    assert.doesNotMatch(scheda.description, /rinuncia dopo 30 secondi/);
     assert.match(scheda.description, /Stremio non raggiungibile/);
     assert.match(scheda.description, /Streaming Torrent/);
     const ultimaRiga = scheda.description.split("\n").at(-1);
@@ -1789,4 +1790,25 @@ test("98T: le preferenze esplicite prevalgono sul lettore integrato anche dopo i
     const tv = avvia(true);
     tv.mangayomi = ambiente.mangayomi;
     assert.equal(tv.est.mixedPlayback(), false);
+});
+
+
+test("98T: installazione, vecchie scelte e ritorno ad Automatico non richiedono il server sul telefono", async () => {
+    for (const build of [138, 140, 141]) {
+        const { ambiente, est, memoria, link, controlli } = ambienteTelefono98();
+        ambiente.mangayomi = { build, os: "ios", has: () => true };
+        for (const mode of [undefined, "obsoleta", "catalog", "library", "auto"]) {
+            memoria.set("asian_98t_playback", mode);
+            const item = await est.getDetail(link);
+            if (mode === "catalog" || mode === "library") {
+                assert.equal(item.chapters.length, 0);
+                assert.match(item.emptyEpisodesMessage, /Automatico/);
+                assert.doesNotMatch(item.emptyEpisodesMessage, /magnet:\?/);
+            } else {
+                assert.equal(item.chapters.length, 1);
+                assert.equal(item.emptyEpisodesMessage, "");
+            }
+        }
+        assert.equal(controlli.length, 0);
+    }
 });

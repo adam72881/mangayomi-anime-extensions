@@ -9,7 +9,7 @@ const mangayomiSources = [
         "typeSource": "single",
         "isNsfw": true,
         "itemType": 1,
-        "version": "1.9.1",
+        "version": "1.9.2",
         "dateFormat": "",
         "dateFormatLocale": "",
         "pkgPath": "anime/src/it/asian.js"
@@ -1451,9 +1451,11 @@ class DefaultExtension extends MProvider {
         var native = legacy || this.native98(state);
         var local = !!(!native && state.device && await this.deviceStremioReady());
         var chapters = [];
+        var emptyReason = "";
         var warning = "Il P2P può condividere dati e mostrare il tuo IP agli altri partecipanti. Usa solo contenuti autorizzati.";
         if (native && this.isTV) {
-            description = "Solo catalogo. Su TV usa 98T dentro Asian con il server Stremio.\n" + description;
+            emptyReason = "Solo catalogo. Su TV usa 98T dentro Asian con il server Stremio.";
+            description = emptyReason + "\n" + description;
         } else if (native || local || state.url) {
             var player = native ? "Mangayomi P2P" : local ? "Stremio sul dispositivo" : "Stremio P2P";
             if (native) description += "\nIl motore BitTorrent di Mangayomi parte solo quando tocchi Guarda.";
@@ -1465,8 +1467,10 @@ class DefaultExtension extends MProvider {
         } else if (state.device || state.library) {
             // L'add-on pubblica metadati JSON. La rete P2P parte solo quando
             // l'utente importa il link in una versione dell'app con Streaming Torrent.
-            var help = "98T offre solo torrent e spesso non partono: chi li condivide risponde poco o per niente. " +
-                "Mangayomi rinuncia dopo 30 secondi.\n" + (state.device ? "Stremio non raggiungibile su questo dispositivo. " : "");
+            emptyReason = state.library ?
+                "Magnet in Biblioteca. Per vedere l’episodio scegli Automatico in Asian → 98T · Riproduzione." :
+                "Stremio non raggiungibile su questo dispositivo. Verifica il server nelle preferenze di Asian.";
+            var help = emptyReason + "\n";
             try {
                 var torrent = await this.forumTorrent(id);
                 description = help + "Per provare, copia il link magnet in fondo alla descrizione. " +
@@ -1477,13 +1481,18 @@ class DefaultExtension extends MProvider {
                 description = help + (e && e.message || "98T: metadati del video non disponibili.") + " Aggiorna la scheda più tardi.\n" + description;
             }
         } else {
-            description = "Solo catalogo. " + state.message + " Poi aggiorna questa scheda.\n" + description;
+            emptyReason = "Solo catalogo. " + state.message;
+            if (!this.isTV && this.forumMode() === "catalog") {
+                emptyReason += " Per vedere l’episodio scegli Automatico in Asian → 98T · Riproduzione.";
+            }
+            description = emptyReason + " Poi aggiorna questa scheda.\n" + description;
         }
         if (name !== row.name) description = "Titolo originale: " + row.name + "\n" + description;
         return {
             name: "98T · " + name, link: url, imageUrl: image,
             author: FORUM.name, description: description,
             genre: ["98T", "Cina", "Originali cinesi"], status: 1, chapters: chapters,
+            emptyEpisodesMessage: emptyReason,
         };
     }
 
@@ -1827,7 +1836,8 @@ class DefaultExtension extends MProvider {
             listPreference: {
                 title: "98T · Riproduzione",
                 summary: this.mixedPlayback() ?
-                    "Automatico usa il lettore P2P integrato se non indichi un server. Dopo una modifica aggiorna la scheda." :
+                    "Automatico usa il lettore P2P integrato se non indichi un server. " +
+                (this.hasApi("episodes", 141) ? "La scheda si aggiorna da sola." : "Dopo una modifica aggiorna la scheda.") :
                     "Automatico usa il server indicato. Se è vuoto, prova Stremio completo sul dispositivo e, se non risponde, mostra il magnet. Dopo una modifica aggiorna la scheda.",
                 valueIndex: 0,
                 entries: ["Automatico", "Magnet in Biblioteca", "Solo catalogo"],
