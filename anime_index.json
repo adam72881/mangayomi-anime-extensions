@@ -418,6 +418,28 @@
     "notes": ""
   },
   {
+    "name": "SocialMediaGirls",
+    "id": 9284011658,
+    "baseUrl": "https://forums.socialmediagirls.com",
+    "lang": "en",
+    "typeSource": "single",
+    "iconUrl": "https://forums.socialmediagirls.com/data/assets/logo/favicon1.png",
+    "dateFormat": "",
+    "dateFormatLocale": "",
+    "isNsfw": true,
+    "hasCloudflare": false,
+    "sourceCodeUrl": "https://raw.githubusercontent.com/adam72881/mangayomi-anime-extensions/main/src/socialmediagirls.js",
+    "apiUrl": "",
+    "version": "1.0.0",
+    "isManga": false,
+    "itemType": 1,
+    "isFullData": false,
+    "appMinVerReq": "0.9.98",
+    "additionalParams": "",
+    "sourceCodeLanguage": 1,
+    "notes": "Forum per adulti. Discussione e accesso interno da Mangayomi 138. Per la ricerca per nome e i link riservati tocca Accedi nelle impostazioni dell’estensione. Sul sito lascia selezionato Stay logged in, completa l’eventuale verifica e chiudi la finestra."
+  },
+  {
     "name": "LiveCamRips",
     "id": 9284011653,
     "baseUrl": "https://livecamrips.to",
