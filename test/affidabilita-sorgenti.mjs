@@ -884,6 +884,53 @@ test("JAV Guru: continuazione da un link paginato, un solo tentativo per playlis
     }
 });
 
+test("JAV Guru: scarta la clip e le playlist negate, conservando il master disponibile sulla TV", async () => {
+    for (const tv of [true, false]) {
+        const { est } = carica("javguru", tv);
+        const scheda = "/1234/test/";
+        const lettore = "https://lettore.example/embed";
+        const master = "https://cdn.example/hls/master.m3u8";
+        const negato = "https://altro.example/hls/master.m3u8";
+        const richieste = [];
+        let disponibile = true;
+        est.client.get = async (url, headers) => {
+            richieste.push(url);
+            if (url === "https://jav.guru" + scheda) {
+                return { statusCode: 200, body: `<h1>Prova</h1><iframe src="${lettore}"></iframe>` };
+            }
+            if (url === lettore) {
+                const body = `<video src="https://cdn.example/preview.mp4"></video>
+                    <source src="${negato}"><source src="${master}">`;
+                return { statusCode: 200, body };
+            }
+            if (url === master && disponibile) {
+                if (tv) assert.deepEqual(Object.keys(headers), ["Accept"]);
+                const body = [
+                    "#EXTM3U",
+                    "#EXT-X-STREAM-INF:BANDWIDTH=700000,RESOLUTION=852x480",
+                    "480.m3u8",
+                    "#EXT-X-STREAM-INF:BANDWIDTH=3800000,RESOLUTION=1920x1080",
+                    "1080.m3u8",
+                ].join("\n");
+                return { statusCode: 200, body };
+            }
+            return { statusCode: 403, body: "" };
+        };
+        const dettaglio = await est.getDetail(scheda);
+        const video = await est.getVideoList(dettaglio.chapters[0].url);
+        assert.equal(richieste.filter(url => url === negato).length, 1);
+        assert.equal(richieste.filter(url => url === master).length, 1);
+        assert.equal(video[0].url, tv ? master : "https://cdn.example/hls/1080.m3u8");
+        assert.ok(video.every(v => v.url === v.originalUrl && !/preview|altro/.test(v.url)));
+        if (tv) {
+            assert.equal(video.length, 1);
+            assert.deepEqual(Object.keys(video[0].headers), []);
+        }
+        disponibile = false;
+        await assert.rejects(est.getVideoList(scheda), /non si apre|non è disponibile/);
+    }
+});
+
 // Un profilo simulato con le schede scritte come sul sito e un orologio finto:
 // serve a misurare il ritmo delle letture senza attendere davvero.
 function profiloRips(video, { memoria = new Map(), tv = false, preferenze = {}, rifiuti = () => false } = {}) {
