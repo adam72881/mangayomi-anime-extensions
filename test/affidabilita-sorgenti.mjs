@@ -2433,12 +2433,13 @@ test('LiveCamRips 138 e 139: solo la verifica esplicita apre il sito, mai dalla 
 });
 
 
-function forumConBuild(build, memoria = new Map()) {
+function forumConBuild(build, memoria = new Map(), resume = null) {
     const vm = carica('simpcity', false, memoria);
     const api = ambienteApi4({ build });
     vm.mangayomi = {
         ...api,
-        has: flag => flag === 'forumPosts' || (build >= 139 && ['forumCursor', 'episodesAutoContinue'].includes(flag)) || api.has(flag),
+        has: flag => flag === 'forumPosts' || (build >= 139 && ['forumCursor', 'episodesAutoContinue', 'episodeResume'].includes(flag)) || api.has(flag),
+        episodeResume: () => resume,
     };
     vm.Document = class {
         constructor(html) {
@@ -2495,4 +2496,139 @@ test('SimpCity: niente testi finti, una frase per il link in linea, una sola ant
     assert.equal(est.forumText('<video>Your browser is not able to display this video.</video>'), '');
     assert.equal(est.linkLabel('https://www.instagram.com/nome/?a=b', 'Login • Instagram', true), 'instagram.com/nome');
     assert.equal(est.linkLabel('https://gofile.io/d/ESEMPIO', ''), 'Album Gofile');
+});
+
+
+function pagineSimpCity({ totale, visitatore = '42', richieste, cursor, errore, vuota = 0 }) {
+    // Ogni istanza perde la memoria: solo il cursore dell'app può collegare due letture.
+    const est = forumConBuild(139, new Map(), cursor);
+    const path = schedaDiscussione().path;
+    est.page = async url => {
+        const numero = url === path ? 1 : Number(url.split('page-')[1]);
+        assert.equal(url, numero === 1 ? path : path + 'page-' + numero);
+        richieste.push(numero);
+        if (errore) throw errore;
+        est._viewer = visitatore;
+        return {
+            select: selettore => {
+                if (selettore.includes('pageNav')) return [{ attr: () => path + 'page-' + totale }];
+                if (selettore === 'article.message--post') return [{ attr: () => 'js-post-' + numero }];
+                return [];
+            },
+        };
+    };
+    est.threadInfo = () => ({ name: 'Discussione', genre: ['Forum'], section: 'Forum', cover: '' });
+    est.postVideos = (_, numero) => numero === vuota ? [] : [{
+        player: { url: '/video/' + numero, key: 'esempio-' + numero, name: 'Esempio' },
+        page: numero, row: 1, post: numero, position: 0, timestamp: 1700000000 + numero,
+    }];
+    est.updatePreviews = async () => {};
+    return est;
+}
+
+test('SimpCity 139: 174 pagine, ripartenza senza memoria, pagina vuota e nuovi messaggi', async () => {
+    const path = schedaDiscussione().path;
+    const richieste = [];
+    const apri = (cursor, totale = 174) => pagineSimpCity({ totale, richieste, cursor, vuota: 171 }).getDetail(path);
+    const leggi = (pagina, cursor, totale = 174) => pagineSimpCity({ totale, richieste, vuota: 171 }).getEpisodes(path, pagina, cursor);
+    const prima = await apri(null);
+    assert.equal(prima.hasDiscussion, true);
+    assert.equal(prima.name, 'Discussione');
+    let dati = prima.episodePage;
+    assert.equal(dati.autoContinue, true);
+    assert.equal(dati.pagesDone, 2);
+    assert.equal(dati.pagesTotal, 174);
+    assert.equal(dati.nextDelayMs, 5000);
+    assert.deepEqual(Array.from(dati.episodes, v => v.id), ['sc:esempio-174', 'sc:esempio-1']);
+    assert.match(dati.episodes[0].name, /Pagina 174/);
+    assert.deepEqual(richieste, [1,174]);
+    const letti = new Set(dati.episodes.map(v => v.id));
+    for (let pagina = 2; pagina <= 173; pagina++) {
+        const precedente = dati.cursor;
+        dati = await leggi(pagina, precedente);
+        assert.equal(dati.pagesDone, pagina + 1);
+        assert.equal(dati.hasNextPage, pagina < 173);
+        assert.equal(dati.partial, dati.hasNextPage);
+        assert.notEqual(dati.cursor, precedente);
+        if (pagina === 4) assert.equal(dati.episodes.length, 0);
+        for (const video of dati.episodes) letti.add(video.id);
+    }
+    assert.equal(dati.nextDelayMs, 6000);
+    assert.equal(letti.size, 173);
+    assert.equal(new Set(richieste).size, 174);
+    assert.equal(richieste.length, 174);
+    assert.ok(dati.cursor.length < 120);
+    assert.doesNotMatch(dati.cursor, /https|cookie|Titolo|Discussione|video/i);
+    richieste.length = 0;
+    const completa = (await apri(dati.cursor)).episodePage;
+    assert.equal(completa.hasNextPage, false);
+    assert.equal(completa.pagesDone, 174);
+    assert.deepEqual(richieste, [174]);
+    const aggiornata = (await apri(completa.cursor, 177)).episodePage;
+    assert.equal(aggiornata.pagesDone, 175);
+    assert.equal(aggiornata.resumeCursor, aggiornata.cursor);
+    const penultima = await leggi(174, aggiornata.cursor, 177);
+    const ultima = await leggi(175, penultima.cursor, 177);
+    assert.equal(ultima.pagesDone, 177);
+    assert.equal(ultima.hasNextPage, false);
+    assert.deepEqual(richieste, [174,174,177,176,175]);
+});
+
+test('SimpCity 139: una verifica o un errore non consumano la pagina; ripresa solo per account e discussione corretti', async () => {
+    const path = schedaDiscussione().path;
+    const richieste = [];
+    const prova = (opzioni = {}) => pagineSimpCity({ totale: 20, richieste, ...opzioni });
+    let dati = (await prova().getDetail(path)).episodePage;
+    for (let i = 2; i <= 10; i++) dati = await prova().getEpisodes(path, i, dati.cursor);
+    assert.equal(dati.pagesDone, 11);
+    const riaperta = (await prova({ cursor: dati.cursor }).getDetail(path)).episodePage;
+    assert.equal(riaperta.pagesDone, 11);
+    assert.equal(riaperta.resumeCursor, dati.cursor);
+    richieste.length = 0;
+    for (const messaggio of ['NEEDS_USER_VERIFICATION', '429', '404', '422', 'timeout']) {
+        const errore = new Error(messaggio);
+        await assert.rejects(prova({ errore }).getEpisodes(path, 11, dati.cursor), e => e === errore);
+    }
+    await assert.rejects(prova({ visitatore: '15' }).getEpisodes(path, 11, dati.cursor), /account/);
+    await assert.rejects(prova().getEpisodes('/threads/esempio.88/', 11, dati.cursor), /ripresa/);
+    await assert.rejects(prova().getEpisodes(path, 11, 'non valido'), /ripresa/);
+    const passo = await prova().getEpisodes(path, 11, dati.cursor);
+    assert.equal(passo.pagesDone, 12);
+    assert.deepEqual(richieste, Array(7).fill(10));
+});
+
+test('SimpCity 138 e TV: rimangono le liste classiche e si vede il tempo da attendere', async () => {
+    const path = schedaDiscussione().path;
+    for (const tv of [false, true]) {
+        const vm = carica('simpcity', tv);
+        vm.mangayomi = { ...ambienteApi4({build: tv ? 139 : 138}), has: () => true, episodeResume: () => assert.fail() };
+        const est = vm.est;
+        est.page = async () => assert.fail('Non deve aprire altre pagine');
+        est._threads = [{ ...discussioneDimostrativa(false), errors: [], albums: {} }];
+        const scheda = await est.getDetail(path);
+        assert.equal(scheda.episodePage, undefined);
+        assert.deepEqual(Array.from(scheda.chapters), []);
+        assert.match(scheda.description, /tra (?:1[012]|[1-9]) s/);
+        assert.equal(await est.getEpisodes(path, 1, ''), null);
+    }
+});
+
+
+test('SimpCity 139: riusa i dati validi della 138 e conserva i video anche se un album non risponde', async () => {
+    const richieste = [];
+    const path = schedaDiscussione().path;
+    const est = pagineSimpCity({ totale: 4, richieste });
+    est.loadProgress = () => ({ last: 4, data: {
+        1: { ids: ['js-post-1'] },
+        3: { videos: est.postVideos(null, 3) },
+    } });
+    const scheda = await est.getDetail(path);
+    assert.equal(scheda.episodePage.pagesDone, 3);
+    assert.deepEqual(richieste, [1, 4]);
+    assert.deepEqual(Array.from(scheda.episodePage.episodes, v => v.url), ['/video/4', '/video/3', '/video/1']);
+    est.expandAlbums = async videos => ({ videos, failed: 1 });
+    const ultima = await est.getEpisodes(path, 2, scheda.episodePage.cursor);
+    assert.deepEqual(richieste, [1, 4, 2]);
+    assert.equal(ultima.episodes[0].url, '/video/2');
+    assert.match(ultima.pageError, /incompleta/);
 });

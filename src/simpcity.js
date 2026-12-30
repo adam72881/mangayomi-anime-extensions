@@ -8,7 +8,7 @@ const mangayomiSources = [
         "typeSource": "single",
         "isNsfw": true,
         "itemType": 1,
-        "version": "1.5.6",
+        "version": "1.6.0",
         "dateFormat": "",
         "dateFormatLocale": "",
         "pkgPath": "anime/src/it/simpcity.js",
@@ -1490,7 +1490,7 @@ class DefaultExtension extends MProvider {
         }
     }
 
-    chaptersFor(videos, cover) {
+    chaptersFor(videos, cover, perPage) {
         videos.sort(this.videoOrder);
         var seen = {}, aliases = {}, chapters = [];
         for (var row of videos) {
@@ -1511,7 +1511,7 @@ class DefaultExtension extends MProvider {
                 continue;
             }
             var item = {
-                key: key, url: link, name: player.name, timestamp: video.timestamp, order: i, post: video.post,
+                key: key, url: link, name: player.name, timestamp: video.timestamp, order: i, post: video.post, page: video.page,
                 resolution: details.resolution, duration: details.duration,
                 size: video.size || details.size || this._sizes[link],
                 thumb: this._posters[link] || details.thumb || video.thumb,
@@ -1520,9 +1520,14 @@ class DefaultExtension extends MProvider {
             chapters.push(item);
         }
         chapters.sort(function (a, b) { return b.timestamp - a.timestamp || a.order - b.order; });
+        var counts = {};
+        if (perPage) {
+            for (var part of chapters) counts[part.page] = (counts[part.page] || 0) + 1;
+        }
         for (var k = 0; k < chapters.length; k++) {
             var entry = chapters[k], date = this.dateLabel(entry.timestamp);
-            var parts = ["Video " + (chapters.length - k), entry.name];
+            var parts = perPage ? ["Video " + counts[entry.page]--, "Pagina " + entry.page, entry.name]
+                : ["Video " + (chapters.length - k), entry.name];
             var ch = { url: entry.url };
             if (this.hasApi("stableEpisodeIds") && entry.key) ch.id = "sc:" + entry.key;
             if (entry.post && this.discussionEnabled()) {
@@ -1831,11 +1836,153 @@ class DefaultExtension extends MProvider {
             hasNextPage: !!next, cursor: continuation };
     }
 
+    progressiveEnabled() {
+        return !this.onTv() && this.hasApi("episodesAutoContinue", 139) &&
+            this.hasApi("partialEpisodes", 139) && this.hasApi("episodeResume", 139) &&
+            typeof mangayomi.episodeResume === "function";
+    }
+
+    // Il cursore contiene solo numeri, non titoli, cookie o link di riproduzione.
+    // Gli intervalli mantengono i buchi quando il forum aggiunge altre pagine.
+    threadCursor(thread, raw) {
+        var id = this.forumId(thread);
+        if (!raw) return { v: 1, t: id, u: "", last: 1, ranges: [] };
+        var state;
+        try { state = JSON.parse(raw); } catch (e) {}
+        var invalid = new Error("Punto di ripresa della discussione non valido.");
+        if (!state || state.v !== 1 || state.t !== id || !/^\d*$/.test(state.u) ||
+            !Number.isInteger(state.last) || state.last < 1 || state.last > 9999999 ||
+            !Array.isArray(state.ranges)) throw invalid;
+        var end = 0;
+        for (var r of state.ranges) {
+            if (!Array.isArray(r) || r.length !== 2 || !Number.isInteger(r[0]) ||
+                !Number.isInteger(r[1]) || r[0] <= end || r[0] > r[1] || r[1] > state.last) throw invalid;
+            end = r[1];
+        }
+        return { v: 1, t: id, u: state.u, last: state.last, ranges: state.ranges };
+    }
+
+    markThreadPage(state, number) {
+        var ranges = state.ranges.concat([[number, number]]);
+        ranges.sort(function (a, b) { return a[0] - b[0]; });
+        state.ranges = [];
+        for (var r of ranges) {
+            var prev = state.ranges[state.ranges.length - 1];
+            if (prev && r[0] <= prev[1] + 1) prev[1] = Math.max(prev[1], r[1]);
+            else state.ranges.push(r);
+        }
+    }
+
+    unreadThreadPage(state) {
+        var n = state.last;
+        for (var i = state.ranges.length - 1; i >= 0; i--) {
+            var range = state.ranges[i];
+            if (range[1] < n) break;
+            n = range[0] - 1;
+        }
+        return n;
+    }
+
+    async getEpisodes(url, page, cursor) {
+        // Sulla 138 e sulla TV resta valido l'elenco restituito da getDetail.
+        if (!this.progressiveEnabled()) return null;
+        var thread = this.threadPath(url);
+        if (!thread) throw new Error("Indirizzo della discussione SimpCity non riconosciuto.");
+        var opening = page == null || Number(page) === 1;
+        if (!opening && !cursor) throw new Error("Aggiorna la scheda per riprendere il caricamento.");
+        var state = this.threadCursor(thread, cursor);
+        var target = opening ? state.last : this.unreadThreadPage(state);
+        if (!target) return { episodes: [], hasNextPage: false, cursor: cursor,
+            autoContinue: true, pagesDone: state.last, pagesTotal: state.last };
+        var self = this, videos = [], other = [], info, hosts = [];
+        async function read(number) {
+            if (self.pausedUntil()) throw self.limitError();
+            var doc = await self.page(number === 1 ? thread : thread + "page-" + number);
+            var viewer = String(self._viewer || "");
+            if (state.u && state.u !== viewer) {
+                if (!opening || !viewer) throw new Error("L'account di SimpCity è cambiato. Aggiorna la scheda.");
+                state.ranges = [];
+            }
+            state.u = viewer;
+            var data = self.pageData(doc, number);
+            if (opening && !info) {
+                info = self.threadInfo(doc);
+                var pages = self.threadPages(doc, thread);
+                state.last = Math.max(number, pages.last);
+                // Primo passaggio dalla 138: recupera le pagine ancora valide dello
+                // stesso visitatore. Gli album non espansi vanno invece completati.
+                if (!cursor && number === 1 && viewer) {
+                    var old = self.loadProgress(thread);
+                    if (old && old.last <= state.last && self.samePosts(old.data[1], data)) {
+                        for (var k of Object.keys(old.data)) {
+                            var p = Number(k), saved = old.data[k];
+                            if (!Number.isInteger(p) || p <= 1 || p >= old.last ||
+                                saved.videos.some(function (v) { return v.player.album; })) continue;
+                            for (var row of saved.videos) videos.push(row);
+                            self.markThreadPage(state, p);
+                        }
+                    }
+                }
+            }
+            // Una pagina composta solo da testo avanza, una pagina non leggibile no.
+            for (var video of data.videos) videos.push(video);
+            for (var value of data.other) if (other.indexOf(value) < 0) other.push(value);
+            self.markThreadPage(state, number);
+        }
+        // All'apertura leggi il confine già noto e l'eventuale nuova ultima pagina.
+        // A ogni continuazione si legge invece una sola pagina, la prima mancante.
+        await read(target);
+        if (opening && target < state.last) await read(state.last);
+        var report = await this.expandAlbums(videos, {}, false);
+        // In caso di errore conserva i video validi ma non dichiarare completata
+        // la pagina: la 139 propone di riprenderla dallo stesso punto.
+        var pageError = report.limited ? "Il servizio degli album ha limitato le richieste (429). Riprova più tardi."
+            : report.failed ? "SimpCity: lettura incompleta degli album. Riprova questa pagina." : "";
+        for (var item of report.videos) {
+            if (hosts.indexOf(item.player.name) < 0) hosts.push(item.player.name);
+        }
+        if (opening && !pageError) await this.updatePreviews(report.videos);
+        var chapters = this.chaptersFor(report.videos, info && info.cover || "", true);
+        var done = 0;
+        for (var range of state.ranges) done += range[1] - range[0] + 1;
+        var more = done < state.last;
+        var next = JSON.stringify(state);
+        var result = {
+            episodes: chapters, hasNextPage: more, cursor: next, partial: more,
+            pagesDone: done, pagesTotal: state.last, oldestFirst: this.oldestFirst(),
+            autoContinue: true, nextDelayMs: done >= 40 ? 6000 : 5000,
+        };
+        if (pageError) result.pageError = pageError;
+        if (opening) {
+            // Anche una discussione completa conserva il confine da ricontrollare.
+            result.resumeCursor = next;
+            var labels = info.genre.slice(), lines = [];
+            for (var name of hosts) if (labels.indexOf(name) < 0) labels.push(name);
+            if (info.section) lines.push(info.section);
+            if (report.missing) lines.push("Album non più disponibili: " + report.missing + ".");
+            if (other.length) lines.push("Alcuni link o album non sono gestiti: " + other.join(", ") + ".");
+            if (!chapters.length && !more && !cursor) lines.push("Nessun video riconosciuto nei messaggi visibili con questo account.");
+            result.header = { name: info.name, link: thread, imageUrl: info.cover || undefined,
+                description: lines.join("\n") || "Discussione SimpCity", genre: labels, status: 0,
+                hasDiscussion: this.discussionEnabled() };
+        }
+        return result;
+    }
+
+    async progressiveThread(url) {
+        var first = await this.getEpisodes(url, 1, mangayomi.episodeResume(url));
+        var detail = first.header;
+        delete first.header;
+        // La 139 usa direttamente la pagina inclusa, senza una seconda chiamata.
+        detail.episodePage = first;
+        return detail;
+    }
+
     async getDetail(url) {
         var thread = this.threadPath(url);
         if (!thread) throw new Error("Indirizzo della discussione SimpCity non riconosciuto.");
         if (this._details[thread]) return this._details[thread];
-        var task = this.openThread(thread);
+        var task = this.progressiveEnabled() ? this.progressiveThread(url) : this.openThread(thread);
         this._details[thread] = task;
         try { return await task; } finally {
             if (this._details[thread] === task) delete this._details[thread];
@@ -1888,9 +2035,14 @@ class DefaultExtension extends MProvider {
             : chapters.length + " video riconosciuti · Pagine lette: " + current.count + " di " + current.last);
         if (limited) lines.push(this.limitError().message);
         if (current.errors.length) lines.push("Pagine non aggiornate: " + current.errors.join(", ") + ".");
-        if (!current.complete) {
-            lines.push(compact ? "Elenco parziale. Aggiorna la scheda per continuare."
-                : "Elenco parziale. Aggiorna la scheda più tardi per continuare dalle pagine mancanti.");
+        if (!current.complete && !limited) {
+            var lastBatch = Math.max(current.checked || 0, this._lastBatch || 0, Number(this.readStore(BATCH_KEY)) || 0);
+            var seconds = Math.ceil((lastBatch + BATCH_INTERVAL - Date.now()) / 1000);
+            if (seconds > 0 && seconds <= BATCH_INTERVAL / 1000) {
+                lines.push("Elenco parziale. Aggiorna la scheda tra " + seconds + " s per continuare.");
+            } else {
+                lines.push("Elenco parziale. Aggiorna la scheda per continuare.");
+            }
         }
         if (chapters.length && !compact) {
             var latest = Math.max(Number(chapters[0].dateUpload) || 0, Number(chapters[chapters.length - 1].dateUpload) || 0);
