@@ -8,7 +8,7 @@ const mangayomiSources = [
         "typeSource": "single",
         "isNsfw": true,
         "itemType": 1,
-        "version": "1.5.3",
+        "version": "1.5.4",
         "dateFormat": "",
         "dateFormatLocale": "",
         "pkgPath": "anime/src/it/simpcity.js",
@@ -294,7 +294,6 @@ class DefaultExtension extends MProvider {
 
     async logout() {
         this.clearSession();
-        this.forgetResume();
         this.writeStore(PROGRESS_KEY, "");
     }
 
@@ -385,7 +384,6 @@ class DefaultExtension extends MProvider {
         var expired = !!this._viewer;
         this.clearSession();
         this.writeStore(PROGRESS_KEY, "");
-        this.forgetResume();
         if (this.supportsLogin()) {
             var prefix = expired && this.hasApi("login") ? "NOT_LOGGED_IN: " : "";
             return new Error(prefix + "SimpCity: premi «Accedi» nelle impostazioni dell’estensione e riprova.");
@@ -395,7 +393,6 @@ class DefaultExtension extends MProvider {
 
     checkError() {
         this.clearSession();
-        this.forgetResume();
         if (!this.onTv() && this.hasApi("webview")) {
             return new Error("SimpCity richiede una verifica interattiva che questa schermata non può completare.");
         }
@@ -494,7 +491,6 @@ class DefaultExtension extends MProvider {
         if (this._viewer && this._viewer !== viewer) {
             this.clearSession();
             this.writeStore(PROGRESS_KEY, "");
-            this.forgetResume();
             if (viewer) this._viewer = viewer;
             throw new Error("La sessione di SimpCity è cambiata. Riapri la scheda.");
         }
@@ -641,81 +637,6 @@ class DefaultExtension extends MProvider {
         var path = this.nextPath(doc);
         this._next = path ? { key: key, page: n + 1, path: path, shown: shown.slice(-400) } : null;
         return { list: list, hasNextPage: !!path && items.length > 0 };
-    }
-
-    // Il progresso salvato non contiene i titoli. Le poche schede incomplete
-    // restano solo nella cache volatile; l'identità si verifica prima di mostrarle.
-    canResume() {
-        return !this.onTv() && this.hasApi("homeSections") && this.hasApi("cache");
-    }
-
-    resumeIndex() {
-        if (!this.canResume()) return null;
-        try {
-            var index = JSON.parse(mangayomi.cache.get("threads:pending") || "null");
-            if (index && /^[1-9]\d*$/.test(index.viewer) && Array.isArray(index.items)) return index;
-        } catch (e) {}
-        return null;
-    }
-
-    forgetResume() {
-        if (!this.canResume()) return;
-        try { mangayomi.cache.remove("threads:pending"); } catch (e) {}
-    }
-
-    rememberResume(current, records) {
-        if (!this.canResume() || !this._viewer) return;
-        var index = this.resumeIndex();
-        var previous = index && index.viewer === this._viewer ? index.items : [];
-        var cards = [];
-        for (var record of records) {
-            if (record.complete) continue;
-            var card = previous.find(function (item) { return item.id === record.id; });
-            if (this.forumId(current.path) === record.id && current.info && current.info.name) {
-                var cover = current.info.cover || "";
-                card = {
-                    id: record.id, name: current.info.name, link: current.path,
-                    imageUrl: /^https:\/\/[^@?#\s]+$/i.test(cover) ? cover : "",
-                };
-            }
-            if (card) cards.push(card);
-        }
-        if (!cards.length) return this.forgetResume();
-        try {
-            mangayomi.cache.set("threads:pending", JSON.stringify({ viewer: this._viewer, items: cards }), PROGRESS_TTL);
-        } catch (e) {}
-    }
-
-    async getHomeSections() {
-        var index = this.resumeIndex();
-        if (!index || !index.items.length || this.pausedUntil()) return [];
-        // Una sola verifica sul forum, mai una richiesta per scheda o per video.
-        try {
-            await this.page("/");
-        } catch (e) {
-            return [];
-        }
-        if (!this._viewer || index.viewer !== this._viewer) {
-            this.forgetResume();
-            return [];
-        }
-        var items = [];
-        for (var record of this.progressList()) {
-            if (record.complete) continue;
-            var card = index.items.find(function (item) { return item.id === record.id; });
-            if (!card || !card.link || this.threadPath(card.link) !== card.link || this.forumId(card.link) !== record.id) continue;
-            items.push({ name: card.name, link: card.link, imageUrl: card.imageUrl });
-        }
-        if (!items.length) {
-            this.forgetResume();
-            return [];
-        }
-        return [{ id: "resume", title: "Da completare", layout: "carousel", items: items, hasNextPage: false }];
-    }
-
-    async getSection(id, page) {
-        var sections = id === "resume" && Number(page) === 1 ? await this.getHomeSections() : [];
-        return sections[0] || { id: id, title: "Da completare", layout: "carousel", items: [], hasNextPage: false };
     }
 
     filterListing(filters) {
@@ -1151,7 +1072,6 @@ class DefaultExtension extends MProvider {
         }
         if (raw.length <= 800000) {
             this.writeStore(PROGRESS_KEY, raw);
-            this.rememberResume(current, storage.items);
         }
     }
 

@@ -1334,64 +1334,23 @@ function discussioneDimostrativa(completa = false) {
     };
 }
 
-test("API 4: SimpCity mostra solo una riga utile, non salva titoli su disco e la toglie al completamento", async () => {
+test("API 4: SimpCity non mostra sezioni in home, conserva i progressi senza titoli e li cancella senza sessione", () => {
     const api = ambienteApi4(), memoria = new Map();
-    const riapri = () => caricaApi4("simpcity", api, memoria);
-    const est = riapri();
-    const richieste = [];
-    est.page = async path => { richieste.push(path); };
-    assert.equal((await est.getHomeSections()).length, 0);
-    assert.equal(richieste.length, 0);
+    const est = caricaApi4("simpcity", api, memoria);
+    assert.equal(est.getHomeSections, undefined);
+    assert.equal(est.getSection, undefined);
     est._viewer = "100";
     const esempio = discussioneDimostrativa();
     est.saveProgress(esempio);
     assert.doesNotMatch(memoria.get("simpcity_progress_v1"), /Titolo temporaneo|scadenza|esempio/);
-    const ritorno = riapri();
-    ritorno.page = async path => {
-        richieste.push(path);
-        ritorno._viewer = "100";
-    };
-    const sezioni = await ritorno.getHomeSections();
-    assert.equal(sezioni.length, 1);
-    assert.equal(sezioni[0].title, "Da completare");
-    assert.equal(sezioni[0].items.length, 1);
-    assert.equal(sezioni[0].items[0].link, esempio.path);
-    assert.equal(sezioni[0].items[0].imageUrl, "");
-    assert.equal(sezioni[0].hasNextPage, false);
-    assert.deepEqual(richieste, ["/"]);
-    ritorno.saveProgress(discussioneDimostrativa(true));
-    assert.equal((await ritorno.getSection("resume", 1, [])).items.length, 0);
-    assert.deepEqual(richieste, ["/"]);
-});
-
-test("API 4: SimpCity nasconde i progressi dopo il cambio account, in pausa o senza sessione", async () => {
-    const api = ambienteApi4(), memoria = new Map();
-    const carica = () => caricaApi4("simpcity", api, memoria);
-    const primo = carica();
-    primo._viewer = "100";
-    primo.saveProgress(discussioneDimostrativa());
-    const altro = carica();
-    let richieste = 0;
-    altro.page = async () => {
-        richieste++;
-        altro._viewer = "200";
-    };
-    memoria.set("simpcity_pause_until", String(Date.now() + 60000));
-    assert.equal((await altro.getHomeSections()).length, 0);
-    assert.equal(richieste, 0);
-    memoria.delete("simpcity_pause_until");
-    assert.equal((await carica().getHomeSections()).length, 0);
-    const secondo = carica();
-    secondo.page = async () => {
-        richieste++;
-        secondo._viewer = "200";
-    };
-    assert.equal((await secondo.getHomeSections()).length, 0);
-    assert.equal(richieste, 1);
-    assert.equal(api.cache.get("threads:pending"), null);
-    primo.saveProgress(discussioneDimostrativa());
-    assert.doesNotMatch(primo.loginError().message, /webview/i);
-    assert.equal(api.cache.get("threads:pending"), null);
+    const ritorno = caricaApi4("simpcity", api, memoria);
+    ritorno._viewer = "100";
+    const salvato = ritorno.loadProgress(esempio.path);
+    assert.equal(salvato.complete, false);
+    assert.equal(salvato.last, 4);
+    ritorno._viewer = "200";
+    assert.equal(ritorno.loadProgress(esempio.path), null);
+    assert.doesNotMatch(est.loginError().message, /webview/i);
     assert.equal(memoria.get("simpcity_progress_v1"), "");
 });
 
