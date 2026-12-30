@@ -9,7 +9,7 @@ const mangayomiSources = [
         "typeSource": "single",
         "isNsfw": true,
         "itemType": 1,
-        "version": "1.9.0",
+        "version": "1.9.1",
         "dateFormat": "",
         "dateFormatLocale": "",
         "pkgPath": "anime/src/it/asian.js"
@@ -1446,16 +1446,17 @@ class DefaultExtension extends MProvider {
         var description = "98T · Cina · Originali cinesi" + (size ? " · " + size[1] : "");
         // La scheda non apre il torrent. Le installazioni precedenti con il
         // proprio ID restano compatibili, ma per Asian basta un solo pacchetto.
-        var native = this.originMode === "98t";
-        var state = native ? null : this.serverState();
-        var local = !!(state && state.device && await this.deviceStremioReady());
+        var legacy = this.originMode === "98t";
+        var state = legacy ? null : this.serverState();
+        var native = legacy || this.native98(state);
+        var local = !!(!native && state.device && await this.deviceStremioReady());
         var chapters = [];
         var warning = "Il P2P può condividere dati e mostrare il tuo IP agli altri partecipanti. Usa solo contenuti autorizzati.";
         if (native && this.isTV) {
             description = "Solo catalogo. Su TV usa 98T dentro Asian con il server Stremio.\n" + description;
         } else if (native || local || state.url) {
             var player = native ? "Mangayomi P2P" : local ? "Stremio sul dispositivo" : "Stremio P2P";
-            if (native) description += "\nServe il motore BitTorrent integrato di Mangayomi.";
+            if (native) description += "\nIl motore BitTorrent di Mangayomi parte solo quando tocchi Guarda.";
             else if (local) {
                 description += "\nStremio risponde su questo dispositivo. Se iOS lo sospende, seleziona Magnet in Biblioteca nelle preferenze di Asian e aggiorna la scheda.";
             } else description += "\nRiproduzione tramite il server Stremio configurato.";
@@ -1564,6 +1565,17 @@ class DefaultExtension extends MProvider {
             videos.push(this.video(track.url, quality + " · " + site.name, headers));
         }
         return videos;
+    }
+
+    // Dalla build 138 verificata il lettore riconosce un singolo magnet
+    // anche in una fonte HTTP. Conserva tutte le scelte esplicite dell’utente.
+    mixedPlayback() {
+        return !this.isTV && this.hasApi("http", 138) &&
+            (mangayomi.os === "ios" || mangayomi.os === "android");
+    }
+
+    native98(state) {
+        return !!(state && state.device && this.mixedPlayback());
     }
 
     forumMode() {
@@ -1682,12 +1694,17 @@ class DefaultExtension extends MProvider {
     }
 
     async forumPlayer(id) {
-        // Solo il vecchio ID torrent può restituire un magnet a getVideoList.
-        // Il lettore HTTP di Asian non accetta magnet come se fossero file MP4.
-        if (this.originMode === "98t") {
+        var legacy = this.originMode === "98t";
+        if (legacy || this.native98(this.serverState())) {
             if (this.isTV) throw new Error("98T: su TV usa Asian con il tuo server Stremio.");
             var native = await this.forumTorrent(id);
-            return [this.video(this.forumMagnet(native), "98T · Mangayomi P2P", {})];
+            var video = this.video(this.forumMagnet(native), "98T · Mangayomi P2P", {});
+            if (!legacy) {
+                video.originalUrl = this.forumPath("stream", id);
+                video.isTorrent = true;
+                video.type = "torrent";
+            }
+            return [video];
         }
         var server = await this.localServer();
         var stream = await this.forumTorrent(id);
@@ -1787,6 +1804,7 @@ class DefaultExtension extends MProvider {
                 editTextPreference: {
                     title: "98T · Server Stremio (facoltativo)",
                     summary: this.isTV ? "Inserisci l’indirizzo del tuo server Stremio." :
+                        this.mixedPlayback() ? "Lascia vuoto per usare il lettore P2P integrato in modalità Automatica." :
                         "Lascia vuoto per usare Stremio sul dispositivo o importare il magnet in Biblioteca.",
                     value: "",
                     dialogTitle: "Server Stremio personale",
@@ -1808,7 +1826,9 @@ class DefaultExtension extends MProvider {
             key: PLAYBACK_KEY,
             listPreference: {
                 title: "98T · Riproduzione",
-                summary: "Automatico usa il server indicato. Se è vuoto, prova Stremio completo sul dispositivo e, se non risponde, mostra il magnet. Dopo una modifica aggiorna la scheda.",
+                summary: this.mixedPlayback() ?
+                    "Automatico usa il lettore P2P integrato se non indichi un server. Dopo una modifica aggiorna la scheda." :
+                    "Automatico usa il server indicato. Se è vuoto, prova Stremio completo sul dispositivo e, se non risponde, mostra il magnet. Dopo una modifica aggiorna la scheda.",
                 valueIndex: 0,
                 entries: ["Automatico", "Magnet in Biblioteca", "Solo catalogo"],
                 entryValues: ["auto", "library", "catalog"],

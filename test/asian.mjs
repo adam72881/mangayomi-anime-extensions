@@ -203,7 +203,7 @@ function ambienteTelefono98() {
         if (url === episodio) return risposta({ streams: [sorgente] });
         throw new Error("Richiesta non prevista nella prova");
     };
-    return { est, memoria, link, episodio, richieste, controlli, telefono, sorgente };
+    return { ambiente, est, memoria, link, episodio, richieste, controlli, telefono, sorgente };
 }
 
 test("98T: Stremio sul telefono, controllo locale solo in scheda e al tocco, nessun PC", async () => {
@@ -1747,4 +1747,46 @@ test("Vecchio ID 98T P2P: su TV solo catalogo, nessun magnet per un torrent asse
         await assert.rejects(est.getVideoList(url), tv ? /su TV/ : /torrent non disponibile/);
         assert.equal(flussi, tv ? 0 : 1);
     }
+});
+
+
+test("98T: P2P integrato solo al tocco, senza Stremio e senza trasformare Asian in una fonte torrent", async () => {
+    for (const build of [138, 139, 140]) {
+        for (const os of ["ios", "android"]) {
+            const { ambiente, est, link, episodio, controlli, richieste } = ambienteTelefono98();
+            ambiente.mangayomi = { build, os, has: nome => nome === "http" };
+            const scheda = await est.getDetail(link);
+            assert.equal(scheda.chapters.length, 1);
+            assert.equal(scheda.chapters[0].url, episodio);
+            assert.match(scheda.chapters[0].name, /Mangayomi P2P/);
+            assert.match(scheda.description, /IP/);
+            assert.deepEqual(richieste, [link]);
+            const [video] = await est.getVideoList(episodio);
+            assert.equal(video.isTorrent, true);
+            assert.equal(video.type, "torrent");
+            assert.equal(video.originalUrl, episodio);
+            assert.equal(new URL(video.url).searchParams.get("xt"), "urn:btih:" + "a".repeat(40));
+            assert.deepEqual(richieste, [link, episodio]);
+            assert.equal(controlli.length, 0);
+            assert.equal(voce.typeSource, "single");
+        }
+    }
+});
+
+test("98T: le preferenze esplicite prevalgono sul lettore integrato anche dopo il salvataggio", async () => {
+    const { ambiente, est, memoria, link, episodio, sorgente } = ambienteTelefono98();
+    ambiente.mangayomi = { build: 139, os: "ios", has: () => true };
+    memoria.set("asian_stremio_local", "192.168.5.2");
+    assert.match((await est.getVideoList(episodio))[0].url, /^http:\/\/192\.168\.5\.2:/);
+    memoria.set("asian_98t_playback", "catalog");
+    assert.equal((await est.getDetail(link)).chapters.length, 0);
+    await assert.rejects(est.getVideoList(episodio), /disattivata/);
+    memoria.set("asian_98t_playback", "library");
+    assert.match((await est.getDetail(link)).description, /magnet:\?xt=/);
+    memoria.clear();
+    sorgente.infoHash = "invalido";
+    await assert.rejects(est.getVideoList(episodio), /torrent non disponibile/);
+    const tv = avvia(true);
+    tv.mangayomi = ambiente.mangayomi;
+    assert.equal(tv.est.mixedPlayback(), false);
 });
