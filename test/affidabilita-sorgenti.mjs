@@ -2433,13 +2433,14 @@ test('LiveCamRips 138 e 139: solo la verifica esplicita apre il sito, mai dalla 
 });
 
 
-function forumConBuild(build, memoria = new Map(), resume = null) {
+function forumConBuild(build, memoria = new Map(), resume = null, cache = null) {
     const vm = carica('simpcity', false, memoria);
     const api = ambienteApi4({ build });
     vm.mangayomi = {
         ...api,
         has: flag => flag === 'forumPosts' || (build >= 139 && ['forumCursor', 'episodesAutoContinue', 'episodeResume'].includes(flag)) || api.has(flag),
         episodeResume: () => resume,
+        cache: cache || api.cache,
     };
     vm.Document = class {
         constructor(html) {
@@ -2499,9 +2500,9 @@ test('SimpCity: niente testi finti, una frase per il link in linea, una sola ant
 });
 
 
-function pagineSimpCity({ totale, visitatore = '42', richieste, cursor, errore, vuota = 0 }) {
+function pagineSimpCity({ totale, visitatore = '42', richieste, cursor, errore, vuota = 0, cache }) {
     // Ogni istanza perde la memoria: solo il cursore dell'app può collegare due letture.
-    const est = forumConBuild(139, new Map(), cursor);
+    const est = forumConBuild(139, new Map(), cursor, cache);
     const path = schedaDiscussione().path;
     est.page = async url => {
         const numero = url === path ? 1 : Number(url.split('page-')[1]);
@@ -2631,4 +2632,66 @@ test('SimpCity 139: riusa i dati validi della 138 e conserva i video anche se un
     assert.deepEqual(richieste, [1, 4, 2]);
     assert.equal(ultima.episodes[0].url, '/video/2');
     assert.match(ultima.pageError, /incompleta/);
+});
+
+
+test('SimpCity 139: il doppio passaggio di Aggiorna conserva 11 pagine su 17 e non rilegge il forum', async () => {
+    const richieste = [];
+    const path = schedaDiscussione().path;
+    const cache = ambienteApi4({ build: 139 }).cache;
+    const istanza = (cursor, totale = 17) => pagineSimpCity({ totale, richieste, cursor, cache });
+    let dati = (await istanza(null).getDetail(path)).episodePage;
+    for (let i = 2; i <= 10; i++) dati = await istanza(null).getEpisodes(path, i, dati.cursor);
+    assert.equal(dati.pagesDone, 11);
+    richieste.length = 0;
+    const aggiornata = (await istanza(dati.cursor).getDetail(path)).episodePage;
+    const conferma = await istanza(null).getEpisodes(path, 1, null);
+    assert.deepEqual(richieste, [17]);
+    assert.equal(conferma.pagesDone, 11);
+    assert.equal(conferma.pagesTotal, 17);
+    assert.equal(conferma.resumeCursor, dati.cursor);
+    assert.equal(conferma.cursor, aggiornata.cursor);
+    assert.deepEqual(Array.from(conferma.episodes, video => video.url), ['/video/17']);
+    const prossima = await istanza(null).getEpisodes(path, 11, conferma.resumeCursor);
+    assert.equal(prossima.pagesDone, 12);
+    assert.deepEqual(richieste, [17, 7]);
+    // La lettura è monouso: una richiesta senza scheda non può riavvolgere il cursore.
+    const ulteriore = await istanza(null).getEpisodes(path, 1, null);
+    assert.equal(ulteriore.resumeCursor, undefined);
+});
+
+test('SimpCity 139: cache separata o scaduta non azzera il contatore di una discussione completa', async () => {
+    const path = schedaDiscussione().path;
+    const richieste = [];
+    const crea = cursor => pagineSimpCity({ totale: 4, richieste, cursor });
+    let dati = (await crea(null).getDetail(path)).episodePage;
+    for (let p = 2; p <= 3; p++) dati = await crea(null).getEpisodes(path, p, dati.cursor);
+    assert.equal(dati.hasNextPage, false);
+    assert.equal(dati.pagesDone, 4);
+    const scheda = (await crea(dati.cursor).getDetail(path)).episodePage;
+    assert.equal(scheda.resumeCursor, dati.cursor);
+    const esterna = await crea(null).getEpisodes(path, 1, null);
+    assert.equal(esterna.resumeCursor, undefined);
+    assert.equal(esterna.resumeCursor ?? dati.cursor, dati.cursor);
+    assert.ok(esterna.episodes.length);
+});
+
+test('SimpCity 139: le novità dopo un aggiornamento si uniscono mantenendo i buchi e il cursore precedente', async () => {
+    const richieste = [];
+    const path = schedaDiscussione().path;
+    const cache = ambienteApi4({ build: 139 }).cache;
+    const crea = (totale, cursor) => pagineSimpCity({ totale, richieste, cursor, cache });
+    const prima = (await crea(4, null).getDetail(path)).episodePage;
+    const parziale = await crea(4, null).getEpisodes(path, 2, prima.cursor);
+    const aggiorna = (await crea(6, parziale.cursor).getDetail(path)).episodePage;
+    const dati = await crea(6, null).getEpisodes(path, 1, null);
+    assert.equal(dati.pagesDone, 4);
+    assert.equal(dati.pagesTotal, 6);
+    assert.equal(dati.resumeCursor, aggiorna.resumeCursor);
+    assert.deepEqual(richieste, [1, 4, 3, 4, 6]);
+    const penultima = await crea(6, null).getEpisodes(path, 3, dati.resumeCursor);
+    const ultima = await crea(6, null).getEpisodes(path, 4, penultima.cursor);
+    assert.deepEqual(richieste.slice(-2), [5, 2]);
+    assert.equal(ultima.hasNextPage, false);
+    assert.equal(ultima.pagesDone, 6);
 });

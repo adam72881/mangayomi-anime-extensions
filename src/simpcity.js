@@ -8,7 +8,7 @@ const mangayomiSources = [
         "typeSource": "single",
         "isNsfw": true,
         "itemType": 1,
-        "version": "1.6.0",
+        "version": "1.6.1",
         "dateFormat": "",
         "dateFormatLocale": "",
         "pkgPath": "anime/src/it/simpcity.js",
@@ -1883,6 +1883,13 @@ class DefaultExtension extends MProvider {
         return n;
     }
 
+    refreshBatchKey(thread) {
+        if (!this.hasApi("cache", 139) || !mangayomi.cache ||
+            typeof mangayomi.cache.get !== "function" || typeof mangayomi.cache.remove !== "function" ||
+            typeof mangayomi.cache.set !== "function") return "";
+        return "simpcity:aggiorna:" + this.forumId(thread);
+    }
+
     async getEpisodes(url, page, cursor) {
         // Sulla 138 e sulla TV resta valido l'elenco restituito da getDetail.
         if (!this.progressiveEnabled()) return null;
@@ -1890,6 +1897,16 @@ class DefaultExtension extends MProvider {
         if (!thread) throw new Error("Indirizzo della discussione SimpCity non riconosciuto.");
         var opening = page == null || Number(page) === 1;
         if (!opening && !cursor) throw new Error("Aggiorna la scheda per riprendere il caricamento.");
+        // Un aggiornamento della 139 può chiedere la stessa pagina una seconda
+        // volta, da un nuovo contesto JS e senza il cursore che ha ricevuto la scheda.
+        var key = opening && !cursor && this.refreshBatchKey(thread);
+        if (key) {
+            var pending = mangayomi.cache.get(key);
+            if (pending) {
+                mangayomi.cache.remove(key);
+                return JSON.parse(pending);
+            }
+        }
         var state = this.threadCursor(thread, cursor);
         var target = opening ? state.last : this.unreadThreadPage(state);
         if (!target) return { episodes: [], hasNextPage: false, cursor: cursor,
@@ -1954,8 +1971,10 @@ class DefaultExtension extends MProvider {
         };
         if (pageError) result.pageError = pageError;
         if (opening) {
-            // Anche una discussione completa conserva il confine da ricontrollare.
-            result.resumeCursor = next;
+            // Senza stato in ingresso non conosciamo le pagine già lette. Il campo
+            // cursor basta alla prima apertura; non si deve azzerare un salvataggio
+            // esistente con resumeCursor se la seconda chiamata usa un altro motore.
+            if (cursor) result.resumeCursor = next;
             var labels = info.genre.slice(), lines = [];
             for (var name of hosts) if (labels.indexOf(name) < 0) labels.push(name);
             if (info.section) lines.push(info.section);
@@ -1970,10 +1989,18 @@ class DefaultExtension extends MProvider {
     }
 
     async progressiveThread(url) {
-        var first = await this.getEpisodes(url, 1, mangayomi.episodeResume(url));
+        var cursor = mangayomi.episodeResume(url);
+        var key = this.refreshBatchKey(this.threadPath(url));
+        // Una vera riapertura deve sempre controllare le novità sul sito.
+        if (key) mangayomi.cache.remove(key);
+        var first = await this.getEpisodes(url, 1, cursor);
         var detail = first.header;
         delete first.header;
-        // La 139 usa direttamente la pagina inclusa, senza una seconda chiamata.
+        if (key && cursor) {
+            // Una sola consegna, solo in memoria e per meno della pausa fra pagine.
+            var batch = JSON.stringify(first);
+            if (batch.length < 512 * 1024) mangayomi.cache.set(key, batch, 3500);
+        }
         detail.episodePage = first;
         return detail;
     }
