@@ -8,7 +8,7 @@ const mangayomiSources = [
         "typeSource": "single",
         "isNsfw": true,
         "itemType": 1,
-        "version": "2.9.0",
+        "version": "2.9.1",
         "dateFormat": "",
         "dateFormatLocale": "",
         "pkgPath": "anime/src/it/gofile.js",
@@ -1707,9 +1707,15 @@ class DefaultExtension extends MProvider {
         return !!album && (!Number(count) || album.count === Number(count));
     }
 
-    addBunkrPhoto(photos, name, src) {
+    addBunkrPhoto(photos, name, src, host, slug) {
         if (!photos || photos.size >= 2000 || this.blockedTitle(name)) return;
-        var url = this.absHttp(this.decodeHtml(src || ""));
+        if (this.hasApi("albumReader", 141) && BUNKR_HOSTS.includes(host) && /^[\w-]+$/.test(slug || "")) {
+            // Il lettore risolve una sola pagina quando serve, non all'apertura.
+            // Qui non conservare il collegamento temporaneo all'immagine.
+            photos.add("https://" + host + "/f/" + slug);
+            return;
+        }
+        const url = this.absHttp(this.decodeHtml(src || ""));
         if (/^https:\/\/[a-z0-9.-]+\/[^\s]+$/i.test(url)) photos.add(url);
     }
 
@@ -1724,7 +1730,7 @@ class DefaultExtension extends MProvider {
             if (!slug || seen[slug]) continue;
             var src = (p.match(/class="grid-images_box-img"[^>]*?src="([^"]+)"/) || p.match(/src="([^"]+)"[^>]*class="grid-images_box-img"/) || [])[1] || "";
             if (!VIDEO_EXT.test(name)) {
-                if (/\.(?:jpe?g|webp|gif|bmp|png|avif)$/i.test(name)) this.addBunkrPhoto(photos, name, src);
+                if (/\.(?:jpe?g|webp|gif|bmp|png|avif)$/i.test(name)) this.addBunkrPhoto(photos, name, src, host, slug);
                 continue;
             }
             seen[slug] = 1;
@@ -1753,7 +1759,7 @@ class DefaultExtension extends MProvider {
         for (var i = 0; i < arr.length; i++) {
             var x = arr[i] || {};
             if (!x.slug || seen[x.slug]) continue;
-            if (String(x.type || "").indexOf("image/") === 0) this.addBunkrPhoto(photos, x.original, x.thumbnail);
+            if (String(x.type || "").indexOf("image/") === 0) this.addBunkrPhoto(photos, x.original, x.thumbnail, h, x.slug);
             if (String(x.type || "").indexOf("video/") !== 0) continue;
             seen[x.slug] = 1;
             out.push({ n: this.decodeHtml(x.original || "video.mp4"), img: x.thumbnail || "", bf: x.slug, bh: h });
@@ -1930,7 +1936,7 @@ class DefaultExtension extends MProvider {
         var re = /original:\s*"((?:[^"\\]|\\.)*)"\s*,\s*slug:\s*"([^"]+)"\s*,\s*type:\s*"([^"]+)"[\s\S]*?thumbnail:\s*"([^"]+)"/g, m, html = String(res.body || "");
         while ((m = re.exec(html))) {
             summary.items++;
-            if (m[3].indexOf("image/") === 0) this.addBunkrPhoto(summary.photos, m[1], m[4].replace(/\\\//g, "/"));
+            if (m[3].indexOf("image/") === 0) this.addBunkrPhoto(summary.photos, m[1], m[4].replace(/\\\//g, "/"), host, m[2]);
             if (m[3].indexOf("video/") !== 0 || seen[m[2]]) continue;
             seen[m[2]] = 1;
             var when = this.bunkrTime((m[0].match(/timestamp:\s*"([^"]*)"/) || [])[1] || "");
@@ -2229,14 +2235,17 @@ class DefaultExtension extends MProvider {
     // Testo vuoto o solo spazi: la home di quel filtro (ultimi album), non una lista vuota.
     async search(query, page, filters) {
         var q = String(query == null ? "" : query).trim();
-        var section = this.selectValue(filters, BK_CATEGORY_FILTER) || this.selectValue(filters, "Bunkr Search · vista");
-        if (!q && section && this.hasApi("filtersOnLists")) return this.bkAlbumGrid(section, page || 1);
-        try { await this.settleRemote(); } catch (e) {}
         if (q && /gofile\.io|bunkr+\.|filester\.[a-z]{2,}|pixeldrain\.com|erome\.com|turbo\.cr|[?&]em=/i.test(q)) {
             var code = this.linkCode(q);
             if (code) return { list: [this.card(code)], hasNextPage: false };
         }
         var mode = this.searchMode(filters);
+        // Il Feed è indipendente dalla lista condivisa e dalle categorie Bunkr.
+        // Le selezioni rimaste nel foglio non devono deviare la ricerca né la pagina 2.
+        if (mode === "gofile-feed") return this.gofileFeed(q, page || 1);
+        var section = this.selectValue(filters, BK_CATEGORY_FILTER) || this.selectValue(filters, "Bunkr Search · vista");
+        if (!q && section && this.hasApi("filtersOnLists")) return this.bkAlbumGrid(section, page || 1);
+        try { await this.settleRemote(); } catch (e) {}
         // Il filtro in basso è sufficiente da solo, anche con «Tutti».
         // Un link incollato ha comunque la precedenza. Non si mescolano i
         // Consigliati con le pagine della categoria scelta.
@@ -2258,7 +2267,6 @@ class DefaultExtension extends MProvider {
         if (rec === "zh" || rec === "ko" || rec === "sea" || rec === "ja" || rec === "ss" || rec === "pub" || rec === "exo" || rec === "it" || rec === "hk" || rec === "xt") return this.chineseAlbums(q, page || 1, rec);
         if (!q && rec) q = rec;
         if (!q) return this.homeSearch(mode, page || 1);
-        if (mode === "gofile-feed") return this.gofileFeed(q, page || 1);
         if (mode === "erome") return this.eromeSearch(q, page || 1);
         if (mode === "findr") return this.findrSearch(q, page || 1);
         if (mode === "bunkr-title") return this.bunkrTitleSearch(q, page || 1);
@@ -2645,19 +2653,38 @@ class DefaultExtension extends MProvider {
             detail.kind = "album";
             detail.videoCount = 0;
             detail.imageCount = single.photos.length;
-            detail.description = single.photos.length === 1 ? "1 anteprima fotografica" : single.photos.length + " anteprime fotografiche";
+            detail.description = this.hasApi("albumReader", 141) ? single.photos.length + " foto"
+                : single.photos.length === 1 ? "1 anteprima fotografica" : single.photos.length + " anteprime fotografiche";
         }
         return detail;
     }
 
     // Bunkr: la pagina del file ha l'indirizzo del mp4 (jsCDN) e quello che lo firma
     // (signUrl); il loro lettore chiede la firma e la aggiunge al link, come qui.
-    async bunkrVideo(page) {
+    // La 141 chiede una singola foto pubblica della galleria. Le vecchie
+    // versioni ricevono ancora gli indirizzi delle anteprime, come prima.
+    async getPageList(page) {
+        const link = /^https:\/\/([a-z0-9.-]+)\/f\/[\w-]+$/.exec(String(page || ""));
+        if (!this.hasApi("albumReader", 141) || !link || !BUNKR_HOSTS.includes(link[1])) {
+            throw new Error("Questa pagina non appartiene alla galleria Gofile.");
+        }
+        const response = await this.client.get(page, { "User-Agent": UA }, 15000, { retry: false });
+        if (Number(response.statusCode) !== 200) {
+            throw new Error("Foto non disponibile (HTTP " + response.statusCode + ").");
+        }
+        const html = String(response.body || "");
+        const title = this.decodeHtml((html.match(/<title>([^<]*)<\/title>/i) || [])[1] || "");
+        if (this.blockedTitle(title)) throw new Error("Contenuto non disponibile");
+        const result = await this.bunkrVideo(page, { html, status: 200, host: link[1] });
+        return [{ url: result[0].url, headers: result[0].headers }];
+    }
+
+    async bunkrVideo(page, photo) {
         this._playCache = this._playCache || {};
         var hit = this._playCache[page];
         if (hit && Date.now() - hit.at < 120000) return hit.list;
         var m = String(page).match(/^https?:\/\/([^/]+)(\/.*)$/);
-        var got = m ? await this.bunkrPageFast(m[2], m[1]) : { html: "" };
+        var got = photo || (m ? await this.bunkrPageFast(m[2], m[1]) : { html: "" });
         if (!got.status) throw new Error("Bunkr non risponde dal tuo telefono: forse i suoi domini sono bloccati dal tuo operatore. Provati: " + (got.tried || []).join(", "));
         if (got.status === 404) throw new Error("Bunkr ha tolto questo file: non c'è più sul sito.");
         var html = got.html;
@@ -2671,15 +2698,20 @@ class DefaultExtension extends MProvider {
                 throw new Error("Bunkr: questo file è temporaneamente non disponibile (server in manutenzione). Riprova più tardi. Gli altri video dell'album di solito funzionano.");
             throw new Error("Bunkr: il file non è più disponibile.");
         }
+        if (photo && (!/^https:\/\/[a-z0-9.-]+\.cdn\.cr\/[^?#\s]+\.(?:png|gif|jpe?g|webp|avif|bmp)$/i.test(cdn) ||
+                (signer && !/^https:\/\/[a-z0-9.-]+\.cdn\.cr\/sign$/.test(signer)))) {
+            throw new Error("La pagina non ha fornito un’immagine valida.");
+        }
         var out = cdn;
         if (signer) {
             var path = decodeURIComponent(cdn.replace(/^https?:\/\/[^/]+/, "").split("?")[0]);
             var signUrl = signer + "?path=" + encodeURIComponent(path);
             var sres = null;
             try { sres = await this.withTimeout(this.client.get(signUrl, { "User-Agent": UA }), 5000); } catch (e) { sres = null; }
-            if (!sres || !sres.body) {
+            if (!photo && (!sres || !sres.body)) {
                 try { sres = await this.withTimeout(this.client.get(signUrl, { "User-Agent": UA }), 5000); } catch (e2) { sres = null; }
             }
+            if (photo && (!sres || sres.statusCode !== 200)) throw new Error("La foto non è disponibile sul sito.");
             var sig = null;
             try { sig = JSON.parse(sres && sres.body); } catch (e3) {}
             if (!sig || !sig.token) throw new Error("Bunkr: non è stato possibile avere il permesso per il video. Riprova.");
@@ -3007,13 +3039,16 @@ class DefaultExtension extends MProvider {
 
         var category = filters.pop();
         filters.splice(1, 0, category);
-        // Ripristina per valore, non per indice: il sito può riordinare le categorie.
-        for (var filter of filters) {
-            if (filter.type_name !== "SelectFilter") continue;
-            var selected = this.selectValue(previous, filter.name);
-            if (!selected) continue;
-            var position = filter.values.findIndex(function (entry) { return entry.value === selected; });
-            if (position >= 0) filter.state = position;
+        // Dalla 139 l'app copia questi valori per Reset e solo dopo ripristina
+        // la bozza per valore. Restituire la bozza qui annullerebbe il Reset.
+        if (!this.hasApi("filtersOnLists", 139)) {
+            for (var filter of filters) {
+                if (filter.type_name !== "SelectFilter") continue;
+                var selected = this.selectValue(previous, filter.name);
+                if (!selected) continue;
+                var position = filter.values.findIndex(function (entry) { return entry.value === selected; });
+                if (position >= 0) filter.state = position;
+            }
         }
         if (this.hasApi("dependentFilters")) {
             var order = filters.find(function (item) { return item.name === "Ordine Gofile-douga"; });
@@ -3470,6 +3505,9 @@ class DefaultExtension extends MProvider {
         if (typeof t.normalize === "function") t = t.normalize("NFKC");
         t = t.toLowerCase().replace(/[_.+\-]+/g, " ");
         if (this.blockedTitle(t)) return true;
+        // Solo il significato tecnico della locuzione, mai un'esenzione per
+        // categoria. Le altre parole del titolo restano soggette ai controlli.
+        t = t.replace(/\b(memory|water|gas|coolant|plumbing)\s+leaks?\b/g, "$1");
         if (/\b(?:leaks?|leaked|stolen|private|revenge|voyeur\w*|candid|spycam|upskirt|non\s?consensual|noncon|forced|rape|drugged|unconscious|sleeping|hidden\s*cam\w*|senza consenso|rubat[ieoa])\b/i.test(t)) return true;
         if (/\b(?:teen\w*|preteen|barely|child\w*|kids?|loli\w*|shota\w*|school\w*|young\w*|minorenn[ei]|minorenne|jk|js|jc)\b/i.test(t)) return true;
         if (/(?:^|\D)(?:[1-9]|1[0-7])\s*(?:歳|才|岁|anni\b|yo\b|y\s*\/\s*o\b)/i.test(t)) return true;
@@ -4078,12 +4116,12 @@ class DefaultExtension extends MProvider {
 
     cachedGofileFeed() {
         var now = Date.now();
-        if (this._feedIndex && this._feedIndex.until > now) return this._feedIndex.rows;
+        if (this._feedIndex && this._feedIndex.until > now && this._feedIndex.rows.length) return this._feedIndex.rows;
         var cache = this.hasApi("cache") && mangayomi.cache;
         if (cache) {
             try {
                 var saved = JSON.parse(cache.get(GOFILE_FEED_KEY) || "null");
-                if (saved && saved.until > now && Array.isArray(saved.rows)) {
+                if (saved && saved.until > now && Array.isArray(saved.rows) && saved.rows.length) {
                     this._feedIndex = saved;
                     return saved.rows;
                 }
@@ -4106,7 +4144,7 @@ class DefaultExtension extends MProvider {
             try {
                 response = await self.withTimeout(self.client.get(GOFILE_FEED_URL, {
                     "Accept": "application/json", "User-Agent": UA,
-                }), 8000);
+                }, 20000), 20000);
             } catch (e) {
                 throw new Error("Gofile Feed non risponde. Riprova più tardi.");
             }
@@ -4121,6 +4159,7 @@ class DefaultExtension extends MProvider {
                 try { data = JSON.parse(data); } catch (e) { data = null; }
             }
             var rows = self.parseGofileFeed(data);
+            if (!rows.length) throw new Error("Gofile Feed: l'indice non contiene cartelle disponibili. Riprova più tardi.");
             self._feedIndex = { until: Date.now() + GOFILE_FEED_TTL, rows: rows };
             if (cache) {
                 try {

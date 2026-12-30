@@ -1299,6 +1299,93 @@ test("API 4: Gofile conserva la categoria per valore e riusa la copia locale in 
     assert.equal(senzaRete[1].values.length, 4);
 });
 
+test('Gofile 139 e 140: Reset usa valori iniziali separati dalla selezione corrente', async () => {
+    for (const build of [139, 140]) {
+        const est = caricaApi4('gofile', ambienteApi4({ build }));
+        est.bkHtml = async () => copertineBk;
+        const scelte = await est.getFilterList({ filters: [] });
+        scegliBk(scelte, 'Categoria Bunkr Search', 'asian');
+        scegliBk(scelte, 'Cosa cerco', 'gofile-feed');
+        scegliBk(scelte, 'Consigliati', 'it');
+        scegliBk(scelte, 'Ordine Gofile-douga', '24h');
+        const copia = JSON.stringify(scelte);
+        const iniziali = await est.getFilterList({ filters: scelte });
+        assert.equal(JSON.stringify(scelte), copia);
+        assert.equal(est.searchMode(iniziali), 'all');
+        assert.equal(est.selectValue(iniziali, 'Categoria Bunkr Search'), '');
+        assert.equal(est.selectValue(iniziali, 'Consigliati'), '');
+        assert.equal(est.dougaOrder(iniziali), 'new');
+        assert.equal(est.useListingFilters(iniziali), false);
+        assert.ok(iniziali[1].values.some(opzione => opzione.value === 'asian'));
+    }
+});
+
+test('Gofile Feed prevale su una categoria e su Consigliati rimasti selezionati', async () => {
+    const api = ambienteApi4({ build: 140 });
+    const est = caricaApi4('gofile', api);
+    est.bkHtml = async () => copertineBk;
+    const filtri = await est.getFilterList({ filters: [] });
+    scegliBk(filtri, 'Categoria Bunkr Search', 'asian');
+    scegliBk(filtri, 'Consigliati', 'it');
+    scegliBk(filtri, 'Cosa cerco', 'gofile-feed');
+    const posts = Array.from({ length: 26 }, (_, i) => {
+        const link = `https://gofile.io/d/Prova${i}`;
+        return { gofile_links: [link], gofile_titles: { [link]: `Viaggio ${i}` } };
+    });
+    let richieste = 0;
+    let sincronizzazioni = 0;
+    est.settleRemote = async () => { sincronizzazioni++; };
+    est.bkHtml = async () => { throw new Error('Categoria non richiesta'); };
+    est.chineseAlbums = async () => { throw new Error('Consigliati non richiesti'); };
+    est.client.get = async url => {
+        assert.ok(url.endsWith('/data/gofile-feed.json'));
+        richieste++;
+        return { statusCode: 200, body: JSON.stringify({ posts }) };
+    };
+    const pagina = await est.search('', 1, filtri);
+    assert.equal(pagina.list.length, 25);
+    assert.equal(pagina.hasNextPage, true);
+    const altra = await est.getLatestUpdates(2, filtri);
+    assert.equal(altra.list.length, 1);
+    assert.equal(altra.list[0].name, 'Viaggio 25');
+    assert.equal(altra.hasNextPage, false);
+    assert.equal((await est.getPopular(1, filtri)).list[0].name, 'Viaggio 0');
+    assert.equal((await est.search('viaggio 18', 1, filtri)).list[0].name, 'Viaggio 18');
+    assert.equal((await est.search('https://gofile.io/d/Diretto', 1, filtri)).list[0].link, '/d/Diretto');
+    assert.equal(sincronizzazioni, 0);
+    assert.equal(richieste, 1);
+});
+
+test('Gofile Feed: una risposta senza cartelle non blocca il tentativo successivo', async () => {
+    const est = caricaApi4('gofile', ambienteApi4({ build: 140 }));
+    const link = 'https://gofile.io/d/Visita1';
+    const post = { gofile_links: [link], gofile_titles: { [link]: 'Viaggio' } };
+    let richieste = 0;
+    est.client.get = async () => ({ status: 200, body: { posts: ++richieste === 1 ? [] : [post] } });
+    await assert.rejects(est.gofileFeed('', 1), /Gofile Feed/);
+    assert.equal((await est.gofileFeed('', 1)).list[0].name, 'Viaggio');
+    assert.equal((await est.gofileFeed('nessuna corrispondenza', 1)).list.length, 0);
+    assert.equal(richieste, 2);
+});
+
+test('Gofile: titoli tecnici e categoria non sostituiscono i controlli sui singoli album', async () => {
+    const est = caricaApi4('gofile', ambienteApi4({ build: 140 }));
+    const catalogo = voceCategoriaBk('leaks', 'Leaks', 6);
+    est.bkHtml = async path => {
+        if (path === '/categories') return catalogo;
+        assert.equal(path, '/category/leaks');
+        return cartaBk('Uno', 'Memory leaks in Dart') + cartaBk('Due', 'Water leaks') +
+            cartaBk('Tre', 'Raccolta di prova') + cartaBk('Quattro', 'Private leaks') +
+            cartaBk('Cinque', 'Memory leaks - hidden camera') + cartaBk('Sei', 'Underage');
+    };
+    const filtri = await est.getFilterList({ filters: [] });
+    scegliBk(filtri, 'Categoria Bunkr Search', 'leaks');
+    const pagina = await est.search('', 1, filtri);
+    assert.deepEqual(Array.from(pagina.list, r => r.link), ['/bk/bk~a~Uno', '/bk/bk~a~Due', '/bk/bk~a~Tre']);
+    assert.equal(est.bkExclude('Memory leaks - leaks'), true);
+    assert.equal(est.bkExclude('Leaked'), true);
+});
+
 test("API 4: Gofile non usa il titolo o l'indirizzo temporaneo come identità", () => {
     const est = caricaApi4("gofile");
     const primo = est.chapterFields("Prova", "https://a.gofile.io/download/web/demo/dati.mp4?x=1", "", 10);

@@ -45,8 +45,8 @@ function carica(risposte, opzioni = {}) {
     }
     const motore = { MProvider, Client, SharedPreferences, console, setTimeout, clearTimeout };
     if (opzioni.galleria) motore.mangayomi = {
-        build: 140,
-        has(nome) { return ["episodes", "albumPhotos"].includes(nome); }
+        build: opzioni.lettore ? 141 : 140,
+        has(nome) { return ["episodes", "albumPhotos"].includes(nome) || (nome === "albumReader" && opzioni.lettore); }
     };
     if (opzioni.webview) motore.evaluateJavascriptViaWebview = async (url) => { richieste.push("WEBVIEW " + url); return JSON.stringify(opzioni.webview); };
     vm.createContext(motore);
@@ -162,4 +162,25 @@ test("Gofile: salta solo gli album noti nei tre indici senza scaricare schede", 
     }
     assert.deepEqual(Array.from(titoli.list, c => c.link.split("~").pop()), ["parziale", "video", "ignoto"]);
     assert.equal(richieste.length, 2);
+});
+
+
+test('141: riferimenti ordinati e caricamento al bisogno delle foto nel lettore', async () => {
+    const { est, richieste } = carica(url => {
+        if (url.endsWith('/a/foto1?page=2')) return foto2;
+        if (url.endsWith('/a/foto1')) return foto1;
+        if (url.endsWith('/f/bbb')) return '<title>Paesaggio</title><script>var jsCDN = "https://immagini.cdn.cr/g/foto.png";</script>';
+        if (url.endsWith('/f/ddd')) return { status: 403, body: 'Accesso negato' };
+        return null;
+    }, { galleria:true, lettore:true });
+    const detail = await est.getDetail('/bk/bk~a~foto1');
+    assert.deepEqual(Array.from(detail.albumPhotos, value => value.split('/').pop()),['aaa','bbb','ddd']);
+    assert.equal(detail.videoCount,0);
+    assert.equal(richieste.filter(u=>u.includes('/f/')).length,0);
+    const images = await est.getPageList(detail.albumPhotos[1]);
+    assert.equal(images[0].url,'https://immagini.cdn.cr/g/foto.png');
+    assert.deepEqual(richieste.filter(u=>u.includes('/f/')),[detail.albumPhotos[1]]);
+    await assert.rejects(est.getPageList('https://bunkr.cr.nonvalido/f/ddd'),/galleria/);
+    await assert.rejects(est.getPageList(detail.albumPhotos[2]),/403/);
+    assert.equal(richieste.filter(u => u.endsWith('/f/ddd')).length,1);
 });
