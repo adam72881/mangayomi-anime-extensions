@@ -8,7 +8,7 @@ const mangayomiSources = [
         "typeSource": "single",
         "isNsfw": true,
         "itemType": 1,
-        "version": "1.4.2",
+        "version": "1.4.3",
         "dateFormat": "",
         "dateFormatLocale": "",
         "pkgPath": "anime/src/it/livecamrips.js",
@@ -112,6 +112,22 @@ class DefaultExtension extends MProvider {
         return String(node && node.text || "").replace(/\s+/g, " ").trim();
     }
 
+    // Una pagina normale può citare la verifica negli script o nel titolo
+    // di un contenuto. Esamina solo la risposta corrente e il titolo della pagina.
+    browserCheck(response, status, reason) {
+        if (status && status !== 200 && status !== 403 && status !== 503) return false;
+        var raw = typeof response === "string" ? response : response && response.body;
+        if (raw && (typeof raw === "object" || /^\s*[\[{]/.test(raw))) return false;
+        var h = response && response.headers || {};
+        for (var k of Object.keys(h)) {
+            if (k.toLowerCase() === "cf-mitigated") return /(?:^|,)\s*challenge\s*(?:,|$)/i.test(String(h[k]));
+        }
+        if (/cloudflare (?:verification required|browser check)|verifica cloudflare richiesta/i.test(reason || "")) return true;
+        if (typeof raw !== "string" || !/^\s*</.test(raw)) return false;
+        var head = raw.slice(0, 32768).split(/<body\b|<\/head\s*>/i)[0];
+        return /<title\b[^>]*>\s*(?:Just a moment|Un attimo|Checking your browser)[.…\s]*<\/title\s*>/i.test(head);
+    }
+
     // Il client può rifiutare la richiesta con una stringa, un Error o una
     // risposta annidata. Interpreta la causa, non mostrare URL o intestazioni.
     requestError(name, err) {
@@ -127,12 +143,7 @@ class DefaultExtension extends MProvider {
             status = http ? Number(http[1]) : 0;
         }
         // Un 403 da solo o la semplice intestazione Server non bastano.
-        var headers = res.headers || {};
-        var check = Object.keys(headers).some(function (key) {
-            return key.toLowerCase() === "cf-mitigated" && /\bchallenge\b/i.test(headers[key]);
-        });
-        if (status !== 429 && (check || /cloudflare (?:verification required|browser check)|verifica cloudflare richiesta|resolve challenge/i.test(reason) ||
-            /<title[^>]*>\s*(?:Just a moment|Un attimo)/i.test(res.body || ""))) {
+        if (this.browserCheck(res, status, reason)) {
             // Il 403 da solo non giustifica l’apertura di una pagina. La TV
             // e gli host video esterni non offrono il controllo della fonte.
             var interactive = name === "LiveCamRips" && this.hasApi("webview", 138) && !this.onTv() &&
@@ -213,11 +224,7 @@ class DefaultExtension extends MProvider {
             var location = String(res.headers && (res.headers.location || res.headers.Location) || "");
             if (/^https:\/\/mxdrop\.st\/e\//i.test(location)) return this.request(location, headers, name);
         }
-        var responseHeaders = res.headers || {};
-        var check = Object.keys(responseHeaders).some(function (key) {
-            return key.toLowerCase() === "cf-mitigated" && /\bchallenge\b/i.test(responseHeaders[key]);
-        });
-        if (code >= 300 || check) throw this.requestError(name, res);
+        if (code >= 300 || this.browserCheck(res, code, "")) throw this.requestError(name, res);
         if (postData != null && res && res.body && typeof res.body === "object") {
             return JSON.stringify(res.body);
         }
@@ -226,9 +233,6 @@ class DefaultExtension extends MProvider {
             var empty = new Error(name + ": risposta vuota.");
             empty.empty = true;
             throw empty;
-        }
-        if (/<title>\s*(?:Just a moment|Un attimo)/i.test(body)) {
-            throw this.requestError(name, { statusCode: code, body: body });
         }
         return body;
     }
