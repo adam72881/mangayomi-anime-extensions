@@ -44,6 +44,10 @@ function carica(risposte, opzioni = {}) {
         get(k) { return memoria.get(k); }
     }
     const motore = { MProvider, Client, SharedPreferences, console, setTimeout, clearTimeout };
+    if (opzioni.galleria) motore.mangayomi = {
+        build: 140,
+        has(nome) { return ["episodes", "albumPhotos"].includes(nome); }
+    };
     if (opzioni.webview) motore.evaluateJavascriptViaWebview = async (url) => { richieste.push("WEBVIEW " + url); return JSON.stringify(opzioni.webview); };
     vm.createContext(motore);
     vm.runInContext(sorgente + "\nthis.est = new DefaultExtension();", motore);
@@ -106,4 +110,56 @@ test("pagina successiva non letta, ma la modalità avanzata trova video: li most
     });
     const d = await est.getDetail("/bk/bk~a~mix1");
     assert.equal(d.chapters.length, 1);
+});
+
+
+test("Gofile 140: le foto sono ordinate, non sono episodi e non aprono altri file", async () => {
+    const { est, richieste } = carica(url => {
+        if (/\/a\/foto1\?page=2$/.test(url)) return foto2;
+        if (/\/a\/foto1$/.test(url)) return foto1;
+        if (/raw\.githubusercontent/.test(url)) return "";
+        return null;
+    }, { galleria: true });
+    const d = await est.getDetail("/bk/bk~a~foto1");
+    assert.equal(d.chapters.length, 0);
+    assert.equal(d.name, "Solo foto");
+    assert.equal(d.videoCount, 0);
+    assert.equal(d.imageCount, 3);
+    assert.deepEqual(Array.from(d.albumPhotos), ["aaa", "bbb", "ddd"].map(id => "https://static.scdn.st/t/" + id + ".png"));
+    assert.equal(richieste.filter(u => /bunkr/.test(u)).length, 2);
+    assert.ok(!richieste.some(u => /\/f\/|scdn\.st/.test(u)));
+    assert.equal(est.onlyBunkrPhotos(est.knownBunkrPhotos(), "foto1", 4), true);
+    assert.equal(est.onlyBunkrPhotos(est.knownBunkrPhotos(), "foto1", 5), false);
+});
+
+test("Gofile 140: un album misto, una lettura interrotta e uno ZIP non generano una galleria", async () => {
+    for (const corpo of [album("Misto", [card("v.mp4", "vvv", "Video"), card("a.jpg", "aa", "Image")]), foto1, album("Altro", [card("a.zip", "zip", "File")])]) {
+        const { est } = carica(url => /\/a\/mix1$/.test(url) ? corpo : null, { galleria: true });
+        const d = await est.getDetail("/bk/bk~a~mix1");
+        assert.equal(d.albumPhotos, undefined);
+        assert.equal(est.onlyBunkrPhotos(est.knownBunkrPhotos(), "mix1"), false);
+        assert.equal(d.chapters.length, corpo.includes("v.mp4") ? 1 : 0);
+    }
+});
+
+test("Gofile: salta solo gli album noti nei tre indici senza scaricare schede", async () => {
+    const items = ["letto", "parziale", "immagini", "video", "ignoto"].map(id => ({
+        id, slug: id, name: id, title: id, count: 2, fileCount: 2
+    }));
+    items[1].previews = [{ kind: "image" }];
+    items[2].previews = [{ kind: "image" }, { kind: "image" }];
+    items[3].previews = [{ kind: "image" }, { kind: "video" }];
+    const { est, richieste } = carica(() => JSON.stringify({ data: items, items, meta: { nextOffset: 24 }, totalPages: 3 }));
+    est.bkList = async () => ({ rows: items, more: true });
+    est.rememberBunkrPhotos("letto", 2);
+    const titoli = await est.bunkrTitleSearch("musica", 1);
+    const ultimi = await est.freebunkrLatest(1);
+    const griglia = await est.bkAlbumGrid("_views", 1);
+    for (const page of [titoli, ultimi, griglia]) {
+        assert.equal(page.hasNextPage, true);
+        assert.ok(!page.list.some(c => c.link.endsWith("letto")));
+        assert.equal(page.list.length, page === titoli ? 3 : 4);
+    }
+    assert.deepEqual(Array.from(titoli.list, c => c.link.split("~").pop()), ["parziale", "video", "ignoto"]);
+    assert.equal(richieste.length, 2);
 });

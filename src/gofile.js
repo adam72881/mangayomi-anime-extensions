@@ -8,7 +8,7 @@ const mangayomiSources = [
         "typeSource": "single",
         "isNsfw": true,
         "itemType": 1,
-        "version": "2.8.4",
+        "version": "2.9.0",
         "dateFormat": "",
         "dateFormatLocale": "",
         "pkgPath": "anime/src/it/gofile.js",
@@ -30,6 +30,7 @@ const STORE_TOKEN = "gofile_token";
 const STORE_FILES = "gofile_folder_files";
 const STORE_BK_HOST = "gofile_bunkr_host";
 const STORE_BK_BAD = "gofile_bunkr_bad";
+const STORE_BK_PHOTOS = "gofile_bunkr_photo_albums";
 const BAD_TTL = 24 * 3600000;
 const STORE_FIX = "gofile_fix_1_12";
 const STORE_REMOTE = "gofile_remote_cache";
@@ -344,7 +345,7 @@ function bunkrAlbumScript() {
     function fromHtml(html) {
         var o = { title: (html.match(/<title>([^<]*)<\\/title>/i) || [])[1] || document.title, files: [], items: 0 };
         var re = /original:\\s*"((?:[^"\\\\]|\\\\.)*)"\\s*,\\s*slug:\\s*"([^"]+)"\\s*,\\s*type:\\s*"([^"]+)"[\\s\\S]*?thumbnail:\\s*"([^"]+)"/g, m;
-        while ((m = re.exec(html))) { o.items++; if (m[3].indexOf('video/') !== 0) continue; o.files.push({ original: m[1], slug: m[2], type: m[3], thumbnail: m[4] }); }
+        while ((m = re.exec(html))) { o.items++; if (m[3].indexOf('video/') !== 0 && m[3].indexOf('image/') !== 0) continue; o.files.push({ original: m[1], slug: m[2], type: m[3], thumbnail: m[4] }); }
         return o;
     }
     setTimeout(function () { if (!done) send({ title: document.title, files: [] }); }, 42000);
@@ -1680,19 +1681,55 @@ class DefaultExtension extends MProvider {
         return bits.join("; ");
     }
 
-    // Estrae i file video da una pagina album Bunkr (nome, miniatura, slug /f/),
-    // saltando i doppioni tra pagine diverse. Lo slug oggi è il nome del file
-    // («Titolo---Nome-AbCd.mp4»), non più solo lettere e cifre.
-    collectBunkrFiles(html, host, files, seen) {
+    // Gli indici non distinguono sempre foto e video. Ricorda per poche ore
+    // solo ID e conteggio degli album letti per intero, mai gli URL delle foto.
+    knownBunkrPhotos() {
+        var saved = this.readJson(STORE_BK_PHOTOS, {}) || {}, known = {};
+        var since = Date.now() - FILES_TTL;
+        Object.keys(saved).forEach(function (key) {
+            if (/^a:[a-z0-9_-]+$/i.test(key) && saved[key] && saved[key].at > since) known[key] = saved[key];
+        });
+        return known;
+    }
+
+    rememberBunkrPhotos(id, count) {
+        var known = this.knownBunkrPhotos(), key = "a:" + id;
+        if (!count && !known[key]) return;
+        delete known[key];
+        if (count > 0) known[key] = { at: Date.now(), count: count };
+        var keys = Object.keys(known);
+        while (keys.length > 250) delete known[keys.shift()];
+        this.writeStore(STORE_BK_PHOTOS, JSON.stringify(known));
+    }
+
+    onlyBunkrPhotos(known, id, count) {
+        var album = known["a:" + id];
+        return !!album && (!Number(count) || album.count === Number(count));
+    }
+
+    addBunkrPhoto(photos, name, src) {
+        if (!photos || photos.size >= 2000 || this.blockedTitle(name)) return;
+        var url = this.absHttp(this.decodeHtml(src || ""));
+        if (/^https:\/\/[a-z0-9.-]+\/[^\s]+$/i.test(url)) photos.add(url);
+    }
+
+    // Le miniature vengono dalla stessa scheda del file. Non aprire le pagine
+    // delle singole foto e non confondere l'icona di un archivio con una foto.
+    collectBunkrFiles(html, host, files, seen, photos) {
         var parts = String(html).split(/class="relative group\/item theItem"/).slice(1);
         for (var i = 0; i < parts.length; i++) {
             var p = parts[i];
             var slug = (p.match(/href="\/f\/([^"?#]+)"/) || [])[1];
             var name = this.decodeHtml((p.match(/class="truncate theName[^"]*">([^<]+)</) || [])[1] || (p.match(/title="([^"]+)"/) || [])[1] || "");
-            if (!slug || seen[slug] || !VIDEO_EXT.test(name)) continue;
+            if (!slug || seen[slug]) continue;
+            var src = (p.match(/class="grid-images_box-img"[^>]*?src="([^"]+)"/) || p.match(/src="([^"]+)"[^>]*class="grid-images_box-img"/) || [])[1] || "";
+            if (!VIDEO_EXT.test(name)) {
+                if (/\.(?:jpe?g|webp|gif|bmp|png|avif)$/i.test(name)) this.addBunkrPhoto(photos, name, src);
+                continue;
+            }
             seen[slug] = 1;
             var when = this.bunkrTime((p.match(/theDate">([^<]+)</) || [])[1] || "");
-            files.push({ n: name, img: this.absHttp((p.match(/class="grid-images_box-img"[^>]*?src="([^"]+)"/) || p.match(/src="([^"]+)"[^>]*class="grid-images_box-img"/) || [])[1] || ""), bf: slug, bh: host, t: when });
+            files.push({ n: name, img: this.absHttp(src), bf: slug, bh: host, t: when });
         }
     }
 
@@ -1704,7 +1741,7 @@ class DefaultExtension extends MProvider {
 
     // Album Bunkr dalla WebView: carica ?advanced=1 (tutti i file in window.albumFiles),
     // superando le query e l'eventuale verifica Cloudflare che bloccano l'HTTP diretto.
-    async readBunkrAlbumWebview(b, host) {
+    async readBunkrAlbumWebview(b, host, photos) {
         if (typeof evaluateJavascriptViaWebview !== "function") return null;
         var h = host || this.readStore(STORE_BK_HOST) || "bunkr.si";
         var raw;
@@ -1715,7 +1752,9 @@ class DefaultExtension extends MProvider {
         var out = [], seen = {}, arr = data.files || [];
         for (var i = 0; i < arr.length; i++) {
             var x = arr[i] || {};
-            if (!x.slug || seen[x.slug] || String(x.type || "").indexOf("video/") !== 0) continue;
+            if (!x.slug || seen[x.slug]) continue;
+            if (String(x.type || "").indexOf("image/") === 0) this.addBunkrPhoto(photos, x.original, x.thumbnail);
+            if (String(x.type || "").indexOf("video/") !== 0) continue;
             seen[x.slug] = 1;
             out.push({ n: this.decodeHtml(x.original || "video.mp4"), img: x.thumbnail || "", bf: x.slug, bh: h });
         }
@@ -1740,8 +1779,8 @@ class DefaultExtension extends MProvider {
             // e la WebView restano solo se non c'è nessun video: prima partivano
             // prima, un timer le faceva risultare vuote, e la lista compariva
             // solo al refresh (entro 2 minuti la scheda si rilegge).
-            var seen = {}, self = this;
-            this.collectBunkrFiles(html, page.host, files, seen);
+            var seen = {}, self = this, photos = new Set();
+            this.collectBunkrFiles(html, page.host, files, seen, photos);
             // Schede viste (anche foto) e pagine che non si sono lette.
             var itemsSeen = this.bunkrItemCount(html), missed = false, onlyOther = false;
             // La prima pagina a volte è solo la verifica (niente schede) e il cookie
@@ -1771,7 +1810,7 @@ class DefaultExtension extends MProvider {
                     page.status = again.statusCode;
                     page.headers = again.headers || {};
                     html = html2;
-                    this.collectBunkrFiles(html, page.host, files, seen);
+                    this.collectBunkrFiles(html, page.host, files, seen, photos);
                     itemsSeen += this.bunkrItemCount(html2);
                 }
             }
@@ -1791,7 +1830,7 @@ class DefaultExtension extends MProvider {
                     page.host = BUNKR_HOSTS[hi];
                     page.status = alt.statusCode;
                     html = htmlA;
-                    this.collectBunkrFiles(html, page.host, files, seen);
+                    this.collectBunkrFiles(html, page.host, files, seen, photos);
                     itemsSeen += this.bunkrItemCount(htmlA);
                 }
             }
@@ -1808,24 +1847,36 @@ class DefaultExtension extends MProvider {
                     if (bodies[bj] == null) { if (slice[bj] <= expMax) { partial = true; missed = true; } continue; }
                     itemsSeen += this.bunkrItemCount(bodies[bj]);
                     var before = files.length;
-                    this.collectBunkrFiles(bodies[bj], page.host, files, seen);
+                    this.collectBunkrFiles(bodies[bj], page.host, files, seen, photos);
                     if (files.length === before && slice[bj] <= expMax && !/theItem/.test(bodies[bj])) partial = true;
                 }
             }
             // Album letto per intero, con schede ma nessun video: sono solo foto
             // (o archivi). Non si riprovano la modalità avanzata e la WebView.
-            onlyOther = !files.length && itemsSeen > 0 && !missed && expMax <= 20 && page.status !== 404;
+            onlyOther = !files.length && itemsSeen > 0 && !partial && !missed && expMax <= 20 && page.status !== 404;
             if (onlyOther) this.step("album senza video");
             if (!files.length && !onlyOther && page.status !== 404) {
                 this.step("advanced");
-                files = await this.bunkrAdvancedHttp(page.host || b.host, b.id);
-                if (!files.length && this._bkAdvItems > 0) { onlyOther = true; this.step("album senza video"); }
+                var advanced = { items: 0, photos: new Set() };
+                files = await this.bunkrAdvancedHttp(page.host || b.host, b.id, advanced);
+                if (!files.length && advanced.items > 0) {
+                    itemsSeen = advanced.items;
+                    photos = advanced.photos;
+                    onlyOther = true;
+                    this.step("album senza video");
+                }
                 if (!files.length && !onlyOther && !this._noWebview) {
                     this.step("webview");
-                    var wv = await this.readBunkrAlbumWebview(b, page.host || b.host);
+                    var wv = await this.readBunkrAlbumWebview(b, page.host || b.host, advanced.photos);
                     if (wv === null) this._noWebview = true;
                     if (wv && wv.files.length) { if (wv.title) title = wv.title; files = wv.files; }
-                    else if (wv && wv.items > 0) { onlyOther = true; this.step("album senza video"); }
+                    else if (wv && wv.items > 0) {
+                        if (wv.title) title = wv.title;
+                        itemsSeen = wv.items;
+                        photos = advanced.photos;
+                        onlyOther = true;
+                        this.step("album senza video");
+                    }
                 }
             }
         } else {
@@ -1837,7 +1888,11 @@ class DefaultExtension extends MProvider {
         }
         var notFound = page.status === 404;
         if (notFound) title = this.shortLink(code) + " (non trovata)";
-        if (!files.length && !notFound && b.kind === "a" && onlyOther) return { rows: [], title: title || "", text: "bunkr-no-video", waited: true };
+        if (!files.length && !notFound && b.kind === "a" && onlyOther) {
+            if (photos.size) this.rememberBunkrPhotos(b.id, itemsSeen);
+            return { rows: [], title: title || "", text: "bunkr-no-video", waited: true, photos: Array.from(photos) };
+        }
+        if (b.kind === "a" && files.length) this.rememberBunkrPhotos(b.id, 0);
         if (!files.length && !notFound && b.kind === "a") {
             var reasons = (page.tried && page.tried.length) ? page.tried.join(", ") : (page.host || "");
             return { rows: [], title: title || "", text: "bunkr-blocked " + reasons, waited: true };
@@ -1868,14 +1923,14 @@ class DefaultExtension extends MProvider {
     // risposto, poi gli altri come ripiego, senza marcare «non valido» chi fallisce
     // (così un intoppo qui non rovina la lettura degli altri album). Restituisce il
     // corpo della prima risposta 200 con elementi album, o null se nessuno risponde.
-    async bunkrAdvancedHttp(host, id) {
+    async bunkrAdvancedHttp(host, id, summary) {
         var res = null, out = [], seen = {};
-        this._bkAdvItems = 0;
         try { res = await this.client.get("https://" + host + "/a/" + id + "?advanced=1", { "User-Agent": UA }); } catch (e) { return out; }
         if (!res || res.statusCode !== 200) return out;
         var re = /original:\s*"((?:[^"\\]|\\.)*)"\s*,\s*slug:\s*"([^"]+)"\s*,\s*type:\s*"([^"]+)"[\s\S]*?thumbnail:\s*"([^"]+)"/g, m, html = String(res.body || "");
         while ((m = re.exec(html))) {
-            this._bkAdvItems++;
+            summary.items++;
+            if (m[3].indexOf("image/") === 0) this.addBunkrPhoto(summary.photos, m[1], m[4].replace(/\\\//g, "/"));
             if (m[3].indexOf("video/") !== 0 || seen[m[2]]) continue;
             seen[m[2]] = 1;
             var when = this.bunkrTime((m[0].match(/timestamp:\s*"([^"]*)"/) || [])[1] || "");
@@ -2390,7 +2445,9 @@ class DefaultExtension extends MProvider {
                     var d = item.d || {};
                     whyOf[c] = String(d.text || "");
                     if (d.waited) whyOf[c + "#w"] = 1;
-                    if (d.listing) {
+                    if (!g && codes.length === 1 && d.photos && d.photos.length && self.hasApi("albumPhotos", 140)) {
+                        fresh[c] = { title: d.title || "", files: [], photos: d.photos };
+                    } else if (d.listing) {
                         fresh[c] = d.listing;
                     } else if ((d.rows || []).length) {
                         var rawRows = d.rows, mapped = rawRows;
@@ -2431,7 +2488,7 @@ class DefaultExtension extends MProvider {
         fm = this.filesMap();
         info = this.infoMap();
         Object.keys(fresh).forEach(function (c) {
-            if (fresh[c].subfolders || !fm[c] || !(fm[c].files && fm[c].files.length)) fm[c] = fresh[c];
+            if (fresh[c].subfolders || fresh[c].photos || !fm[c] || !(fm[c].files && fm[c].files.length)) fm[c] = fresh[c];
         });
         var problem = "";
         var explain = function (why) {
@@ -2574,7 +2631,7 @@ class DefaultExtension extends MProvider {
             }
         }
 
-        return {
+        var detail = {
             name: title,
             link: g ? "/g/" + encodeURIComponent(g.key) : this.cardPath(codes[0]),
             imageUrl: image,
@@ -2583,6 +2640,14 @@ class DefaultExtension extends MProvider {
             status: 1,
             chapters: chapters,
         };
+        if (!g && single && single.photos && !chapters.length && this.hasApi("albumPhotos", 140)) {
+            detail.albumPhotos = single.photos;
+            detail.kind = "album";
+            detail.videoCount = 0;
+            detail.imageCount = single.photos.length;
+            detail.description = single.photos.length === 1 ? "1 anteprima fotografica" : single.photos.length + " anteprime fotografiche";
+        }
+        return detail;
     }
 
     // Bunkr: la pagina del file ha l'indirizzo del mp4 (jsCDN) e quello che lo firma
@@ -3551,9 +3616,10 @@ class DefaultExtension extends MProvider {
         page = Math.max(1, parseInt(page, 10) || 1);
         if (page > 1 && (slug === "_views" || slug === "_trending")) return { list: [], hasNextPage: false };
         var data = await this.bkList(slug, page);
-        var list = [], info = this.infoMap();
+        var list = [], info = this.infoMap(), known = this.knownBunkrPhotos();
         for (var i = 0; i < data.rows.length; i++) {
             var row = data.rows[i], code = "bk~a~" + row.id;
+            if (this.onlyBunkrPhotos(known, row.id, row.count)) continue;
             var image = row.image || (info[code] || {}).image || "";
             info[code] = { name: row.name, image: image };
             list.push({ name: row.name + (row.count ? " · " + row.count + " file" : ""), imageUrl: image, link: this.cardPath(code) });
@@ -3591,7 +3657,8 @@ class DefaultExtension extends MProvider {
         var listed = data.data.filter(function (f) { return f && f.kind === "video"; }).length;
         var expected = counts && typeof counts.video === "number" ? counts.video : null;
         var more = expected == null ? !!(data.meta && data.meta.nextOffset != null) : expected > listed;
-        return { rows: this.bkVideoRows(data.data), more: more, expected: expected };
+        var photoCount = !listed && expected === 0 && counts.image > 0 && counts.all === counts.image ? counts.image : 0;
+        return { rows: this.bkVideoRows(data.data), more: more, expected: expected, photoCount: photoCount };
     }
 
     async bkExpandAlbum(album) {
@@ -3619,6 +3686,8 @@ class DefaultExtension extends MProvider {
             throw e;
         }
         var data = this.bkParseAlbum(html, row.id);
+        if (data.photoCount) this.rememberBunkrPhotos(row.id, data.photoCount);
+        else if (data.expected > 0 || data.rows.length) this.rememberBunkrPhotos(row.id, 0);
         return { id: row.id, name: row.name, at: row.at, videos: data.rows, more: data.more, expected: data.expected };
     }
 
@@ -3818,11 +3887,16 @@ class DefaultExtension extends MProvider {
         try { data = JSON.parse(String(res.body || "")); } catch (e) { throw new Error(down); }
         var items = (data && data.data) || [];
         var self = this, info = this.infoMap(), dirty = false, list = [];
+        var known = this.knownBunkrPhotos();
         items.forEach(function (it) {
             var slug = String((it && it.slug) || "").trim();
             if (!/^[A-Za-z0-9]+$/.test(slug)) return;
             var name = String((it && it.title) || "").trim() || slug;
             if (self.blockedTitle(name)) return;
+            var previews = Array.isArray(it.previews) ? it.previews : [];
+            if (previews.length && previews.length === Number(it.fileCount) && previews.every(function (p) { return p && p.kind === "image"; })) return;
+            var video = previews.some(function (p) { return p && p.kind === "video"; });
+            if (!video && self.onlyBunkrPhotos(known, slug, it.fileCount)) return;
             var code = "bk~a~" + slug;
             var prev = it.previews && it.previews[0] && it.previews[0].thumbPath;
             var thumb = prev ? "https://bunkrsearch.com" + String(prev) : "";
@@ -4158,7 +4232,7 @@ class DefaultExtension extends MProvider {
     // Ultimi album Bunkr (novità vere), da freebunkr.com/api/index. A differenza
     // dell'indice che usiamo per la ricerca (ordinato per numero di file, quindi
     // sempre gli stessi grossi album), questo è in ordine di data. Non distingue
-    // video da foto: un album di sole foto, aprendolo, risulta senza video.
+    // video da foto: ometti solo gli album già riconosciuti, senza preletture.
     async freebunkrLatest(page) {
         page = page || 1;
         var down = "freebunkr non risponde: forse è bloccato dall'operatore";
@@ -4169,11 +4243,13 @@ class DefaultExtension extends MProvider {
         try { data = JSON.parse(String(res.body || "")); } catch (e) { throw new Error(down); }
         var items = (data && data.items) || [];
         var self = this, info = this.infoMap(), dirty = false, list = [];
+        var known = this.knownBunkrPhotos();
         items.forEach(function (it) {
             var slug = String((it && it.id) || "").trim();
             if (!/^[A-Za-z0-9]+$/.test(slug)) return;
             var name = String((it && it.title) || "").trim() || slug;
             if (self.blockedTitle(name)) return;
+            if (self.onlyBunkrPhotos(known, slug, it.count)) return;
             var code = "bk~a~" + slug;
             var thumb = self.absHttp((it && it.thumb) || "");
             if (!info[code] || info[code].name !== name || (thumb && info[code].image !== thumb)) {
