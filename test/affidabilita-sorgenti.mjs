@@ -1726,7 +1726,7 @@ test("SimpCity: testo, citazioni e media in ordine, ID video condiviso, niente c
     const citato = "https://example.invalid/video/3", nascosto = "https://example.invalid/video/4";
     est.player = url => [video, album, citato, nascosto].includes(url)
         ? { name: "Demo", key: "demo:" + url.slice(-1), url, album: url === album } : null;
-    const selettoreVideo = "iframe.saint-iframe, a.link--external";
+    const selettoreVideo = "iframe[src], a[href], video";
     const nodo = (localName, className, testo, attributi = {}) => ({
         localName, className, text: testo,
         outerHtml: `<${localName} class="${className}" href="${attributi.href || ""}">${testo}</${localName}>`,
@@ -2485,7 +2485,8 @@ function forumConBuild(build, memoria = new Map(), resume = null, cache = null) 
     const api = ambienteApi4({ build });
     vm.mangayomi = {
         ...api,
-        has: flag => flag === 'forumPosts' || (build >= 140 && ['forumFolders', 'forumPreviews'].includes(flag)) ||
+        has: flag => flag === 'forumPosts' || (build >= 141 && flag === 'forumMedia') ||
+      (build >= 140 && ['forumFolders', 'forumPreviews'].includes(flag)) ||
             (build >= 139 && ['forumCursor', 'episodesAutoContinue', 'episodeResume'].includes(flag)) || api.has(flag),
         episodeResume: () => resume,
         cache: cache || api.cache,
@@ -2817,7 +2818,7 @@ test('SimpCity 140: immagini adiacenti, citazioni e sottocartelle senza letture 
     const corpo = {
         innerHtml: quote.outerHtml + links.map(l => '<span>' + l.outerHtml + '</span>').join(''),
         select(key) {
-            if (key === 'iframe.saint-iframe, a.link--external') return links;
+            if (key === 'iframe[src], a[href], video') return links;
             if (key.includes('[hidden]')) return [quote, ...links];
             return [];
         },
@@ -2884,3 +2885,82 @@ test('SimpCity: le miniature risolte si riusano tra istanze senza memorizzare UR
     assert.equal(await altro.getThumbnail(urls[0]), 'https://img.example/p.jpg');
     assert.equal(await altro.getThumbnail(urls[1]), 'https://img.example/nuova.jpg');
 });
+
+
+test('SimpCity 141: anteprime di foto e album solo su richiesta, senza ricorsione', async () => {
+  const est = forumConBuild(141);
+  const album = 'https://filester.me/f/Raccolta';
+  const photo = 'https://goonbox.cr/img/Test';
+  const chiamate = [];
+  est.client.get = async url => {
+    chiamate.push(url);
+    if (url === album) return { statusCode: 200, body: 'pagina iniziale' };
+    return { statusCode: 200, body: JSON.stringify({ image: {
+      medium_url: 'non valido', original_url: '//cdn.example/original.jpg',
+    } }) };
+  };
+  est.albumGrid = (body, item) => {
+    assert.equal(body, 'pagina iniziale');
+    assert.equal(item.url, album);
+    return { last: 7, files: [{ thumb: '' }, { thumb: 'https://cdn.example/album.jpg' }] };
+  };
+  const saved = { name: 'Filester', url: album, type: 'album', thumbnailUrl: 'https://cdn.example/front.jpg' };
+  const blocks = est.forumBlocks({ innerHtml: '', select: () => [] }, new Map([['a',saved]]));
+  assert.equal(blocks[0].thumbnailUrl, saved.thumbnailUrl);
+  assert.equal(blocks[0].title, 'Album Filester');
+  assert.equal(chiamate.length, 0);
+  assert.equal(await forumConBuild(140).getThumbnail(album), null);
+  assert.equal(await est.getThumbnail('https://filester.me.invalid/f/Test'), null);
+  assert.deepEqual(await Promise.all([est.getThumbnail(album), est.getThumbnail(album)]),
+    ['https://cdn.example/album.jpg', 'https://cdn.example/album.jpg']);
+  assert.equal(await est.getThumbnail(photo), 'https://cdn.example/original.jpg');
+  assert.deepEqual(chiamate, [album, 'https://goonbox.cr/api/images/Test']);
+  assert.equal(Object.keys(est.getImageHeaders('https://cdn.example/img')).length, 0);
+  est.client.get = async () => ({statusCode: 200, body: '{"is_deleted":true,"image":{"original_url":"/a.jpg"}}'});
+  assert.equal(await est.getThumbnail(photo), null);
+});
+
+for (const forum of ['socialmediagirls', 'simpcity']) {
+    test(forum + ': file pubblici senza anteprime preventive, anche in TV', async () => {
+        for (const tv of [false, true]) {
+            const {est} = carica(forum, tv);
+            for (const formato of ['mp4', 'webm', 'm4v']) {
+                const url = 'https://media.example.org/archivio/film.' + formato;
+                const [video] = await est.getVideoList(url);
+                assert.equal(video.url, url);
+                assert.equal(video.originalUrl, url);
+                assert.deepEqual(Object.keys(video.headers), ['User-Agent']);
+                assert.equal(await est.getThumbnail(url), null);
+            }
+            for (const link of ['http://media.example.org/f.mp4', 'https://localhost/f.mp4',
+                'https://127.0.0.1/f.mp4', 'https://media.example.org/f.mp4?token=demo',
+                'https://forums.socialmediagirls.com/goto/link-confirmation/f.mp4',
+                'https://simpcity.cr/goto/link-confirmation/f.mp4', 'https://example.org/f.mp4.zip']) {
+                assert.equal(est.directClip(link), null);
+            }
+        }
+    });
+    test(forum + ': ordine HLS, percorsi relativi, audio separato e rifiuto del sito', async () => {
+        const {est} = carica(forum);
+        const home = 'https://media.example.org/test/master.m3u8';
+        const master = '#EXTM3U\n#EXT-X-STREAM-INF:BANDWIDTH=900,RESOLUTION=640x360\nsmall.m3u8\n' +
+            '#EXT-X-STREAM-INF:BANDWIDTH=2100,RESOLUTION=1920x1080\n/main.m3u8';
+        let risposta = {statusCode:200, body:master};
+        est.client.get = async (url, headers) => {
+            assert.equal(url, home);
+            assert.deepEqual(Object.keys(headers), ['User-Agent']);
+            return risposta;
+        };
+        const lista = await est.getVideoList(home);
+        assert.deepEqual(Array.from(lista,v => v.quality), ['1080p', '360p']);
+        assert.deepEqual(Array.from(lista,v => v.url), ['https://media.example.org/main.m3u8',
+            'https://media.example.org/test/small.m3u8']);
+        assert.ok(lista.every(v => v.originalUrl === home));
+        risposta.body = master + '\n#EXT-X-MEDIA:TYPE=AUDIO,URI="music.m3u8"';
+        assert.equal((await est.getVideoList(home))[0].url,home);
+        risposta = {statusCode:403,body:'Accesso negato'};
+        await assert.rejects(est.getVideoList(home), /HTTP 403/);
+        risposta = {statusCode:200,body:'<html>Errore</html>'};
+        await assert.rejects(est.getVideoList(home), /playlist/);
+    });
+}
