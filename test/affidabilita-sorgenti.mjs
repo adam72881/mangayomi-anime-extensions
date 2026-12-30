@@ -233,6 +233,129 @@ test("Gofile e Stripchat: la diagnosi riporta la versione effettiva del pacchett
     }
 });
 
+test("Stripchat: una risposta partner valida conserva la scheda senza altre richieste", async () => {
+    const est = caricaApi4("stripchat");
+    const chiamate = [];
+    est.client.get = async url => {
+        chiamate.push(new URL(url).hostname);
+        const models = [{ id: 12345, username: "Demo", status: "public", isLive: true, stream: { url: "https://example.org/live.m3u8" } }];
+        return { statusCode: 200, body: JSON.stringify({ models, total: 1, ageVerification: false }) };
+    };
+    const elenco = await est.getPopular(1);
+    assert.equal(elenco.list.length, 1);
+    assert.equal(elenco.hasNextPage, false);
+    const scheda = await est.getDetail(elenco.list[0].link);
+    assert.equal(scheda.status, 0);
+    assert.equal(scheda.chapters[0].kind, "live");
+    assert.deepEqual(chiamate, ["go.stripchat.com"]);
+});
+
+test("Stripchat: Popolari usa l’API partner e distingue il blocco 1010 dalla verifica dell’età", async () => {
+    const est = caricaApi4("stripchat");
+    const chiamate = [];
+    est.client.get = async url => {
+        chiamate.push(new URL(url));
+        return { statusCode: 403, body: "error code: 1010\n" };
+    };
+    await assert.rejects(est.getPopular(1), e => {
+        assert.match(e.message, /API partner.*403.*1010/);
+        assert.doesNotMatch(e.message, /età|NEEDS_USER_VERIFICATION|Webview/i);
+        return true;
+    });
+    assert.equal(chiamate.length, 1);
+    assert.equal(chiamate[0].origin, "https://go.stripchat.com");
+    assert.equal(chiamate[0].pathname, "/api/models");
+});
+
+test("Stripchat: una verifica esplicita ferma la richiesta e indica soltanto il sito ufficiale", async () => {
+    const prove = [
+        est => est.getPopular(1),
+        est => est.getLatestUpdates(1),
+        est => est.search("", 1, []),
+        est => est.search("Demo", 1, []),
+        est => est.getDetail("/Demo#id=12345"),
+        est => est.getVideoList("/Demo#id=12345"),
+        est => est.favorites(1, false),
+    ];
+    for (const prova of prove) {
+        const est = caricaApi4("stripchat");
+        let chiamate = 0;
+        est.client.get = async () => {
+            chiamate++;
+            return { statusCode: 403, body: '<h1>Verify your age</h1><a href="https://example.org/">Continua</a>' };
+        };
+        await assert.rejects(prova(est), e => {
+            assert.match(e.message, /verifica dell’età/);
+            assert.match(e.message, /NEEDS_USER_VERIFICATION https:\/\/stripchat\.com\/$/);
+            assert.doesNotMatch(e.message, /example\.org|Cloudflare|Webview/i);
+            return true;
+        });
+        assert.equal(chiamate, 1);
+    }
+});
+
+test("Stripchat: in assenza della verifica nativa il messaggio resta leggibile", async () => {
+    const classico = carica("stripchat").est;
+    const tv = carica("stripchat", true).est;
+    const precedente = caricaApi4("stripchat", ambienteApi4({ build: 134 }));
+    for (const est of [classico, tv, precedente]) {
+        est.client.get = async () => ({ statusCode: 200, body: "<h1>Verifica dell'età</h1>" });
+        await assert.rejects(est.getDetail("/Demo"), e => {
+            assert.match(e.message, /verifica dell’età.*sito ufficiale/);
+            assert.doesNotMatch(e.message, /NEEDS_USER_VERIFICATION|Webview/i);
+            return true;
+        });
+    }
+});
+
+test("Stripchat: un 403 generico non diventa verifica, lista vuota o stanza offline", async () => {
+    const est = caricaApi4("stripchat");
+    let chiamate = 0;
+    est.client.get = async () => {
+        chiamate++;
+        return { statusCode: 403, body: JSON.stringify({ error: "Forbidden", ageVerification: false }) };
+    };
+    await assert.rejects(est.getDetail("/Demo"), e => {
+        assert.match(e.message, /negato l’accesso.*403/);
+        assert.doesNotMatch(e.message, /NEEDS_USER_VERIFICATION|età|offline|Cloudflare/i);
+        return true;
+    });
+    assert.equal(chiamate, 1);
+});
+
+test("Stripchat: anche se il client lancia un errore, la diretta non nasconde la verifica", async () => {
+    const est = caricaApi4("stripchat");
+    est.card({ username: "Demo", id: 12345, status: "public", isLive: true, stream: { urls: {} } });
+    let chiamate = 0;
+    est.client.get = async () => {
+        chiamate++;
+        throw { response: { status: 403, data: { error: "AGE_VERIFICATION_REQUIRED" } } };
+    };
+    await assert.rejects(est.getVideoList("/Demo#id=12345"), /verifica dell’età/);
+    assert.equal(chiamate, 1);
+});
+
+test("Stripchat: dopo un rifiuto la paginazione non salta un blocco, JSON valido e 429 restano distinti", async () => {
+    const est = caricaApi4("stripchat");
+    const pagine = [];
+    est.client.get = async url => {
+        pagine.push(new URL(url).searchParams.get("offset"));
+        if (pagine.length === 1) return { statusCode: 403, body: "Verifica la tua età" };
+        return { statusCode: 200, body: JSON.stringify({ models: [], ageVerification: false }) };
+    };
+    await assert.rejects(est.fillFront(2, {}, "stripRanking"), /verifica dell’età/);
+    const r = await est.fillFront(2, {}, "stripRanking");
+    assert.equal(r.list.length, 0);
+    assert.deepEqual(pagine, ["0", "0"]);
+    let tentativi = 0;
+    est.client.get = async () => {
+        tentativi++;
+        return { statusCode: 429, body: "" };
+    };
+    await assert.rejects(est.getPopular(1), /troppe richieste.*429/);
+    assert.equal(tentativi, 1);
+});
+
 test("Stripchat: una sola ricerca per la scheda, niente richieste video su stanze private", async () => {
     const { est } = carica("stripchat");
     let chiamate = 0;

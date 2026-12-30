@@ -8,16 +8,16 @@ const mangayomiSources = [
         "typeSource": "single",
         "isNsfw": true,
         "itemType": 1,
-        "version": "1.3.25",
+        "version": "1.3.26",
         "dateFormat": "",
         "dateFormatLocale": "",
         "pkgPath": "anime/src/it/stripchat.js",
     },
 ];
 
-// Dirette di Stripchat dall'API pubblica per i partner (go.stripchat.com), che non
-// passa da Cloudflare e dà per ogni modella in diretta miniatura, spettatori e i
-// link del video in più qualità:
+// La lista Popolari usa l’API partner. Un rifiuto del servizio o una
+// verifica esplicita vanno mostrati alla persona, senza cambiare host
+// né sostituire i risultati con un elenco diverso.
 //   GET https://go.stripchat.com/api/models?limit=60&offset=…&tag=girls/milfs&isNew=true
 // Il primo file del video contiene righe «#EXT-X-MOUFLON» (indicazioni che il player
 // ignora); i pezzi del video sono mp4 normali, non cifrati (provato il 10/11/2026).
@@ -170,25 +170,86 @@ class DefaultExtension extends MProvider {
         return { "Referer": BASE + "/" + user, "Origin": BASE, "User-Agent": UA };
     }
 
+    // Il codice HTTP da solo non dimostra che sia richiesta la verifica dell'età.
+    // Non copiare nell'errore né il corpo della risposta né gli URL ricevuti.
+    async checkedGet(url, headers) {
+        var res, failure;
+        try {
+            res = await this.client.get(url, headers);
+        } catch (e) {
+            failure = e;
+            res = e && (e.response || e);
+        }
+        var status = Number(res && (res.statusCode || res.status)) || 0;
+        var reason = String(failure && failure.message || "");
+        if (!status && failure) {
+            var match = reason.match(/\b(?:HTTP(?:\/[\d.]+)?\s+|status(?:\s*code)?\s*[:=]?\s*)(401|403|429|451)\b/i);
+            if (match) status = Number(match[1]);
+        }
+        var raw = res && (res.body != null ? res.body : res.data);
+        var message = this.accessMessage(url, status, raw, reason);
+        if (message) {
+            var error = new Error(message);
+            error.stripchatStop = true;
+            throw error;
+        }
+        if (failure) throw failure;
+        return res;
+    }
+
+    accessMessage(url, status, raw, reason) {
+        if (status === 429) return "Stripchat: troppe richieste (HTTP 429). Riprova più tardi.";
+        var partner = url.indexOf(API) === 0;
+        var service = partner ? "l’API partner degli elenchi" : "il sito";
+        var denied = status === 401 || status === 403 || status === 451;
+        var body = typeof raw === "string" ? raw.slice(0, 200000) : "";
+        if (denied && raw && typeof raw === "object") {
+            try { body = JSON.stringify(raw).slice(0, 200000); } catch (e) {}
+        }
+        // Una configurazione disattivata o uno script presente nella pagina
+        // ordinaria non sono una richiesta di verifica rivolta alla persona.
+        if (/^\s*[\[{]/.test(body)) {
+            if (!denied) return "";
+            body = body.replace(/"[^"\n]{1,100}"\s*:\s*(?:false|null|0)\b/gi, "");
+        } else if (/^\s*</.test(body)) {
+            body = body.replace(/<script\b[^>]*>[\s\S]*?<\/script>/gi, " ").replace(/<[^>]+>/g, " ");
+        } else if (/^\s*#EXTM3U/.test(body)) {
+            body = "";
+        }
+        if (denied && reason) body += " " + reason;
+        if (status === 403 && /\berror\s*(?:code)?\s*:?\s*1010\b/i.test(body)) {
+            return "Stripchat: " + service + " ha bloccato la richiesta dell’app (HTTP 403, Cloudflare 1010).";
+        }
+        var age = /(?:verify|confirm) your age|age[ _-]?(?:verification|gate)|verifica(?:re)? (?:dell['’]|(?:la )?(?:tua )?)et(?:à|&agrave;)/i.test(body);
+        if (age || (denied && /\byoti\b|\bagekey\b|\bface ?scan\b/i.test(body))) {
+            var message = "Stripchat richiede la verifica dell’età. Completala sul sito ufficiale, poi riprova.";
+            if (this.hasApi("webview", 135) && this.hasApi("login") && Number(mangayomi.apiVersion) >= 4 &&
+                (typeof Mly === "undefined" || !Mly || !Mly.runtime)) {
+                message += " NEEDS_USER_VERIFICATION " + BASE + "/";
+            }
+            return message;
+        }
+        if (status === 451) return "Stripchat: contenuto non disponibile per restrizioni del sito (HTTP 451).";
+        if (status === 403 && /^https:\/\/(?:(?:go|it|ita)\.)?stripchat\.com\//i.test(url)) {
+            return "Stripchat: " + service + " ha negato l’accesso (HTTP 403).";
+        }
+        return "";
+    }
+
     async json(url) {
         var res;
         try {
-            res = await this.client.get(url, { "Referer": BASE + "/", "Accept-Language": "it-IT,it;q=0.9,en;q=0.8" });
+            res = await this.checkedGet(url, { "Referer": BASE + "/", "Accept-Language": "it-IT,it;q=0.9,en;q=0.8" });
         } catch (e) {
+            if (e && e.stripchatStop) throw e;
             try {
-                res = await this.client.get(url, { "Referer": BASE + "/" });
+                res = await this.checkedGet(url, { "Referer": BASE + "/" });
             } catch (e2) {
+                if (e2 && e2.stripchatStop) throw e2;
                 throw new Error("Stripchat non risponde (problema di connessione). Controlla la rete e tocca Riprova.");
             }
         }
         var body = String(res.body || "");
-        // Verifica dell'età obbligatoria per legge (in Italia): la fa la persona
-        // nella Webview, non si aggira.
-        if ((res.statusCode === 401 || res.statusCode === 403 || res.statusCode === 451 || !/^\s*[\[{]/.test(body)) && /verify your age|age[ _-]?verif|ageverif|visitors in italy|yoti|agekey|face ?scan|age_gate|agegate/i.test(body.slice(0, 200000))) {
-            if (this.hasApi("webview")) throw new Error("Stripchat richiede una verifica dell’età. Questa schermata non può completarla.");
-            throw new Error("Stripchat chiede la verifica dell'età (obbligatoria in Italia). Tocca Webview, completala, poi torna qui e tocca Riprova.");
-        }
-        if (res.statusCode === 429) throw new Error("Stripchat: troppe richieste (HTTP 429). Riprova più tardi.");
         if (res.statusCode >= 400) throw new Error("Stripchat ha risposto con errore " + res.statusCode + ". Tocca Riprova.");
         try {
             return JSON.parse(body);
@@ -309,7 +370,7 @@ class DefaultExtension extends MProvider {
                 });
                 if (res && res.status < 500 && (res.data || res.status >= 400)) return res;
                 last = res;
-            } catch (e) {}
+            } catch (e) { if (e && e.stripchatStop) throw e; }
         }
         return last || { status: 0, data: null, body: "" };
     }
@@ -340,11 +401,12 @@ class DefaultExtension extends MProvider {
         var guard = 0;
         while (bucket.items.length < need && bucket.more && guard < 8) {
             guard++;
-            bucket.api++;
             var batch;
             try {
-                batch = await this.frontBatch((bucket.api - 1) * PER_PAGE, opts, sort);
+                batch = await this.frontBatch(bucket.api * PER_PAGE, opts, sort);
+                bucket.api++;
             } catch (e) {
+                if (e && e.stripchatStop) throw e;
                 bucket.more = false;
                 bucket.miss = true;
                 break;
@@ -470,6 +532,7 @@ class DefaultExtension extends MProvider {
             try {
                 res = await this.apiJson(this.v2HomeUrl(origins[i], topLimit), this.sessionHeaders(origins[i], session, origins[i] + "/"));
             } catch (e) {
+                if (e && e.stripchatStop) throw e;
                 last = "nessuna risposta";
                 continue;
             }
@@ -551,8 +614,7 @@ class DefaultExtension extends MProvider {
         var guard = 0;
         while (bucket.items.length < need && bucket.more && guard < 8) {
             guard++;
-            bucket.api++;
-            var offset = (bucket.api - 1) * PER_PAGE;
+            var offset = bucket.api * PER_PAGE;
             var path = "/api/front/models?limit=60&offset=" + offset + "&primaryTag=girls&filterGroupTags="
                 + encodeURIComponent("[[\"recommended\"]]") + "&sortBy=recommendedScore" + flags;
             var res = null;
@@ -560,10 +622,12 @@ class DefaultExtension extends MProvider {
                 try {
                     res = await this.apiJson(origins[i] + path, this.sessionHeaders(origins[i], session, origins[i] + "/girls/recommended"));
                 } catch (e) {
+                    if (e && e.stripchatStop) throw e;
                     res = null;
                 }
                 if (res && res.data && res.data.models) break;
             }
+            bucket.api++;
             var models = (res && res.data && res.data.models) || [];
             if (!models.length) {
                 bucket.more = false;
@@ -603,7 +667,10 @@ class DefaultExtension extends MProvider {
             isNew: show === "new",
         };
         if (!text) {
-            var listed = await this.fillFront(page, opts, "stripRanking").catch(function () { return null; });
+            var listed = await this.fillFront(page, opts, "stripRanking").catch(function (e) {
+                if (e && e.stripchatStop) throw e;
+                return null;
+            });
             if (listed && (listed.list.length || page > 1)) return listed;
             return this.page(page, opts);
         }
@@ -626,6 +693,7 @@ class DefaultExtension extends MProvider {
             try {
                 res = await this.apiJson(origins[i] + path, this.sessionHeaders(origins[i], session, origins[i] + "/search/" + encodeURIComponent(text)));
             } catch (e) {
+                if (e && e.stripchatStop) throw e;
                 res = null;
                 last = "nessuna risposta";
                 continue;
@@ -921,7 +989,7 @@ class DefaultExtension extends MProvider {
     }
 
     async apiJson(url, headers) {
-        var res = await this.client.get(url, headers);
+        var res = await this.checkedGet(url, headers);
         var body = String(res.body || "");
         var data = null;
         try { data = JSON.parse(body); } catch (e) {}
@@ -965,7 +1033,10 @@ class DefaultExtension extends MProvider {
                 if (!models.length) {
                     var self = this;
                     var oneByOne = await Promise.all(slice.map(function (id) {
-                        return self.apiJson(origin + "/api/front/models/" + encodeURIComponent(id), headers).catch(function () { return { data: null }; });
+                        return self.apiJson(origin + "/api/front/models/" + encodeURIComponent(id), headers).catch(function (e) {
+                            if (e && e.stripchatStop) throw e;
+                            return { data: null };
+                        });
                     }));
                     oneByOne.forEach(function (r) {
                         if (r.data && r.data.username && r.data.id) models.push(r.data);
@@ -1087,7 +1158,7 @@ class DefaultExtension extends MProvider {
     }
 
     async getJson(url, headers) {
-        var res = await this.client.get(url, headers);
+        var res = await this.checkedGet(url, headers);
         var body = String(res.body || "");
         var data = null;
         try { data = JSON.parse(body); } catch (e) {}
@@ -1113,6 +1184,7 @@ class DefaultExtension extends MProvider {
         try {
             res = await this.getJson(origin + "/api/front/v3/config/initial", headers);
         } catch (e) {
+            if (e && e.stripchatStop) throw e;
             return { origin: origin, failed: true, note: { host: origin.replace("https://", ""), status: "nessuna risposta", user: "null", jwt: "no", fav: "n.d.", cookies: "0", mode: "app", api: "" } };
         }
         var sent = this.cookieHeader(res.res);
@@ -1127,7 +1199,7 @@ class DefaultExtension extends MProvider {
                     var res2 = await this.getJson(origin + "/api/front/v3/config/initial", Object.assign({}, headers, { "Cookie": again.header }));
                     var info2 = this.readClient(res2.data);
                     if (info2.user) { info = info2; mode = "dedup"; cookie = again.header; res = res2; }
-                } catch (e2) {}
+                } catch (e2) { if (e2 && e2.stripchatStop) throw e2; }
             }
         }
         if (!info.user && packed.sessionNames.length) {
@@ -1137,13 +1209,16 @@ class DefaultExtension extends MProvider {
                     var res3 = await this.getJson(origin + "/api/front/v3/config/initial", Object.assign({}, headers, { "Cookie": short.header }));
                     var info3 = this.readClient(res3.data);
                     if (info3.user) { info = info3; mode = "corti"; cookie = short.header; res = res3; }
-                } catch (e3) {}
+                } catch (e3) { if (e3 && e3.stripchatStop) throw e3; }
             }
         }
         var dynHeaders = this.baseHeaders(origin);
         if (cookie) dynHeaders.Cookie = cookie;
         var dyn;
-        try { dyn = await this.getJson(origin + "/api/front/v3/config/dynamic", dynHeaders); } catch (e4) { dyn = { data: null }; }
+        try { dyn = await this.getJson(origin + "/api/front/v3/config/dynamic", dynHeaders); } catch (e4) {
+            if (e4 && e4.stripchatStop) throw e4;
+            dyn = { data: null };
+        }
         var extra = this.readClient(dyn.data);
         if (!info.jwt && extra.jwt) info.jwt = extra.jwt;
         if (extra.hasFavorites !== null) info.hasFavorites = extra.hasFavorites;
@@ -1243,6 +1318,7 @@ class DefaultExtension extends MProvider {
             try {
                 got = await this.favoriteModels(origin, viewer, token, page, includeOffline, session && session.origin === origin ? session : null);
             } catch (e) {
+                if (e && e.stripchatStop) throw e;
                 note.api = "API muta";
                 continue;
             }
@@ -1331,6 +1407,7 @@ class DefaultExtension extends MProvider {
             try {
                 res = await this.apiFirst("/api/front/models?limit=60&offset=" + offset + "&primaryTag=girls", "/");
             } catch (e) {
+                if (e && e.stripchatStop) throw e;
                 break;
             }
             var list = (res.data && res.data.models) || [];
@@ -1406,7 +1483,7 @@ class DefaultExtension extends MProvider {
                     }
                 }
             } catch (e) {
-                if (/429|verifica dell'età/.test(String(e.message || ""))) throw e;
+                if (e && e.stripchatStop) throw e;
             }
         }
         var candidates = [], seen = {};
@@ -1468,17 +1545,17 @@ class DefaultExtension extends MProvider {
         var page;
         for (var i = 0; i < 3; i++) {
             try {
-                page = await this.client.get(url, {
+                page = await this.checkedGet(url, {
                     "Referer": BASE + "/", "User-Agent": UA,
                     "Accept": "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
                     "Accept-Language": "it-IT,it;q=0.9,en;q=0.8",
                 });
             } catch (e) {
+                if (e && e.stripchatStop) throw e;
                 return [];
             }
             if (!page) return [];
-            if (page.statusCode === 429) throw new Error("Stripchat: troppe richieste (HTTP 429). Riprova più tardi.");
-            if (page.statusCode === 401 || page.statusCode === 403 || page.statusCode === 451) {
+            if (page.statusCode === 401) {
                 throw new Error("Stripchat: accesso alla stanza non consentito (HTTP " + page.statusCode + ").");
             }
             if (page.statusCode !== 301 && page.statusCode !== 302) break;
@@ -1545,16 +1622,12 @@ class DefaultExtension extends MProvider {
         for (var depth = 0; depth < 2; depth++) {
             var res;
             try {
-                res = await this.client.get(url, headers);
+                res = await this.checkedGet(url, headers);
             } catch (e) {
-                var response = e && (e.response || e);
-                if (response && Number(response.statusCode || response.status) === 429) {
-                    throw new Error("Stripchat: troppe richieste (HTTP 429). Riprova più tardi.");
-                }
+                if (e && e.stripchatStop) throw e;
                 return false;
             }
             var status = Number(res && (res.statusCode || res.status)) || 0;
-            if (status === 429) throw new Error("Stripchat: troppe richieste (HTTP 429). Riprova più tardi.");
             if (!res || status >= 300) return false;
             var body = String(res.body || "").trim();
             var finalUrl = String(res.url || res.finalUrl || (res.request && res.request.url) || url);
