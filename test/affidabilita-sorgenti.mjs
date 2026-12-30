@@ -2485,7 +2485,8 @@ function forumConBuild(build, memoria = new Map(), resume = null, cache = null) 
     const api = ambienteApi4({ build });
     vm.mangayomi = {
         ...api,
-        has: flag => flag === 'forumPosts' || (build >= 139 && ['forumCursor', 'episodesAutoContinue', 'episodeResume'].includes(flag)) || api.has(flag),
+        has: flag => flag === 'forumPosts' || (build >= 140 && ['forumFolders', 'forumPreviews'].includes(flag)) ||
+            (build >= 139 && ['forumCursor', 'episodesAutoContinue', 'episodeResume'].includes(flag)) || api.has(flag),
         episodeResume: () => resume,
         cache: cache || api.cache,
     };
@@ -2787,4 +2788,99 @@ test("Stripchat: seleziona la variante pubblica migliore anche con righe interme
         est.client.get = async () => ({ statusCode: 200, body: "#EXTM3U\n" + row + "\n#EXTINF:2,\n12345_001.mp4" });
         assert.equal(await est.playable(root + "live.m3u8", {}), false);
     }
+});
+
+
+test('SimpCity 140: immagini adiacenti, citazioni e sottocartelle senza letture anticipate', async () => {
+    const est = forumConBuild(140);
+    const chiamate = [];
+    est.client.get = async url => {
+        chiamate.push(url);
+        return { statusCode: 200, body: JSON.stringify({ image: { medium_url: 'https://cdn.example/img.jpg' } }) };
+    };
+    const nodo = (href, text, img) => ({
+        localName: 'a', className: 'link--external', text,
+        outerHtml: `<a href="${href}">${text}</a>`, hasAttr: () => false,
+        attr: k => k === 'href' ? href : '', select: () => [],
+        selectFirst: () => img ? { attr: k => k === 'src' ? img : '' } : null,
+    });
+    const a = 'https://goonbox.cr/img/Im1', b = 'https://goonbox.cr/img/Im2';
+    const cartella = 'https://gofile.io/d/Esempio';
+    const archivio = 'https://filester.me/d/soloDati';
+    const links = [nodo(a, a), nodo(b, b, 'https://cdn.example/b.jpg'), nodo(cartella, 'Cartella'),
+        nodo(archivio, 'Files.ZIP'), nodo('https://turbo.cr/v/demo1', 'Video')];
+    const quote = {
+        localName: 'blockquote', className: 'bbCodeBlock--quote', hasAttr: () => false,
+        outerHtml: '<blockquote>Testo iniziale Click to expand...</blockquote>',
+        text: 'Testo iniziale Click to expand...', selectFirst: () => null, attr: () => '', select: () => [],
+    };
+    const corpo = {
+        innerHtml: quote.outerHtml + links.map(l => '<span>' + l.outerHtml + '</span>').join(''),
+        select(key) {
+            if (key === 'iframe.saint-iframe, a.link--external') return links;
+            if (key.includes('[hidden]')) return [quote, ...links];
+            return [];
+        },
+    };
+    const post = {
+        attr: k => k === 'id' ? 'js-post-44' : '',
+        selectFirst: k => k === 'article.message-body .bbWrapper' ? corpo : null,
+    };
+    const doc = { select: () => [post] };
+    const righe = est.chaptersFor(est.postVideos(doc, 4, ''), 'https://example.test/cover.jpg', true);
+    const messaggio = est.forumPost(post, 4, 1);
+    assert.deepEqual(Array.from(messaggio.blocks, b => b.type), ['quote', 'photo', 'photo', 'folder', 'link', 'video']);
+    assert.equal(messaggio.quote.text, 'Testo iniziale');
+    assert.equal(messaggio.blocks[2].thumbnailUrl, 'https://cdn.example/b.jpg');
+    assert.equal(messaggio.blocks[3].url, cartella);
+    assert.match(messaggio.blocks[4].title, /Archivio ZIP/);
+    assert.equal(messaggio.episodes.length, 1);
+    assert.equal(righe.length, 2);
+    assert.equal(righe[0].kind, 'folder');
+    assert.equal(righe[0].id, 'sc:Gofile:d:Esempio');
+    assert.equal(righe[0].url, cartella);
+    assert.equal(righe[1].name, 'Video 1 · Pagina 4 · Turbo');
+    assert.equal(righe[1].thumbnailUrl, undefined);
+    assert.equal(righe[1].id, messaggio.episodes[0].id);
+    assert.equal(await est.getThumbnail(cartella), null);
+    assert.equal(await est.getThumbnail('https://goonbox.cr.invalid/img/Im1'), null);
+    assert.equal(await est.getThumbnail('https://goonbox.cr/img/../Im1'), null);
+    assert.equal(est.player('https://gofile.io.example/d/Esempio'), null);
+    assert.equal(est.player('https://gofile.io/d/Esempio/x'), null);
+    assert.equal(forumConBuild(139).player(cartella), null);
+    const testi = forumConBuild(139).forumBlocks({ innerHtml: a + b, select: () => [] }, new Map());
+    assert.deepEqual(Array.from(testi, link => link.url), [a, b]);
+    assert.equal(chiamate.length, 0);
+    const doppia = await Promise.all([est.getThumbnail(a), est.getThumbnail(a)]);
+    assert.deepEqual(doppia, ['https://cdn.example/img.jpg', 'https://cdn.example/img.jpg']);
+    assert.equal(await est.getThumbnail(a), doppia[0]);
+    assert.deepEqual(chiamate, ['https://goonbox.cr/api/images/Im1']);
+});
+
+test('SimpCity: Filester rifiuta un archivio anche da una riga già salvata', async () => {
+    const est = forumConBuild(140);
+    let chiamate = 0;
+    est.external = async () => {
+        chiamate++;
+        return { success: true, file: 'raccolta.zip' };
+    };
+    const url = 'https://filester.me/d/Archivio';
+    await assert.rejects(est.getVideoList(url), /Archivio ZIP.*non è un video/);
+    await assert.rejects(est.getVideoList(url), /non è un video/);
+    assert.equal(chiamate, 1);
+    assert.equal(est.chaptersFor([{ player: est.player(url), timestamp: 123 }]).length, 0);
+    assert.equal(est.attachmentLabel(est.player(url), 'Cartella zip con 10 filmati'), '');
+    assert.equal(est.attachmentLabel(est.player(url), 'film.zip.mp4'), '');
+});
+
+test('SimpCity: le miniature risolte si riusano tra istanze senza memorizzare URL firmati', async () => {
+    const cache = ambienteApi4({ build: 140 }).cache;
+    const est = forumConBuild(140, new Map(), null, cache);
+    const urls = ['https://turbo.cr/v/fileUno', 'https://turbo.cr/v/fileDue'];
+    est.previewInfo = async p => ({ thumb: 'https://img.example/p.jpg' + (p.url.endsWith('Due') ? '?scade=123' : '') });
+    for (const url of urls) assert.ok(await est.getThumbnail(url));
+    const altro = forumConBuild(140, new Map(), null, cache);
+    altro.previewInfo = async () => ({ thumb: 'https://img.example/nuova.jpg' });
+    assert.equal(await altro.getThumbnail(urls[0]), 'https://img.example/p.jpg');
+    assert.equal(await altro.getThumbnail(urls[1]), 'https://img.example/nuova.jpg');
 });
