@@ -2974,6 +2974,80 @@ test('SimpCity: le miniature risolte si riusano tra istanze senza memorizzare UR
 });
 
 
+test('141: i quattro elenchi distinguono dati, blocchi, errori temporanei e conferme', async () => {
+    const controllo = { 'Cf-Mitigated': 'challenge' };
+    const titolo = '<title>Just a moment...</title>';
+    for (const nome of ['livecamrips', 'iwara', 'xchina', 'stripchat']) {
+        const { est } = carica(nome);
+        for (const body of [JSON.stringify({ descrizione: titolo }), { results: [] }]) {
+            assert.equal(est.browserCheck({ body, headers: controllo }, 200), false, nome);
+        }
+        for (const status of [401, 404, 429, 451]) {
+            assert.equal(est.browserCheck({ body: titolo, headers: controllo }, status), false, nome);
+        }
+        assert.equal(est.browserCheck({ body: '<title>Just a moment - Anteprima</title>' }, 200), false, nome);
+        assert.equal(est.browserCheck({ body: '<html><body>' + titolo + '</body></html>' }, 200), false, nome);
+        assert.equal(est.browserCheck({ body: '<title>Attention Required!</title>' }, 403), false, nome);
+        assert.equal(est.browserCheck({ headers: controllo }, 403), true, nome);
+        assert.equal(est.browserCheck({ body: titolo }, 503), true, nome);
+    }
+    const iwara = carica('iwara').est;
+    iwara.client.get = async () => ({ statusCode: 200, headers: controllo, body: '{"count":0,"results":[]}' });
+    assert.equal((await iwara.getPopular(1)).list.length, 0);
+    const live = carica('livecamrips').est;
+    live.client.get = async () => ({ statusCode: 200, body: '<title>Just a moment - Anteprima</title>' });
+    assert.match(await live.request('https://livecamrips.to/models', {}, 'LiveCamRips'), /Anteprima/);
+});
+
+test('141: un solo avviso sulla fonte giusta, mai sul dominio esterno o sulla TV', async () => {
+    for (const tv of [false, true]) {
+        for (const nome of ['xchina', 'stripchat']) {
+            const ctx = carica(nome, tv);
+            const api = ambienteApi4({ build: 141 });
+            ctx.mangayomi = { ...api, has: flag => flag === 'browserVerification' || api.has(flag) };
+            const est = ctx.est;
+            const get = address => nome === 'stripchat' ? est.checkedGet(address, {}) : est.read(address, {});
+            let chiamate = 0;
+            est.client.get = async () => {
+                chiamate++;
+                throw new Error('Verifica Cloudflare richiesta (HTTP 403).');
+            };
+            await assert.rejects(get(ctx.meta.baseUrl + '/'), err => {
+                assert.equal(err.message.includes('NEEDS_USER_VERIFICATION'), !tv, nome);
+                return /verifica/.test(err.message);
+            });
+            assert.equal(chiamate, 1);
+            await assert.rejects(get('https://esempio.test/'), err => !err.message.includes('NEEDS_USER_VERIFICATION'));
+            est.client.get = async () => ({ statusCode: 403, body: '<title>Attention Required!</title>' });
+            await assert.rejects(get(ctx.meta.baseUrl + '/'), err => /403/.test(err.message) && !/NEEDS_USER_VERIFICATION/.test(err.message));
+        }
+    }
+});
+
+
+test('Stripchat: la scheda in una nuova istanza usa i metadati appena letti, non il lettore', async () => {
+    const api = ambienteApi4({build:141});
+    const prima = carica('stripchat');
+    prima.mangayomi = api;
+    const voce = prima.est.card({id:12345,username:'Prova',status:'public',viewersCount:7});
+    const seconda = carica('stripchat');
+    seconda.mangayomi = api;
+    let chiamate = 0;
+    seconda.est.client.get = async () => {
+        chiamate++;
+        return { statusCode:403, body:'Accesso negato' };
+    };
+    const scheda = await seconda.est.getDetail(voce.link);
+    assert.match(scheda.description,/7 spettatori/);
+    assert.equal(chiamate,0);
+    assert.equal(seconda.est.recentCard({id:'12345',name:'Altra'}),null);
+    await assert.rejects(seconda.est.getVideoList(voce.link), /403/);
+    assert.equal(chiamate,1);
+    api.cache.remove('card:12345');
+    await assert.rejects(seconda.est.getDetail(voce.link), /403/);
+});
+
+
 test('SimpCity 141: anteprime di foto e album solo su richiesta, senza ricorsione', async () => {
   const est = forumConBuild(141);
   const album = 'https://filester.me/f/Raccolta';

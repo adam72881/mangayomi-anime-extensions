@@ -8,7 +8,7 @@ const mangayomiSources = [
         "typeSource": "single",
         "isNsfw": true,
         "itemType": 1,
-        "version": "1.3.27",
+        "version": "1.3.28",
         "dateFormat": "",
         "dateFormatLocale": "",
         "pkgPath": "anime/src/it/stripchat.js",
@@ -172,6 +172,22 @@ class DefaultExtension extends MProvider {
 
     // Il codice HTTP da solo non dimostra che sia richiesta la verifica dell'età.
     // Non copiare nell'errore né il corpo della risposta né gli URL ricevuti.
+    // Una pagina normale può citare la verifica negli script o nel titolo
+    // di un contenuto. Esamina solo la risposta corrente e il titolo della pagina.
+    browserCheck(response, status, reason) {
+        if (status && status !== 200 && status !== 403 && status !== 503) return false;
+        var raw = typeof response === "string" ? response : response && response.body;
+        if (raw && (typeof raw === "object" || /^\s*[\[{]/.test(raw))) return false;
+        var h = response && response.headers || {};
+        for (var k of Object.keys(h)) {
+            if (k.toLowerCase() === "cf-mitigated") return /(?:^|,)\s*challenge\s*(?:,|$)/i.test(String(h[k]));
+        }
+        if (/cloudflare (?:verification required|browser check)|verifica cloudflare richiesta/i.test(reason || "")) return true;
+        if (typeof raw !== "string" || !/^\s*</.test(raw)) return false;
+        var head = raw.slice(0, 32768).split(/<body\b|<\/head\s*>/i)[0];
+        return /<title\b[^>]*>\s*(?:Just a moment|Un attimo|Checking your browser)[.…\s]*<\/title\s*>/i.test(head);
+    }
+
     async checkedGet(url, headers) {
         var res, failure;
         try {
@@ -181,13 +197,20 @@ class DefaultExtension extends MProvider {
             res = e && (e.response || e);
         }
         var status = Number(res && (res.statusCode || res.status)) || 0;
-        var reason = String(failure && failure.message || "");
+        var reason = String(failure && failure.message || failure || "");
         if (!status && failure) {
             var match = reason.match(/\b(?:HTTP(?:\/[\d.]+)?\s+|status(?:\s*code)?\s*[:=]?\s*)(401|403|429|451)\b/i);
             if (match) status = Number(match[1]);
         }
         var raw = res && (res.body != null ? res.body : res.data);
         var message = this.accessMessage(url, status, raw, reason);
+        if (this.browserCheck(res, status, reason) && !(message && /1010|verifica dell’età/.test(message))) {
+            var fromSite = url.indexOf(BASE + "/") === 0;
+            var prompt = fromSite && this.hasApi("browserVerification", 139) && this.hasApi("webview") &&
+                typeof Mly === "undefined" && !/^(tizen|webos)$/i.test(mangayomi.os || "");
+            message = (prompt ? "NEEDS_USER_VERIFICATION " + BASE + "/ " : "") +
+                (fromSite ? "Stripchat: verifica richiesta dal sito." : "Stripchat: il servizio esterno richiede una verifica.");
+        }
         if (message) {
             var error = new Error(message);
             error.stripchatStop = true;
@@ -255,8 +278,7 @@ class DefaultExtension extends MProvider {
         try {
             return JSON.parse(body);
         } catch (e) {
-            if (this.hasApi("webview")) throw new Error("Stripchat non ha restituito l’elenco. Potrebbe essere richiesta una verifica sul sito.");
-            throw new Error("Stripchat ha risposto con una pagina invece che con l'elenco: probabilmente chiede una verifica (età o sicurezza). Tocca Webview, completala e poi tocca Riprova.");
+            throw new Error("Stripchat: il server non ha restituito un elenco valido. Riprova tra poco.");
         }
     }
 
@@ -287,9 +309,33 @@ class DefaultExtension extends MProvider {
     card(m) {
         m._at = Date.now();
         this.seen[String(m.username).toLowerCase()] = m;
+        this.rememberCard(m);
         this.rememberStream(m);
         var viewers = m.viewersCount ? " · " + m.viewersCount + " spettatori" : "";
         return { name: m.username + viewers, imageUrl: this.thumb(m), link: "/" + m.username + "#id=" + m.id };
+    }
+
+    // Popolari e scheda possono avere runtime separati. Conserva solo i
+    // metadati pubblici, per pochi secondi, mai autorizzazioni o indirizzi video.
+    rememberCard(m) {
+        if (!this.hasApi("cache") || !this.isPublicLive(m) || !/^\d+$/.test(String(m.id || ""))) return;
+        var cover = this.thumb(m);
+        var card = {
+            id: m.id, username: m.username, status: m.status,
+            viewersCount: m.viewersCount, languages: Array.isArray(m.languages) ? m.languages : [],
+            snapshotUrl: /^https:\/\/[^\s?#@]+$/i.test(cover) ? cover : "",
+        };
+        try { mangayomi.cache.set("card:" + m.id, JSON.stringify(card), 30000); } catch (e) {}
+    }
+
+    recentCard(user) {
+        if (!user.id || !this.hasApi("cache")) return null;
+        try {
+            var row = JSON.parse(mangayomi.cache.get("card:" + user.id) || "null");
+            if (this.isPublicLive(row) && String(row.id) === user.id &&
+                String(row.username).toLowerCase() === user.name.toLowerCase()) return row;
+        } catch (e) {}
+        return null;
     }
 
     // La scheda e il lettore possono avere istanze distinte. Conservo in
@@ -1294,7 +1340,7 @@ class DefaultExtension extends MProvider {
             mode: mode,
             api: "",
         };
-        if (res.status === 403 || res.status === 503 || /just a moment|attention required/i.test(String(res.body || "").slice(0, 4000))) {
+        if (this.browserCheck(res, Number(res.status), "")) {
             note.api = "Cloudflare";
         }
         return {
@@ -1389,10 +1435,13 @@ class DefaultExtension extends MProvider {
                 return n.host + " HTTP " + n.status + ", " + (n.bytes ? Math.round(n.bytes / 1024) + "KB, " : "") + "user=" + n.user + ", jwt=" + n.jwt + ", preferiti=" + (n.fav || "n.d.") + ", cookie " + n.cookies + ", modo=" + (n.mode || "app") + (n.api ? ", " + n.api : "");
             });
             var anySession = session && (session.sessionPresent || session.sessionEmpty);
-            var cf = notes.length && notes.every(function (n) { return n.api === "Cloudflare" || n.status === "nessuna risposta"; });
+            var cf = notes.length && notes.every(function (n) { return n.api === "Cloudflare"; });
+            if (notes.length && notes.every(function (n) { return n.status === "nessuna risposta"; })) {
+                throw new Error("Stripchat: connessione non riuscita. Riprova tra poco.");
+            }
             if (this.hasApi("webview")) {
                 if (authed) throw new Error("Stripchat: nessun preferito disponibile.");
-                if (cf) throw new Error("Stripchat: verifica richiesta o servizio non raggiungibile.");
+                if (cf) throw new Error("Stripchat: verifica richiesta dal sito.");
                 throw new Error("Stripchat: i preferiti richiedono una sessione valida.");
             }
             if (authed) throw new Error("Preferiti Stripchat " + VERSION + ": il sito ti riconosce ma l'elenco è vuoto. " + lines.join(" | "));
@@ -1488,7 +1537,9 @@ class DefaultExtension extends MProvider {
             }
             throw new Error("Link di Stripchat non riconosciuto.");
         }
-        var m = await this.model(u);
+        // Solo la scheda riutilizza la riga appena toccata. Al tocco sul
+        // video il lettore verifica lo stato corrente e gli eventuali divieti.
+        var m = this.recentCard(u) || await this.model(u);
         var live = this.isPublicLive(m);
         var status = m ? String(m.status || "off") : "off";
         if (status === "public" && !live) status = "off";
