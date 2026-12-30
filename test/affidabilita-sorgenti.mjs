@@ -2100,7 +2100,7 @@ test('Gofile: una WebView vuota non genera quattro letture e non salva una carte
     assert.equal(est.filesMap().Prova135, undefined);
 });
 
-test('Iwara: una richiesta bloccata termina prima del limite della build 135', { timeout: 1500 }, async () => {
+test('Iwara: una richiesta bloccata termina entro i 45/50 s voluti e prima del limite di 120 s dell app', { timeout: 1500 }, async () => {
     const motore = carica('iwara');
     motore.mangayomi = ambienteApi4();
     const tempi = [];
@@ -2112,13 +2112,13 @@ test('Iwara: una richiesta bloccata termina prima del limite della build 135', {
     let chiamate = 0;
     motore.est.client.get = (url, headers, timeout, opzioni) => {
         chiamate++;
-        assert.ok(timeout > 0 && timeout < 40000);
+        assert.ok(timeout >= 40000 && timeout < 120000);
         assert.equal(opzioni.retry, false);
         return new Promise(() => {});
     };
     await assert.rejects(motore.est.getPopular(1), /tempo di attesa/);
     assert.equal(chiamate, 1);
-    assert.ok(tempi.length === 1 && tempi[0] < 40000);
+    assert.ok(tempi.length === 1 && tempi[0] >= 40000 && tempi[0] < 120000);
 });
 
 test('Iwara e LiveCamRips: accesso negato, verifica esplicita e limite HTTP sono casi distinti', async () => {
@@ -2304,7 +2304,7 @@ test("PMVHaven: profilo senza accesso, limite HTTP e interruzione parziale non s
 test("SimpCity: distingue verifica interattiva, modulo rifiutato e credenziali respinte", async () => {
     const verifica = { statusCode: 403, headers: { "cf-mitigated": "challenge" } };
     const controllo = accessoFittizio("simpcity", [verifica]);
-    await assert.rejects(controllo.est.login(campiDemo), /NEEDS_USER_VERIFICATION https:\/\/simpcity\.cr\/login\s/);
+    await assert.rejects(controllo.est.login(campiDemo), /NEEDS_USER_VERIFICATION https:\/\/simpcity\.cr\/ /);
     assert.equal(controllo.richieste.length, 1);
     const precedente = accessoFittizio("simpcity", [verifica]);
     precedente.motore.mangayomi = ambienteApi4({ build: 134 });
@@ -2324,4 +2324,74 @@ test("SimpCity: distingue verifica interattiva, modulo rifiutato e credenziali r
     const accesso = accessoFittizio("simpcity", [moduloForum, { statusCode: 401 }]);
     await assert.rejects(accesso.est.login(campiDemo), /LOGIN_FAILED/);
     assert.deepEqual(accesso.richieste.map(r => r.method), ["GET", "POST"]);
+});
+
+function forumFittizio(risposte) {
+    const prova = accessoFittizio("simpcity", risposte);
+    prova.est.client = {
+        async get(url) {
+            prova.richieste.push({ method: "GET", url });
+            const risposta = risposte.shift();
+            if (!risposta) throw new Error("Richiesta inattesa");
+            return risposta;
+        },
+    };
+    return prova;
+}
+
+test("SimpCity: una pagina 200 senza sessione riconoscibile si ritenta una volta e non viene chiamata verifica", async () => {
+    const buona = '<html id="XF" data-logged-in="true" data-template="forum_list"><head><title>SimpCity</title></head><body></body></html>';
+    const ddg = '<!doctype html><html><head><title>DDoS-Guard</title></head><body data-ddg-origin="true"><h1>Checking your browser before accessing</h1></body></html>';
+    const vuota = forumFittizio([{ statusCode: 200, body: "" }, { statusCode: 200, body: buona }]);
+    vuota.motore.Document = class { constructor() { this.select = () => []; } };
+    assert.ok(await vuota.est.page("/"));
+    assert.equal(vuota.richieste.length, 2);
+    const singoli = forumFittizio([{ statusCode: 200, body: buona.replace('"true"', "'true'") }]);
+    singoli.motore.Document = class { constructor() { this.select = () => []; } };
+    assert.ok(await singoli.est.page("/"));
+    assert.equal(singoli.richieste.length, 1);
+    const guardia = forumFittizio([{ statusCode: 200, body: ddg }, { statusCode: 200, body: ddg }]);
+    guardia.motore.mangayomi = ambienteApi4();
+    await assert.rejects(guardia.est.page("/"), /verifica/);
+    assert.equal(guardia.richieste.length, 2);
+    const strana = { statusCode: 200, headers: { "content-type": "text/html; charset=utf-8" }, body: '<html data-template="error"><head><title>Oops pagina</title></head></html>' };
+    const ignota = forumFittizio([strana, strana]);
+    await assert.rejects(ignota.est.page("/"), e => {
+        assert.match(e.message, /pagina non riconosciuta \(HTTP 200, \d+ caratteri, tipo text\/html, titolo «Oops pagina», modello error\)/);
+        assert.doesNotMatch(e.message, /verifica/);
+        return true;
+    });
+    assert.equal(ignota.richieste.length, 2);
+    const ospite = forumFittizio([{ statusCode: 200, body: "<html data-logged-in='false'></html>" }, { statusCode: 200, body: "<html data-logged-in='false'></html>" }]);
+    await assert.rejects(ospite.est.page("/"), /Accedi|accesso/);
+});
+
+test("SimpCity: il captcha seguito fino alla pagina 200 chiede la verifica con un indirizzo del forum e non cancella i progressi", async () => {
+    const captcha = "https://simpcity.cr/captcha?id=0123456789abcdef0123456789abcdef&dir=L3RocmVhZHM&ref=abc";
+    const risposta = { statusCode: 200, body: '<html id="XF" data-template="captcha"><head><title>Captcha</title></head><body><form action="/captcha/submit"></form></body></html>',
+        request: { url: captcha } };
+    const prova = forumFittizio([risposta]);
+    prova.motore.mangayomi = apiDiscussioni();
+    prova.memoria.set("simpcity_progress_v1", "progressi");
+    await assert.rejects(prova.est.page("/threads/esempio.77/page-90"), e => {
+        assert.match(e.message, /^NEEDS_USER_VERIFICATION https:\/\/simpcity\.cr\/captcha\?id=0123456789abcdef0123456789abcdef/);
+        assert.doesNotMatch(e.message, /non può completare/);
+        return true;
+    });
+    assert.equal(prova.richieste.length, 1);
+    assert.equal(prova.memoria.get("simpcity_progress_v1"), "progressi");
+    // Senza indirizzo finale: riconosciuto dal modello della pagina, si apre la pagina richiesta.
+    const senzaUrl = forumFittizio([{ statusCode: 200, body: risposta.body }]);
+    senzaUrl.motore.mangayomi = apiDiscussioni();
+    await assert.rejects(senzaUrl.est.page("/threads/esempio.77/page-90"), /^Error: NEEDS_USER_VERIFICATION https:\/\/simpcity\.cr\/threads\/esempio\.77\/page-90 /);
+    // Redirect 302 verso il captcha non seguito.
+    const redirect = forumFittizio([{ statusCode: 302, headers: { location: "/captcha?id=abc" } }]);
+    redirect.motore.mangayomi = apiDiscussioni();
+    await assert.rejects(redirect.est.page("/threads/esempio.77/"), /^Error: NEEDS_USER_VERIFICATION https:\/\/simpcity\.cr\/captcha\?id=abc /);
+});
+
+test("SimpCity: la verifica durante l'accesso apre la home, che porta al captcha, non /login", async () => {
+    const prova = forumFittizio([{ statusCode: 302, headers: { location: "/captcha?id=abc" } }]);
+    prova.motore.mangayomi = ambienteApi4({ build: 138 });
+    await assert.rejects(prova.est.login(campiDemo), /^Error: NEEDS_USER_VERIFICATION https:\/\/simpcity\.cr\/ /);
 });

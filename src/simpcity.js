@@ -8,7 +8,7 @@ const mangayomiSources = [
         "typeSource": "single",
         "isNsfw": true,
         "itemType": 1,
-        "version": "1.5.4",
+        "version": "1.5.5",
         "dateFormat": "",
         "dateFormatLocale": "",
         "pkgPath": "anime/src/it/simpcity.js",
@@ -107,7 +107,7 @@ const SECTION_DAYS = [
 const HOME_SIZE = 6;
 const THREAD_TTL = 10 * 60 * 1000;
 const PROGRESS_TTL = 60 * 60 * 1000;
-const FORUM_GAP = 1300;
+const FORUM_GAP = 2000;
 const BATCH_INTERVAL = 12000;
 const LAST_FORUM_KEY = "simpcity_last_forum_request";
 const BATCH_KEY = "simpcity_last_extra_pages";
@@ -211,7 +211,7 @@ class DefaultExtension extends MProvider {
         // La build 135 mostra la verifica solo se riceve questo codice. La pagina
         // deve essere quella ufficiale, mai un indirizzo contenuto nella risposta.
         if (!this.onTv() && this.hasApi("login", 135) && this.hasApi("webview", 135)) {
-            verification = "NEEDS_USER_VERIFICATION " + BASE + "/login " + verification;
+            verification = "NEEDS_USER_VERIFICATION " + BASE + "/ " + verification;
         }
         async function send(path, body) {
             await self.waitForum();
@@ -370,7 +370,10 @@ class DefaultExtension extends MProvider {
     async page(path, form, redirected, referer) {
         var self = this, key = form ? "" : this.forumPath(path);
         if (key && this._pending[key]) return this._pending[key];
+        // Le richieste già in coda quando arriva il captcha non partono più.
+        var queued = Date.now();
         var task = this._queue.then(function () {
+            if (self._captchaAt && queued <= self._captchaAt && self._captchaError) throw self._captchaError;
             return self.requestForum(path, form, redirected, referer);
         });
         this._queue = task.then(function () {}, function () {});
@@ -391,6 +394,37 @@ class DefaultExtension extends MProvider {
         return new Error("SimpCity richiede l'accesso. Premi «Accesso», entra su SimpCity, poi torna indietro e riprova.");
     }
 
+    // Il captcha del forum arriva come redirect a /captcha?id=...: se l'app segue
+    // il redirect, la risposta finale è 200 e l'indirizzo finale è nella richiesta.
+    captchaTarget(res, html) {
+        var candidates = [];
+        var req = res && res.request;
+        if (req && req.url) candidates.push(String(req.url));
+        var location = this.headerOf(res, "location");
+        if (location) candidates.push(location.indexOf("/") === 0 ? BASE + location : location);
+        for (var c of candidates) {
+            var path = this.forumPath(c);
+            if (path.indexOf("/captcha") === 0) return BASE + path;
+        }
+        var text = String(html || "");
+        if (/\bdata-template=["']captcha["']/i.test(text) || /<form[^>]+action=["'][^"']*\/captcha/i.test(text) ||
+            /<title[^>]*>[^<]*captcha/i.test(text)) {
+            return "";
+        }
+        return null;
+    }
+
+    // Non cancella sessione né progressi: il captcha lo risolve Adam nella pagina dell'app.
+    captchaError(target, local) {
+        var url = target || (BASE + (local || "/"));
+        if (url.indexOf(BASE + "/") !== 0) url = BASE + "/";
+        var message = "SimpCity chiede di completare un captcha. Aprilo, completalo e poi riprova.";
+        if (!this.onTv() && this.hasApi("webview")) {
+            return new Error("NEEDS_USER_VERIFICATION " + url + " " + message);
+        }
+        return new Error(message);
+    }
+
     checkError() {
         this.clearSession();
         if (!this.onTv() && this.hasApi("webview")) {
@@ -398,6 +432,36 @@ class DefaultExtension extends MProvider {
         }
         var where = this.onTv() ? "«Accesso»" : "la WebView";
         return new Error("SimpCity richiede una verifica. Apri " + where + ", completala e poi riprova.");
+    }
+
+    // XenForo scrive data-logged-in sull'elemento <html>, con apici singoli o doppi.
+    loggedInPage(html) {
+        return /\bdata-logged-in\s*=\s*["']?true\b/i.test(String(html || ""));
+    }
+
+    // Solo una pagina di controllo riconoscibile è una verifica.
+    challengePage(res, html) {
+        var text = String(html || "");
+        if (/challenge/i.test(this.headerOf(res, "cf-mitigated"))) return true;
+        if (/ddos-guard|ddosguard|checking your browser|_cf_chl_opt|cf-browser-verification|challenge-platform/i.test(text)) return true;
+        if (/<title[^>]*>\s*(?:Just a moment|Attention Required)/i.test(text)) return true;
+        return /\bdata-template=["'](?:captcha|login_two_step)["']/i.test(text);
+    }
+
+    // Dice cosa è arrivato, senza cookie né indirizzi, per capire il problema.
+    unknownPageError(res, html, code) {
+        var text = String(html || "");
+        var title = ((text.match(/<title[^>]*>([^<]*)/i) || [])[1] || "").replace(/\s+/g, " ").trim().slice(0, 60);
+        var template = (text.match(/\bdata-template=["']([\w-]{1,40})["']/i) || [])[1] || "";
+        var type = this.headerOf(res, "content-type").split(";")[0].trim().slice(0, 40);
+        var parts = ["HTTP " + (code || 0)];
+        parts.push(text ? text.length + " caratteri" : "pagina vuota");
+        if (type) parts.push("tipo " + type);
+        if (title) parts.push("titolo \u00ab" + title + "\u00bb");
+        if (template) parts.push("modello " + template);
+        var error = new Error("SimpCity ha restituito una pagina non riconosciuta (" + parts.join(", ") + "). Riprova tra poco.");
+        error.status = code || 0;
+        return error;
     }
 
     forumPath(value) {
@@ -421,7 +485,7 @@ class DefaultExtension extends MProvider {
         return "";
     }
 
-    async requestForum(path, form, redirected, referer) {
+    async requestForum(path, form, redirected, referer, retried) {
         var local = this.forumPath(path);
         if (!local) throw new Error("Indirizzo del forum non valido.");
         await this.waitForum();
@@ -453,7 +517,11 @@ class DefaultExtension extends MProvider {
         var code = Number(res && (res.statusCode || res.status)) || 0;
         if (code >= 300 && code < 400) {
             var to = this.forumPath(this.headerOf(res, "location"));
-            if (to.indexOf("/captcha") === 0) throw this.checkError();
+            if (to.indexOf("/captcha") === 0) {
+                this._captchaAt = Date.now();
+                this._captchaError = this.captchaError(BASE + to, local);
+                throw this._captchaError;
+            }
             if (to.indexOf("/login") === 0) throw this.loginError();
             if (!redirected && to && to !== local && /^\/(?:search|whats-new|threads|forums|tags|watched)\//.test(to)) {
                 return this.requestForum(to, null, true);
@@ -475,8 +543,23 @@ class DefaultExtension extends MProvider {
             throw new Error("SimpCity non consente l'accesso a questa pagina.");
         }
         if (code >= 400) throw new Error("SimpCity ha risposto con errore " + code + ".");
-        if (!/\bdata-logged-in="true"/i.test(html)) {
-            throw this.checkError();
+        var captcha = code < 300 ? this.captchaTarget(res, html) : null;
+        if (captcha !== null) {
+            this._captchaAt = Date.now();
+            this._captchaError = this.captchaError(captcha, local);
+            throw this._captchaError;
+        }
+        if (!this.loggedInPage(html)) {
+            // Una risposta 2xx senza l'attributo non è per forza una verifica:
+            // può essere vuota o incompleta per un momento. Si riprova una volta.
+            if (!retried && !form) {
+                return this.requestForum(path, form, redirected, referer, true);
+            }
+            if (/\bdata-logged-in\s*=\s*["']?false/i.test(html) || /\bdata-template=["']login["']/i.test(html)) {
+                throw this.loginError();
+            }
+            if (this.challengePage(res, html)) throw this.checkError();
+            throw this.unknownPageError(res, html, code);
         }
         var doc = new Document(html);
         if (/\bdata-template="error"/i.test(html)) {
@@ -975,7 +1058,9 @@ class DefaultExtension extends MProvider {
 
     threadLimit() {
         // Include la prima pagina: nessuna scansione senza limite su telefono o TV.
-        return this.onTv() ? 4 : 6;
+        // Ridotto da 6 a 4 sul telefono: aprire più discussioni di fila faceva
+        // scattare il captcha del forum.
+        return this.onTv() ? 3 : 4;
     }
 
     recentThread(path) {
