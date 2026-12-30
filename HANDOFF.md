@@ -1,6 +1,6 @@
 # Passaggio di consegne del 30 dicembre 2026 — Mangayomi 139 ed estensioni
 
-Questa è una guida per continuare il lavoro che Adam ha fermato alle 11:19 (ora italiana) del 30 dicembre 2026. Racconta cosa vede Adam, perché vuole ogni modifica e cosa è emerso finora. Il modo di realizzarla resta una tua scelta: i nomi come \`episodesAutoContinue\`, \`autoContinue\`, \`nextDelayMs\` e \`isInLibrary\` sono **proposte**, non API presenti nella versione pubblicata. Se ne scegli altri, basta documentare quelli che usi e allineare app ed estensioni.
+Questa è una guida per continuare il lavoro che Adam ha fermato alle 11:19 (ora italiana) del 30 dicembre 2026. Racconta cosa vede Adam, perché vuole ogni modifica e cosa è emerso finora. Il modo di realizzarla resta una tua scelta: i nomi come `episodesAutoContinue`, `autoContinue`, `nextDelayMs` e `isInLibrary` sono **proposte**, non API presenti nella versione pubblicata. Se ne scegli altri, basta documentare quelli che usi e allineare app ed estensioni.
 
 Le righe del codice citate si riferiscono alla build 138. Quando un punto non è stato verificato sull'iPhone, è indicato.
 
@@ -18,18 +18,18 @@ Le righe del codice citate si riferiscono alla build 138. Quando un punto non è
 
 | Cosa | Stato pubblicato |
 |---|---|
-| App | [adam72881/mangayomi-adam](https://github.com/adam72881/mangayomi-adam), branch [\`cursor/source-cancel-runtime-137-bb24\`](https://github.com/adam72881/mangayomi-adam/tree/cursor/source-cancel-runtime-137-bb24), commit [\`69c32aa4\`](https://github.com/adam72881/mangayomi-adam/commit/69c32aa40a238eec6084fea491915192c7b35056) = build **138** (\`0.9.98+138\`). [PR #7](https://github.com/adam72881/mangayomi-adam/pull/7) aperta. Il branch \`main\` dell'app è indietro rispetto a questo, quindi conviene partire dal branch della PR #7. |
-| Distribuzione app | [adam72881/mangayomi-adam-releases](https://github.com/adam72881/mangayomi-adam-releases): ultima release [\`v0.9.98-138\`](https://github.com/adam72881/mangayomi-adam-releases/releases/tag/v0.9.98-138), con \`Mangayomi-0.9.98-138.ipa\`. In \`apps.json\` la prima voce è ancora la 138. |
-| SimpCity | [\`src/simpcity.js\`](https://github.com/adam72881/mangayomi-anime-extensions/blob/main/src/simpcity.js) **1.5.5**, commit [\`c851b8f\`](https://github.com/adam72881/mangayomi-anime-extensions/commit/c851b8f). |
-| Gofile | [\`src/gofile.js\`](https://github.com/adam72881/mangayomi-anime-extensions/blob/main/src/gofile.js) **2.8.4**, commit [\`43c2711\`](https://github.com/adam72881/mangayomi-anime-extensions/commit/43c2711). |
-| Iwara | [\`src/iwara.js\`](https://github.com/adam72881/mangayomi-anime-extensions/blob/main/src/iwara.js) **1.1.4**, commit [\`338acea\`](https://github.com/adam72881/mangayomi-anime-extensions/commit/338acea9afc2de7177960e1bc5807d69dfac37fe). **Non è stata provata sull'iPhone.** |
-| LiveCamRips | [\`src/livecamrips.js\`](https://github.com/adam72881/mangayomi-anime-extensions/blob/main/src/livecamrips.js) 1.4.1. |
-| Asian | [\`src/asian.js\`](https://github.com/adam72881/mangayomi-anime-extensions/blob/main/src/asian.js) 1.9.0. |
+| App | [adam72881/mangayomi-adam](https://github.com/adam72881/mangayomi-adam), branch [`cursor/source-cancel-runtime-137-bb24`](https://github.com/adam72881/mangayomi-adam/tree/cursor/source-cancel-runtime-137-bb24), commit [`69c32aa4`](https://github.com/adam72881/mangayomi-adam/commit/69c32aa40a238eec6084fea491915192c7b35056) = build **138** (`0.9.98+138`). [PR #7](https://github.com/adam72881/mangayomi-adam/pull/7) aperta. Il branch `main` dell'app è indietro rispetto a questo, quindi conviene partire dal branch della PR #7. |
+| Distribuzione app | [adam72881/mangayomi-adam-releases](https://github.com/adam72881/mangayomi-adam-releases): ultima release [`v0.9.98-138`](https://github.com/adam72881/mangayomi-adam-releases/releases/tag/v0.9.98-138), con `Mangayomi-0.9.98-138.ipa`. In `apps.json` la prima voce è ancora la 138. |
+| SimpCity | [`src/simpcity.js`](https://github.com/adam72881/mangayomi-anime-extensions/blob/main/src/simpcity.js) **1.5.5**, commit [`c851b8f`](https://github.com/adam72881/mangayomi-anime-extensions/commit/c851b8f). |
+| Gofile | [`src/gofile.js`](https://github.com/adam72881/mangayomi-anime-extensions/blob/main/src/gofile.js) **2.8.4**, commit [`43c2711`](https://github.com/adam72881/mangayomi-anime-extensions/commit/43c2711). |
+| Iwara | [`src/iwara.js`](https://github.com/adam72881/mangayomi-anime-extensions/blob/main/src/iwara.js) **1.1.4**, commit [`338acea`](https://github.com/adam72881/mangayomi-anime-extensions/commit/338acea9afc2de7177960e1bc5807d69dfac37fe). **Non è stata provata sull'iPhone.** |
+| LiveCamRips | [`src/livecamrips.js`](https://github.com/adam72881/mangayomi-anime-extensions/blob/main/src/livecamrips.js) 1.4.1. |
+| Asian | [`src/asian.js`](https://github.com/adam72881/mangayomi-anime-extensions/blob/main/src/asian.js) 1.9.0. |
 
-Del lavoro sulla **139 non è stato caricato nulla su GitHub**: al momento della consegna tutti i branch dell'app erano fermi a commit precedenti e non esiste una release 139. Anche SimpCity su \`main\` è ancora la 1.5.5.
+Del lavoro sulla **139 non è stato caricato nulla su GitHub**: al momento della consegna tutti i branch dell'app erano fermi a commit precedenti e non esiste una release 139. Anche SimpCity su `main` è ancora la 1.5.5.
 
 - **SimpCity 1.5.5** riconosce il captcha del forum anche dopo un redirect e apre l'avviso «Verifica richiesta dal sito», che porta direttamente alla pagina del captcha. Prima l'avviso apriva la pagina di accesso, dove Adam risultava già collegato. Come misura provvisoria, sul telefono l'apertura di una discussione legge al massimo 4 pagine (3 sulla TV) e lascia almeno 2 secondi tra le richieste al forum. Alla pubblicazione tutti i 174 test risultavano superati; non risulta una conferma dall'iPhone.
-- **Gofile 2.8.4** corregge un caso a parte: un album Bunkr conteneva solo foto, e Gofile, non trovando video, pensava che Bunkr fosse bloccato e riprovava a lungo. Ora dice subito che l'album non contiene video. Non sembra un problema di connessione: \`bunkr.si\` rispondeva dal telefono dentro SimpCity.
+- **Gofile 2.8.4** corregge un caso a parte: un album Bunkr conteneva solo foto, e Gofile, non trovando video, pensava che Bunkr fosse bloccato e riprovava a lungo. Ora dice subito che l'album non contiene video. Non sembra un problema di connessione: `bunkr.si` rispondeva dal telefono dentro SimpCity.
 - **SimpCity 1.5.4** aveva tolto dalla home la sezione «Da completare», perché occupava gran parte dello schermo. I progressi erano rimasti salvati. Adam non vuole rivedere quella sezione.
 
 ### Lavoro rimasto incompiuto
@@ -38,18 +38,18 @@ Il lavoro interrotto sulla 139 aveva iniziato a preparare modifiche per Cloudfla
 
 Aveva eseguito prove intermedie, soltanto automatizzate:
 - l'analisi statica e alcuni gruppi di test mirati erano passati durante il lavoro (per esempio 40 test su player e verifica, poi 45 test su elenchi, libreria e caricamento);
-- nella suite completa, \`test/services/chapter_download_completion_test.dart\` falliva con «the cover was not replaced», anche ripetendo il test. Sembrava un test instabile già presente, ma non è stato dimostrato. Era comparso anche un errore di chiusura di QuickJS in \`extension_filter_payload_test\`, ed era sembrato bloccato un test di ripristino;
+- nella suite completa, `test/services/chapter_download_completion_test.dart` falliva con «the cover was not replaced», anche ripetendo il test. Sembrava un test instabile già presente, ma non è stato dimostrato. Era comparso anche un errore di chiusura di QuickJS in `extension_filter_payload_test`, ed era sembrato bloccato un test di ripristino;
 - nulla è stato provato su un iPhone o su un simulatore iOS, perché l'ambiente era Linux;
-- se introduci un nuovo interceptor HTTP, nota che un tentativo precedente faceva fallire i test perché \`InterceptedClient.send\` esegue un cast a \`StreamedResponse\`: restituire il tipo di risposta coerente con quella ricevuta aveva risolto quel problema.
+- se introduci un nuovo interceptor HTTP, nota che un tentativo precedente faceva fallire i test perché `InterceptedClient.send` esegue un cast a `StreamedResponse`: restituire il tipo di risposta coerente con quella ricevuta aveva risolto quel problema.
 
-Per SimpCity esiste il branch [**\`bozza-simpcity-1.5.6\`**](https://github.com/adam72881/mangayomi-anime-extensions/tree/bozza-simpcity-1.5.6): è una **bozza incompleta e non verificata**, basata sulla 1.5.5. Contiene una prima versione della pulizia della Discussione, l'ordine dal più recente, un \`getEpisodes\` con cursore autonomo e un messaggio che indica quanti secondi aspettare prima di aggiornare. La versione del file non è ancora stata aumentata. La bozza **non distingue le discussioni salvate in libreria**, e il primo caricamento senza cursore rilegge la pagina 1 e le pagine più recenti. Se il forum risponde 404 o 422 segna quella pagina come letta. Puoi riusarla, modificarla o ripartire da zero.
+Per SimpCity esiste il branch [**`bozza-simpcity-1.5.6`**](https://github.com/adam72881/mangayomi-anime-extensions/tree/bozza-simpcity-1.5.6): è una **bozza incompleta e non verificata**, basata sulla 1.5.5. Contiene una prima versione della pulizia della Discussione, l'ordine dal più recente, un `getEpisodes` con cursore autonomo e un messaggio che indica quanti secondi aspettare prima di aggiornare. La versione del file non è ancora stata aumentata. La bozza **non distingue le discussioni salvate in libreria**, e il primo caricamento senza cursore rilegge la pagina 1 e le pagine più recenti. Se il forum risponde 404 o 422 segna quella pagina come letta. Puoi riusarla, modificarla o ripartire da zero.
 
 ### Pubblicazione futura
 
-- Per l'app la versione prevista è \`0.9.98+139\`. Il workflow \`.github/workflows/ios-unsigned-ipa.yml\` costruisce l'IPA: parte anche con un push su \`cursor/source-cancel-runtime-137-bb24\` (salvo modifiche solo in \`docs/**\`) e si può avviare manualmente con l'opzione \`publish\`. La compilazione richiede circa 40–45 minuti, quindi conviene farne una sola alla fine, dopo aver controllato le modifiche.
-- La release va pubblicata in \`adam72881/mangayomi-adam-releases\` come \`v0.9.98-N\`, con file \`Mangayomi-0.9.98-N.ipa\`, mettendo la nuova voce **per prima** in \`apps.json\`. È da lì che Adam aggiorna con SideInstaller. Mantieni lo stesso nome e lo stesso bundle id, così l'app si installa sopra quella esistente senza perdere i dati.
-- Per le estensioni, le versioni si aggiornano sia nel file in \`src/\` sia in \`anime_index.json\`. Adam le aggiorna dalla schermata Estensioni. I file raw di GitHub possono restare in cache per circa 5 minuti.
-- Il contratto tra app ed estensioni è descritto in \`docs/extension-hooks.md\` nel repository dell'app (la Discussione è nella sezione 16). Se cambi qualcosa, aggiornare anche quel documento aiuta a mantenere allineate le due parti.
+- Per l'app la versione prevista è `0.9.98+139`. Il workflow `.github/workflows/ios-unsigned-ipa.yml` costruisce l'IPA: parte anche con un push su `cursor/source-cancel-runtime-137-bb24` (salvo modifiche solo in `docs/**`) e si può avviare manualmente con l'opzione `publish`. La compilazione richiede circa 40–45 minuti, quindi conviene farne una sola alla fine, dopo aver controllato le modifiche.
+- La release va pubblicata in `adam72881/mangayomi-adam-releases` come `v0.9.98-N`, con file `Mangayomi-0.9.98-N.ipa`, mettendo la nuova voce **per prima** in `apps.json`. È da lì che Adam aggiorna con SideInstaller. Mantieni lo stesso nome e lo stesso bundle id, così l'app si installa sopra quella esistente senza perdere i dati.
+- Per le estensioni, le versioni si aggiornano sia nel file in `src/` sia in `anime_index.json`. Adam le aggiorna dalla schermata Estensioni. I file raw di GitHub possono restare in cache per circa 5 minuti.
+- Il contratto tra app ed estensioni è descritto in `docs/extension-hooks.md` nel repository dell'app (la Discussione è nella sezione 16). Se cambi qualcosa, aggiornare anche quel documento aiuta a mantenere allineate le due parti.
 
 ## Preferenze di Adam
 
@@ -74,34 +74,34 @@ Una priorità naturale è Cloudflare insieme alla scheda Filtro, perché oggi im
 ## A1. Cloudflare: LiveCamRips e Iwara
 
 ### Cosa vede Adam
-In LiveCamRips, scheda Popolare (\`https://livecamrips.to/models\`), compare:
+In LiveCamRips, scheda Popolare (`https://livecamrips.to/models`), compare:
 
-\`\`\`text
+```text
 LiveCamRips: il sito richiede una verifica nel browser. at requestError (<eval>:136:41) at request (<eval>:200:36)
-\`\`\`
+```
 
-Anche Iwara, che legge i dati da \`api.iwara.tv\`, resta bloccato. La correzione inclusa nella 138 non ha risolto il problema sull'iPhone.
+Anche Iwara, che legge i dati da `api.iwara.tv`, resta bloccato. La correzione inclusa nella 138 non ha risolto il problema sull'iPhone.
 
 ### Cosa è stato verificato
-- Il sito mostra un normale controllo automatico di Cloudflare («Just a moment...», intestazione \`cf-mitigated: challenge\`, tipo \`managed\`). Non riguarda la verifica dell'età, che non c'entra con questo lavoro.
+- Il sito mostra un normale controllo automatico di Cloudflare («Just a moment...», intestazione `cf-mitigated: challenge`, tipo `managed`). Non riguarda la verifica dell'età, che non c'entra con questo lavoro.
 - Da un computer di prova, con lo stesso User-Agent iPhone usato dall'estensione, **curl** ha ricevuto la pagina vera (200), mentre **Node fetch** ha ricevuto 403 con la pagina di controllo. Il sito quindi distingue i client anche dal modo in cui stabiliscono la connessione TLS.
-- Il percorso nella 138 è stato seguito leggendo il codice: LiveCamRips chiama \`this.client.get(url, headers, 15000, { retry: false })\`. In \`lib/eval/javascript/http.dart\` (\`_sendHttp\`, dalla riga 665) \`retry:false\` disattiva solo le ripetizioni dopo timeout, 429 o 5xx. \`lib/services/http/m_client.dart\` collega sempre \`ResolveCloudFlareChallenge\`, indipendentemente da \`hasCloudflare\` nell'indice. Il worker riceve la porta del risolutore da \`lib/services/isolate_service.dart\`.
-- Il risolutore apre una \`HeadlessInAppWebView\` nascosta, aspetta fino a 15 secondi e salva cookie e User-Agent; la 138 consente un tentativo e una ripetizione. Se anche la ripetizione riceve il controllo, viene generato \`CloudflareChallengeException\` (\`m_client.dart\`, riga 578), che l'estensione trasforma nel messaggio visto da Adam. Estendere soltanto il timeout non risolverebbe il problema. Nell'estensione LiveCamRips non è stato trovato un difetto.
+- Il percorso nella 138 è stato seguito leggendo il codice: LiveCamRips chiama `this.client.get(url, headers, 15000, { retry: false })`. In `lib/eval/javascript/http.dart` (`_sendHttp`, dalla riga 665) `retry:false` disattiva solo le ripetizioni dopo timeout, 429 o 5xx. `lib/services/http/m_client.dart` collega sempre `ResolveCloudFlareChallenge`, indipendentemente da `hasCloudflare` nell'indice. Il worker riceve la porta del risolutore da `lib/services/isolate_service.dart`.
+- Il risolutore apre una `HeadlessInAppWebView` nascosta, aspetta fino a 15 secondi e salva cookie e User-Agent; la 138 consente un tentativo e una ripetizione. Se anche la ripetizione riceve il controllo, viene generato `CloudflareChallengeException` (`m_client.dart`, riga 578), che l'estensione trasforma nel messaggio visto da Adam. Estendere soltanto il timeout non risolverebbe il problema. Nell'estensione LiveCamRips non è stato trovato un difetto.
 - I test della 138 coprivano solo singoli pezzi simulati e non eseguivano l'intero risolutore.
 
 ### Cause possibili, nessuna confermata sull'iPhone
-1. **Cookie vecchio scambiato per una verifica riuscita (probabile).** \`hasClearanceCookie\` (\`m_client.dart\`, riga 966) basta che esista un qualsiasi \`cf_clearance\`. iOS conserva anche quelli vecchi o non più validi, quindi l'app può chiudere subito il controllo e riprovare con un cookie inutile.
-2. **Un solo User-Agent per tutti i siti (probabile).** \`cookieJar.cloudflareUserAgent\` è globale. \`applyStoredRequestHeaders\` (\`m_client.dart\`, righe 323 e 444) lo usa per ogni sito che ha un cookie di verifica, anche se quel valore proviene da un altro sito.
-3. **Differenza tra WebView e client HTTP (ipotesi).** Il client \`rhttp\` dell'app non si presenta come il browser di iOS. Cloudflare potrebbe rifiutare, se usato da \`rhttp\`, un cookie ottenuto dentro WKWebView.
-4. **Tempo insufficiente (meno probabile per questo messaggio).** Il risolutore e la richiesta hanno entrambi circa 15 secondi; \`sendAllowingCloudflareSolve\` (\`http.dart\`, riga 608) aggiunge 20 secondi solo se il controllo risulta ancora attivo allo scadere del timeout.
+1. **Cookie vecchio scambiato per una verifica riuscita (probabile).** `hasClearanceCookie` (`m_client.dart`, riga 966) basta che esista un qualsiasi `cf_clearance`. iOS conserva anche quelli vecchi o non più validi, quindi l'app può chiudere subito il controllo e riprovare con un cookie inutile.
+2. **Un solo User-Agent per tutti i siti (probabile).** `cookieJar.cloudflareUserAgent` è globale. `applyStoredRequestHeaders` (`m_client.dart`, righe 323 e 444) lo usa per ogni sito che ha un cookie di verifica, anche se quel valore proviene da un altro sito.
+3. **Differenza tra WebView e client HTTP (ipotesi).** Il client `rhttp` dell'app non si presenta come il browser di iOS. Cloudflare potrebbe rifiutare, se usato da `rhttp`, un cookie ottenuto dentro WKWebView.
+4. **Tempo insufficiente (meno probabile per questo messaggio).** Il risolutore e la richiesta hanno entrambi circa 15 secondi; `sendAllowingCloudflareSolve` (`http.dart`, riga 608) aggiunge 20 secondi solo se il controllo risulta ancora attivo allo scadere del timeout.
 
 ### Risultato desiderato
 Adam vuole che LiveCamRips, Iwara e le altre estensioni si aprano da sole, con una soluzione comune nell'app e senza mostrare il browser. Le idee emerse sono:
 - considerare superato il controllo solo quando c'è un risultato nuovo e la pagina non è più quella di verifica, scartando prima un eventuale cookie vecchio;
 - ricordare l'User-Agent separatamente per dominio, usando per la verifica quello nativo della WebView iOS e riusando lo stesso nella ripetizione;
-- se il client HTTP continua a ricevere il controllo, leggere la risposta attraverso la stessa WebView nascosta e restituirla all'estensione come una normale risposta (stato, intestazioni, corpo). Per una pagina HTML serve il documento reale; per le API JSON, come \`api.iwara.tv\`, serve il JSON originale con il content-type corretto, conservando le intestazioni necessarie all'estensione (Iwara usa \`X-Version\`). Una pagina di controllo non dovrebbe mai arrivare all'estensione come se fosse un risultato valido;
+- se il client HTTP continua a ricevere il controllo, leggere la risposta attraverso la stessa WebView nascosta e restituirla all'estensione come una normale risposta (stato, intestazioni, corpo). Per una pagina HTML serve il documento reale; per le API JSON, come `api.iwara.tv`, serve il JSON originale con il content-type corretto, conservando le intestazioni necessarie all'estensione (Iwara usa `X-Version`). Una pagina di controllo non dovrebbe mai arrivare all'estensione come se fosse un risultato valido;
 - riutilizzare la WebView e ricordare per un po' quali host ne hanno bisogno, per non rallentare ogni richiesta; dare tempo sufficiente alla richiesta mentre il controllo è in corso;
-- aggiungere a «Registro estensione» (\`lib/modules/browse/extension/extension_log_screen.dart\`) i passaggi del controllo: rilevamento, avvio, cookie vecchio o nuovo, User-Agent, esito della ripetizione, percorso alternativo e motivo dell'errore, **senza registrare i valori dei cookie**. Oggi quel registro mostra solo righe HTTP come \`GET <url> -> 403\` e gli errori JavaScript.
+- aggiungere a «Registro estensione» (`lib/modules/browse/extension/extension_log_screen.dart`) i passaggi del controllo: rilevamento, avvio, cookie vecchio o nuovo, User-Agent, esito della ripetizione, percorso alternativo e motivo dell'errore, **senza registrare i valori dei cookie**. Oggi quel registro mostra solo righe HTTP come `GET <url> -> 403` e gli errori JavaScript.
 
 Un test utile farebbe partire una richiesta da un'estensione JavaScript dentro un worker e coprirebbe un cookie vecchio, un User-Agent di un altro dominio e il caso in cui solo la WebView riceve la pagina. La prova decisiva resta comunque LiveCamRips e Iwara sull'iPhone di Adam.
 
@@ -113,42 +113,42 @@ Un test utile farebbe partire una richiesta da un'estensione JavaScript dentro u
 L'ha notato prima in Asian, poi in Gofile, e ha confermato che succede su **tutte le estensioni**. A volte la pagina mostra i riquadri grigi di caricamento e rimane così. È un problema dell'app, con priorità alta.
 
 ### Cosa è emerso dalla lettura del codice
-1. \`lib/modules/manga/home/manga_home_screen.dart\`, righe 755–778: applicando i filtri l'app aspetta \`saveSourceFilters\` (riga 769, che passa dalla coda di scrittura del database) prima di chiamare \`ref.refresh\` (riga 771). Con la stessa lista modificata sul posto, i vecchi risultati restano visibili fino alla fine del salvataggio. Con una lista nuova parte una ricerca, poi il refresh la annulla e ne avvia un'altra: **due ricerche per ogni «Applica» sono state riprodotte**.
-2. \`lib/services/isolate_cancel.dart\`, righe 137–156: se una ricerca parte tramite \`ref.refresh\` prima che qualcuno la osservi, viene registrata come non osservata e non viene mai annullata. Questo riguarda anche la paginazione (\`manga_home_screen.dart\`, righe 108–155 e 326–332).
-3. \`lib/eval/javascript/http.dart\`, righe 32–56 e 699–722: una GET annullata senza \`requestId\` viene ritentata. Il chiamante può restare in attesa e le chiamate superate occupano i 4 worker (\`lib/services/isolate_service.dart\`, righe 343–381 e 541–556). Un worker annullato resta occupato fino alla fine della chiamata o ai 3 secondi di attesa prima del riavvio; anche le copertine caricate in secondo piano usano dei worker.
-4. \`manga_home_screen.dart\`, righe 190–216 e 726–730: ogni cambio di filtro avvia dopo 250 ms un runtime per \`getFilterListContext\`. Il timer non viene annullato applicando i filtri o chiudendo il pannello, e una risposta ormai vecchia può sostituire la lista.
-5. \`lib/services/http/m_client.dart\`, righe 154–157, 292–299, 318 e 334: ogni richiesta rilegge il file dei cookie e l'archivio sicuro; ogni \`Set-Cookie\` riscrive il file e le impostazioni. Anche \`source_login_store\` legge la sessione dall'archivio sicuro a ogni richiesta. In \`http.dart\`, righe 68–90, ogni chiamata crea un client \`rhttp\` dedicato e perde il riuso delle connessioni.
+1. `lib/modules/manga/home/manga_home_screen.dart`, righe 755–778: applicando i filtri l'app aspetta `saveSourceFilters` (riga 769, che passa dalla coda di scrittura del database) prima di chiamare `ref.refresh` (riga 771). Con la stessa lista modificata sul posto, i vecchi risultati restano visibili fino alla fine del salvataggio. Con una lista nuova parte una ricerca, poi il refresh la annulla e ne avvia un'altra: **due ricerche per ogni «Applica» sono state riprodotte**.
+2. `lib/services/isolate_cancel.dart`, righe 137–156: se una ricerca parte tramite `ref.refresh` prima che qualcuno la osservi, viene registrata come non osservata e non viene mai annullata. Questo riguarda anche la paginazione (`manga_home_screen.dart`, righe 108–155 e 326–332).
+3. `lib/eval/javascript/http.dart`, righe 32–56 e 699–722: una GET annullata senza `requestId` viene ritentata. Il chiamante può restare in attesa e le chiamate superate occupano i 4 worker (`lib/services/isolate_service.dart`, righe 343–381 e 541–556). Un worker annullato resta occupato fino alla fine della chiamata o ai 3 secondi di attesa prima del riavvio; anche le copertine caricate in secondo piano usano dei worker.
+4. `manga_home_screen.dart`, righe 190–216 e 726–730: ogni cambio di filtro avvia dopo 250 ms un runtime per `getFilterListContext`. Il timer non viene annullato applicando i filtri o chiudendo il pannello, e una risposta ormai vecchia può sostituire la lista.
+5. `lib/services/http/m_client.dart`, righe 154–157, 292–299, 318 e 334: ogni richiesta rilegge il file dei cookie e l'archivio sicuro; ogni `Set-Cookie` riscrive il file e le impostazioni. Anche `source_login_store` legge la sessione dall'archivio sicuro a ogni richiesta. In `http.dart`, righe 68–90, ogni chiamata crea un client `rhttp` dedicato e perde il riuso delle connessioni.
 
-Restano alcune ipotesi sul motivo per cui la schermata sembra congelata proprio per vari secondi: una chiamata sincrona a \`getFilterList\` nell'isolate principale, dati vecchi che riempiono di nuovo la lista, oppure il provider di ricerca rimasto in stato di caricamento (la vista legge \`_getManga!.isLoading\`). La cancellazione riprodotta e le altre letture del codice sono indizi, ma il blocco completo non è stato riprodotto sull'iPhone.
+Restano alcune ipotesi sul motivo per cui la schermata sembra congelata proprio per vari secondi: una chiamata sincrona a `getFilterList` nell'isolate principale, dati vecchi che riempiono di nuovo la lista, oppure il provider di ricerca rimasto in stato di caricamento (la vista legge `_getManga!.isLoading`). La cancellazione riprodotta e le altre letture del codice sono indizi, ma il blocco completo non è stato riprodotto sull'iPhone.
 
 ### Risultato desiderato
 Appena Adam applica un filtro, la pagina mostra subito il caricamento. Le richieste superate si annullano davvero e liberano i worker. La schermata termina sempre con i risultati oppure con un errore e il pulsante «Riprova», per esempio dopo 30–45 secondi, con tempo aggiuntivo se è in corso un controllo Cloudflare.
 
-Sarebbe utile avviare una sola ricerca, salvare i filtri senza bloccare l'interfaccia, aprire subito il pannello dei filtri con l'elenco disponibile e ignorare le risposte vecchie. Rileggere e salvare i cookie solo quando cambiano, e riusare le connessioni se è possibile mantenere l'annullamento delle singole richieste, ridurrebbe il lavoro inutile. La 138 ha introdotto \`keepSourceCallAlive\` perché prima l'apertura di una scheda annullava le chiamate: le nuove cancellazioni dovrebbero riguardare solo le richieste superate, senza far tornare l'errore «Source call cancelled». Riutilizzare interi runtime JavaScript era stato considerato troppo rischioso per questa build. Un test della schermata o di integrazione aiuterebbe a controllare il comportamento.
+Sarebbe utile avviare una sola ricerca, salvare i filtri senza bloccare l'interfaccia, aprire subito il pannello dei filtri con l'elenco disponibile e ignorare le risposte vecchie. Rileggere e salvare i cookie solo quando cambiano, e riusare le connessioni se è possibile mantenere l'annullamento delle singole richieste, ridurrebbe il lavoro inutile. La 138 ha introdotto `keepSourceCallAlive` perché prima l'apertura di una scheda annullava le chiamate: le nuove cancellazioni dovrebbero riguardare solo le richieste superate, senza far tornare l'errore «Source call cancelled». Riutilizzare interi runtime JavaScript era stato considerato troppo rischioso per questa build. Un test della schermata o di integrazione aiuterebbe a controllare il comportamento.
 
 ## A3. Discussione — grafica e navigazione (punti 6–8)
 
-Adam trova confusa la scheda Discussione di SimpCity. Il codice è in \`lib/modules/manga/detail/forum/\` (\`forum_discussion_controller.dart\`, \`forum_discussion_view.dart\`, \`forum_post_card.dart\`, \`forum_post_blocks.dart\`) e il modello in \`lib/eval/model/m_forum_post.dart\`.
+Adam trova confusa la scheda Discussione di SimpCity. Il codice è in `lib/modules/manga/detail/forum/` (`forum_discussion_controller.dart`, `forum_discussion_view.dart`, `forum_post_card.dart`, `forum_post_blocks.dart`) e il modello in `lib/eval/model/m_forum_post.dart`.
 
 6. **Messaggi separati.** Ogni messaggio in una scheda propria, con sfondo opaco: oggi la copertina sfocata traspare sotto il testo. Autore in grassetto, avatar oppure un cerchio con l'iniziale, spazi compatti.
-7. **Anteprime dei video.** Ogni video appare come un riquadro con la miniatura (\`thumbnailUrl\`), il simbolo di riproduzione e il titolo; senza miniatura, un riquadro sostitutivo pulito. Più video nello stesso messaggio vanno in una griglia compatta. Il video dovrebbe aprirsi anche se non è ancora stato caricato nella scheda Video, per esempio chiamando \`getVideoList\` con il suo URL.
+7. **Anteprime dei video.** Ogni video appare come un riquadro con la miniatura (`thumbnailUrl`), il simbolo di riproduzione e il titolo; senza miniatura, un riquadro sostitutivo pulito. Più video nello stesso messaggio vanno in una griglia compatta. Il video dovrebbe aprirsi anche se non è ancora stato caricato nella scheda Video, per esempio chiamando `getVideoList` con il suo URL.
 8. **Barra compatta in alto.** Pagina precedente e successiva, «Pagina X di Y», tocco per saltare a una pagina, traduzione dell'intera pagina e interruttore «Solo con video». Deve restare piccola.
 
 Altri dettagli utili:
 - mostrare le date numeriche (secondi o millisecondi) come date italiane leggibili;
-- durante la traduzione conservare i blocchi video e i collegamenti senza duplicare il testo: ora \`plainText\` unisce \`text\` e il testo dei blocchi;
-- accettare anche i campi usati dalle versioni precedenti, come \`originalUrl\`, \`pagesTotal\` e \`block.episode.url\`, \`block.episode.name\`, \`block.episode.thumbnailUrl\`.
+- durante la traduzione conservare i blocchi video e i collegamenti senza duplicare il testo: ora `plainText` unisce `text` e il testo dei blocchi;
+- accettare anche i campi usati dalle versioni precedenti, come `originalUrl`, `pagesTotal` e `block.episode.url`, `block.episode.name`, `block.episode.thumbnailUrl`.
 
-Il contratto esistente usa: messaggio \`{id, author, avatar, date, text, url, blocks}\`; blocco \`{type, text, url, author, title, thumbnailUrl, blocks}\` con tipi \`text|quote|image|video|link|spoiler|embed\`; pagina \`{posts, hasNextPage, cursor, page, totalPages}\`.
+Il contratto esistente usa: messaggio `{id, author, avatar, date, text, url, blocks}`; blocco `{type, text, url, author, title, thumbnailUrl, blocks}` con tipi `text|quote|image|video|link|spoiler|embed`; pagina `{posts, hasNextPage, cursor, page, totalPages}`.
 
 ### Paginazione della Discussione
-La 138 carica la pagina successiva come \`_page + 1\`. Con i messaggi più recenti per primi i numeri di pagina diminuiscono, quindi la 139 dovrebbe seguire il cursore. Una convenzione possibile: la prima chiamata (pagina 1, cursore vuoto) restituisce l'ultima pagina del forum; ogni caricamento successivo segue \`cursor\`; un salto esplicito passa il numero scelto con un cursore riconoscibile, per esempio \`goto\`, per distinguere il salto alla pagina 1 dall'apertura iniziale. Se una pagina resta vuota dopo la pulizia ma \`hasNextPage\` è vero, il caricamento dovrebbe continuare. Per la cache, è meglio usare la pagina restituita o il cursore, così un salto non mostra la pagina sbagliata.
+La 138 carica la pagina successiva come `_page + 1`. Con i messaggi più recenti per primi i numeri di pagina diminuiscono, quindi la 139 dovrebbe seguire il cursore. Una convenzione possibile: la prima chiamata (pagina 1, cursore vuoto) restituisce l'ultima pagina del forum; ogni caricamento successivo segue `cursor`; un salto esplicito passa il numero scelto con un cursore riconoscibile, per esempio `goto`, per distinguere il salto alla pagina 1 dall'apertura iniziale. Se una pagina resta vuota dopo la pulizia ma `hasNextPage` è vero, il caricamento dovrebbe continuare. Per la cache, è meglio usare la pagina restituita o il cursore, così un salto non mostra la pagina sbagliata.
 
 ## A4. Durata dei video mostrata in millisecondi
 
-Dopo aver riprodotto un video, nell'elenco di SimpCity la durata compare come «30021» o «60021», mentre i video mai aperti mostrano per esempio «0:22». L'estensione invia durate nel formato minuti:secondi. È il player che salva \`ep.duration = totalDuration.inMilliseconds.toString()\`, e \`lib/modules/manga/detail/widgets/episode_cover_card.dart\` (righe 129 e 255) stampa \`chapter.duration\` così com'è.
+Dopo aver riprodotto un video, nell'elenco di SimpCity la durata compare come «30021» o «60021», mentre i video mai aperti mostrano per esempio «0:22». L'estensione invia durate nel formato minuti:secondi. È il player che salva `ep.duration = totalDuration.inMilliseconds.toString()`, e `lib/modules/manga/detail/widgets/episode_cover_card.dart` (righe 129 e 255) stampa `chapter.duration` così com'è.
 
-Adam dovrebbe vedere sempre «0:30», «1:00» o \`h:mm:ss\`, anche per i valori già salvati e in ogni punto in cui compare la durata. Testi come «24 min» dovrebbero restare invariati. \`parseEpisodeDurationMs\` in \`lib/modules/manga/detail/episode_watch_progress.dart\` dovrebbe continuare a interpretare questi valori in modo coerente.
+Adam dovrebbe vedere sempre «0:30», «1:00» o `h:mm:ss`, anche per i valori già salvati e in ogni punto in cui compare la durata. Testi come «24 min» dovrebbero restare invariati. `parseEpisodeDurationMs` in `lib/modules/manga/detail/episode_watch_progress.dart` dovrebbe continuare a interpretare questi valori in modo coerente.
 
 ## A5. Caricamento automatico delle pagine successive
 
@@ -158,20 +158,20 @@ Adam in una discussione vedeva «6 video · 6/174 pagine — Elenco parziale. Ag
 
 Quindi, finita una pagina, l'app carica la successiva, **soltanto mentre Adam è dentro quella scheda**.
 
-Una possibilità è che il risultato di \`getEpisodes\` contenga un campo facoltativo \`autoContinue: true\` e un'attesa facoltativa \`nextDelayMs\`, con una capacità annunciata alle estensioni, per esempio \`episodesAutoContinue\` in \`mangayomi.has\`. Si era pensato a un'attesa predefinita di 1500 ms, limitata tra 0 e 60 secondi.
+Una possibilità è che il risultato di `getEpisodes` contenga un campo facoltativo `autoContinue: true` e un'attesa facoltativa `nextDelayMs`, con una capacità annunciata alle estensioni, per esempio `episodesAutoContinue` in `mangayomi.has`. Si era pensato a un'attesa predefinita di 1500 ms, limitata tra 0 e 60 secondi.
 
 Comportamento desiderato:
-- una chiamata alla volta finché \`hasNextPage\` è vero, solo con quella scheda aperta e l'app in primo piano;
+- una chiamata alla volta finché `hasNextPage` è vero, solo con quella scheda aperta e l'app in primo piano;
 - pausa quando il player o un'altra schermata copre la scheda, ripresa al ritorno, arresto quando Adam esce;
 - nessun caricamento automatico in background o durante gli aggiornamenti della libreria;
 - rispetto dei comandi esistenti «Pausa» e «Riprendi»;
 - arresto in caso di errore, mostrando «Riprova», senza ripetere all'infinito; se serve una verifica, mostrarla e poi continuare;
 - continuare anche dopo una pagina vuota se restano altre pagine;
 - avanzamento compatto, per esempio «Caricamento 12/174»;
-- posizione di scorrimento stabile quando si aggiungono video, mantenendo l'ordine dal più recente tramite \`dateUpload\`;
-- controllare che tirando verso il basso la scheda si richiedano davvero nuovi dati a \`getDetail\` e \`getEpisodes\`.
+- posizione di scorrimento stabile quando si aggiungono video, mantenendo l'ordine dal più recente tramite `dateUpload`;
+- controllare che tirando verso il basso la scheda si richiedano davvero nuovi dati a `getDetail` e `getEpisodes`.
 
-La firma esistente di \`getEpisodes\` usa argomenti posizionali **\`(url, page, cursor)\`**: cambiarla in un oggetto romperebbe le estensioni esistenti. Secondo la lettura fatta durante il lavoro interrotto, se \`getEpisodes\` restituisce \`null\` l'app usa i video forniti da \`getDetail\`; conviene ricontrollarlo prima di basarsi su questo comportamento.
+La firma esistente di `getEpisodes` usa argomenti posizionali **`(url, page, cursor)`**: cambiarla in un oggetto romperebbe le estensioni esistenti. Secondo la lettura fatta durante il lavoro interrotto, se `getEpisodes` restituisce `null` l'app usa i video forniti da `getDetail`; conviene ricontrollarlo prima di basarsi su questo comportamento.
 
 ## A6. Conservare le pagine delle discussioni salvate in libreria
 
@@ -180,45 +180,45 @@ Riapprendo una discussione salvata nella home della libreria (11 pagine su 20, 5
 > Intendo che vabene per un'ora ma sulla home libreria devono restare
 
 - **Discussioni normali, non in libreria:** resta il comportamento attuale. SimpCity conserva i progressi per **un'ora**.
-- **Solo le voci salvate in libreria:** video caricati, cursore e avanzamento (\`pagesDone\`, \`pagesTotal\`) restano salvati anche dopo ore o dopo il riavvio dell'app. Alla riapertura l'app mostra subito ciò che aveva, controlla se ci sono video nuovi e continua dalle pagine mancanti, senza rileggere quelle già lette.
+- **Solo le voci salvate in libreria:** video caricati, cursore e avanzamento (`pagesDone`, `pagesTotal`) restano salvati anche dopo ore o dopo il riavvio dell'app. Alla riapertura l'app mostra subito ciò che aveva, controlla se ci sono video nuovi e continua dalle pagine mancanti, senza rileggere quelle già lette.
 
-Stato attuale: \`EpisodePageStore\` in \`lib/services/episode_page_store.dart\` salva già in parte cursore e conteggi. Dalla lettura del codice, l'aggiornamento manuale richiama \`getDetail\` e la prima pagina dei video; per un elenco parziale conserva il cursore, mentre per un elenco completo lo riporta alla prima pagina. L'unione dei video sembrava aggiungere o aggiornare gli episodi senza cancellare quelli salvati, ma va verificato con dati reali. Aprendo una voce che ha già dei video, la vista tende a non ripetere \`getDetail\`; bisogna comunque riavviare il caricamento automatico dal punto salvato.
+Stato attuale: `EpisodePageStore` in `lib/services/episode_page_store.dart` salva già in parte cursore e conteggi. Dalla lettura del codice, l'aggiornamento manuale richiama `getDetail` e la prima pagina dei video; per un elenco parziale conserva il cursore, mentre per un elenco completo lo riporta alla prima pagina. L'unione dei video sembrava aggiungere o aggiornare gli episodi senza cancellare quelli salvati, ma va verificato con dati reali. Aprendo una voce che ha già dei video, la vista tende a non ripetere `getDetail`; bisogna comunque riavviare il caricamento automatico dal punto salvato.
 
 Per una voce in libreria sarebbe utile:
 - unire i video nuovi a quelli salvati, senza duplicati e senza perdere quelli precedenti;
-- al momento dell'aggiornamento leggere solo le novità e conservare il cursore di continuazione, salvo che l'estensione restituisca esplicitamente un cursore sostitutivo (per esempio in un campo proposto \`resumeCursor\`). Questo vale anche per gli elenchi completi, per evitare che ripartano dall'inizio;
-- permettere all'estensione di sapere se una voce è in libreria, sia in \`getEpisodes\` sia in \`getDetail\`, per esempio con una funzione facoltativa \`isInLibrary(url)\` protetta da un controllo di capacità. Nella 138 non è noto un modo affidabile per distinguerle;
+- al momento dell'aggiornamento leggere solo le novità e conservare il cursore di continuazione, salvo che l'estensione restituisca esplicitamente un cursore sostitutivo (per esempio in un campo proposto `resumeCursor`). Questo vale anche per gli elenchi completi, per evitare che ripartano dall'inizio;
+- permettere all'estensione di sapere se una voce è in libreria, sia in `getEpisodes` sia in `getDetail`, per esempio con una funzione facoltativa `isInLibrary(url)` protetta da un controllo di capacità. Nella 138 non è noto un modo affidabile per distinguerle;
 - evitare di ricaricare per intero una scheda aggiornata da poco.
 
 Se una voce viene tolta dalla libreria o il comportamento cambia mentre la scheda è aperta, la soluzione può restare semplice, purché le voci fuori dalla libreria non ricevano la conservazione permanente.
 
 ## A7. Avviso di verifica e nuovo tentativo
 
-SimpCity manda alla pagina \`/captcha\` dopo molte pagine aperte in poco tempo: nel registro di Adam è successo dopo circa dodici pagine in meno di un minuto. Prima della 1.5.5 vedeva:
+SimpCity manda alla pagina `/captcha` dopo molte pagine aperte in poco tempo: nel registro di Adam è successo dopo circa dodici pagine in meno di un minuto. Prima della 1.5.5 vedeva:
 
-\`\`\`text
+```text
 Exception: Error: SimpCity richiede una verifica interattiva che questa schermata non può completare. at checkError (<eval>:397:29) at requestForum (<eval>:479:34)
-\`\`\`
+```
 
 Il registro mostrava risposte HTTP 200, perché il redirect verso il captcha era già stato seguito. Un estratto ripulito:
 
-\`\`\`text
+```text
 2026-12-30T10:51:27 http · SimpCity GET https://simpcity.cr/search-forums/trending/ -> 200
 2026-12-30T10:51:33 http · SimpCity GET https://simpcity.cr/threads/<discussione>/ -> 200
 2026-12-30T10:51:34 http · SimpCity GET https://simpcity.cr/threads/<discussione>/page-26... 
-\`\`\`
+```
 
-La 1.5.5 ora genera \`NEEDS_USER_VERIFICATION <url del captcha> ...\` e Adam risolve il captcha personalmente. Il problema rimasto è nell'app: \`promptUserVerification\` (\`lib/modules/browse/extension/user_verification_prompt.dart\`; vedi anche \`lib/services/user_verification.dart\`) considera riuscita la verifica solo se \`verificationCookiesChanged\` è vero. SimpCity può registrare la verifica sul server senza cambiare i cookie, e in quel caso l'app non riprova.
+La 1.5.5 ora genera `NEEDS_USER_VERIFICATION <url del captcha> ...` e Adam risolve il captcha personalmente. Il problema rimasto è nell'app: `promptUserVerification` (`lib/modules/browse/extension/user_verification_prompt.dart`; vedi anche `lib/services/user_verification.dart`) considera riuscita la verifica solo se `verificationCookiesChanged` è vero. SimpCity può registrare la verifica sul server senza cambiare i cookie, e in quel caso l'app non riprova.
 
 Adam vorrebbe che, chiusa la pagina di verifica, la chiamata originale venisse ripetuta **una volta**, anche se i cookie sono uguali. Se fallisce di nuovo, compare l'errore con la possibilità di riaprire la verifica, senza cicli.
 
-Conviene controllare che questo avvenga per \`getEpisodes\`, \`getForumPosts\`, \`getDetail\`, \`getPopular\`, \`getLatestUpdates\` e \`search\`. La WebView di verifica dovrebbe partire con la sessione attuale dell'estensione per quel sito, trasmettere poi al worker gli eventuali nuovi cookie e, per quanto possibile, usare lo stesso User-Agent. Uno screenshot di Adam mostrava la WebView già collegata al suo account, ma il passaggio dei cookie nei due sensi non è stato verificato sul dispositivo. Il servizio di tipo \`login\` è escluso dal gestore dell'isolate, ma la schermata di dettaglio dell'estensione gestisce già l'avviso per l'accesso.
+Conviene controllare che questo avvenga per `getEpisodes`, `getForumPosts`, `getDetail`, `getPopular`, `getLatestUpdates` e `search`. La WebView di verifica dovrebbe partire con la sessione attuale dell'estensione per quel sito, trasmettere poi al worker gli eventuali nuovi cookie e, per quanto possibile, usare lo stesso User-Agent. Uno screenshot di Adam mostrava la WebView già collegata al suo account, ma il passaggio dei cookie nei due sensi non è stato verificato sul dispositivo. Il servizio di tipo `login` è escluso dal gestore dell'isolate, ma la schermata di dettaglio dell'estensione gestisce già l'avviso per l'accesso.
 
 ## A8. Falso errore del player
 
-Compare a schermo intero «Il video non si è avviato.», con il dettaglio simile a \`Cannot seek in this stream. You can force it with '--force-seekable=yes'.\` e il pulsante «Riprova», mentre **il video sotto sta funzionando**. Era probabilmente un MP4 di Turbo aperto da SimpCity.
+Compare a schermo intero «Il video non si è avviato.», con il dettaglio simile a `Cannot seek in this stream. You can force it with '--force-seekable=yes'.` e il pulsante «Riprova», mentre **il video sotto sta funzionando**. Era probabilmente un MP4 di Turbo aperto da SimpCity.
 
-Dalla lettura del codice, media_kit inoltra al flusso degli errori (\`stream.error\`) molti messaggi di mpv, anche quelli che non impediscono la riproduzione. L'app li interpreta come un mancato avvio; il ripristino del player era stato aggiunto nel commit \`f6f061bb\`. File coinvolti: \`lib/modules/anime/utils/playback_policy.dart\`, \`lib/modules/anime/anime_player_view.dart\`.
+Dalla lettura del codice, media_kit inoltra al flusso degli errori (`stream.error`) molti messaggi di mpv, anche quelli che non impediscono la riproduzione. L'app li interpreta come un mancato avvio; il ripristino del player era stato aggiunto nel commit `f6f061bb`. File coinvolti: `lib/modules/anime/utils/playback_policy.dart`, `lib/modules/anime/anime_player_view.dart`.
 
 L'avviso dovrebbe comparire solo quando il video non parte davvero. I messaggi non fatali, come quello sullo scorrimento nel flusso, non dovrebbero mostrare l'errore né far riaprire il video. Se la riproduzione avanza, l'avviso dovrebbe sparire da solo. Il testo dell'avviso deve essere leggibile sopra qualsiasi fotogramma.
 
@@ -226,24 +226,24 @@ L'avviso dovrebbe comparire solo quando il video non parte davvero. I messaggi n
 
 # Parte B — Estensioni
 
-Queste modifiche riguardano il repository \`adam72881/mangayomi-anime-extensions\` e possono arrivare ad Adam senza aspettare una nuova app, per quanto possibile sulla 138.
+Queste modifiche riguardano il repository `adam72881/mangayomi-anime-extensions` e possono arrivare ad Adam senza aspettare una nuova app, per quanto possibile sulla 138.
 
 ## B1. SimpCity — pulizia della Discussione (punti 1–5)
 
-File: \`src/simpcity.js\`, funzioni \`forumText\`, \`forumBlocks\`, \`forumPost\`, \`getForumPosts\`. Oggi SimpCity invia alcuni campi che l'app non legge: per questo i video nei messaggi non si aprono e restano pulsanti grigi «Apri video». I blocchi vengono inviati come \`{type:"video", episodeId, episode}\` senza \`url\`, e l'app disattiva il pulsante quando manca l'URL. Anche i blocchi di tipo \`album\` non sono riconosciuti dall'app e risultano vuoti.
+File: `src/simpcity.js`, funzioni `forumText`, `forumBlocks`, `forumPost`, `getForumPosts`. Oggi SimpCity invia alcuni campi che l'app non legge: per questo i video nei messaggi non si aprono e restano pulsanti grigi «Apri video». I blocchi vengono inviati come `{type:"video", episodeId, episode}` senza `url`, e l'app disattiva il pulsante quando manca l'URL. Anche i blocchi di tipo `album` non sono riconosciuti dall'app e risultano vuoti.
 
-1. **Date leggibili.** In \`date\`, date italiane come «11 mar 2022», mantenendo anche \`dateUpload\` numerico.
-2. **Video apribili.** Ogni blocco video con lo stesso \`url\` dell'episodio nella scheda Video, più \`title\` e \`thumbnailUrl\` quando disponibile. Dovrebbero comparire tutti i video trovati da \`postPlayers\`, anche quelli che l'analisi degli elementi HTML non incontra. Gli album potrebbero diventare un collegamento con un nome breve, senza richieste aggiuntive. Sulla 138 resta da verificare se un video non ancora caricato nella scheda Video si può aprire; la soluzione completa prevista è quella dell'app al punto 7.
-3. **Testi inutili.** Togliere i testi di ripiego dentro \`<video>\` e \`<audio>\`, come «Your browser is not able to display this video.», ed eliminare i messaggi rimasti senza contenuto. Se una pagina intera diventa vuota, si deve comunque poter passare alle pagine successive.
-4. **Prima i più recenti.** Partire dall'ultima pagina e andare indietro, mostrando anche i messaggi di ogni pagina dal più recente. Se Adam ha scelto l'ordine dal più vecchio (\`oldestFirst()\`), quell'impostazione resta valida. «Vai a pagina» deve continuare a funzionare.
-5. **Frasi intere e anteprime brevi.** I collegamenti dentro una frase non dovrebbero spezzarla in più blocchi, come oggi succede con «Credit ~ / Fissuh / from SEG». I collegamenti ad altre discussioni dovrebbero avere un nome breve e leggibile al posto dell'URL completo. Impostare \`url\` del messaggio, così funziona «Copia link», e \`totalPages\`.
+1. **Date leggibili.** In `date`, date italiane come «11 mar 2022», mantenendo anche `dateUpload` numerico.
+2. **Video apribili.** Ogni blocco video con lo stesso `url` dell'episodio nella scheda Video, più `title` e `thumbnailUrl` quando disponibile. Dovrebbero comparire tutti i video trovati da `postPlayers`, anche quelli che l'analisi degli elementi HTML non incontra. Gli album potrebbero diventare un collegamento con un nome breve, senza richieste aggiuntive. Sulla 138 resta da verificare se un video non ancora caricato nella scheda Video si può aprire; la soluzione completa prevista è quella dell'app al punto 7.
+3. **Testi inutili.** Togliere i testi di ripiego dentro `<video>` e `<audio>`, come «Your browser is not able to display this video.», ed eliminare i messaggi rimasti senza contenuto. Se una pagina intera diventa vuota, si deve comunque poter passare alle pagine successive.
+4. **Prima i più recenti.** Partire dall'ultima pagina e andare indietro, mostrando anche i messaggi di ogni pagina dal più recente. Se Adam ha scelto l'ordine dal più vecchio (`oldestFirst()`), quell'impostazione resta valida. «Vai a pagina» deve continuare a funzionare.
+5. **Frasi intere e anteprime brevi.** I collegamenti dentro una frase non dovrebbero spezzarla in più blocchi, come oggi succede con «Credit ~ / Fissuh / from SEG». I collegamenti ad altre discussioni dovrebbero avere un nome breve e leggibile al posto dell'URL completo. Impostare `url` del messaggio, così funziona «Copia link», e `totalPages`.
 
-**Anteprime dei collegamenti.** Le anteprime \`.bbCodeBlock--unfurl\` occupano molto spazio con descrizioni ripetute del sito. Basterebbe una riga breve con titolo e dominio. Se il titolo è generico, per esempio l'anteprima di Instagram «Login • Instagram / Welcome back to Instagram... / www.instagram.com», è più utile mostrare dominio e percorso.
+**Anteprime dei collegamenti.** Le anteprime `.bbCodeBlock--unfurl` occupano molto spazio con descrizioni ripetute del sito. Basterebbe una riga breve con titolo e dominio. Se il titolo è generico, per esempio l'anteprima di Instagram «Login • Instagram / Welcome back to Instagram... / www.instagram.com», è più utile mostrare dominio e percorso.
 
 Altri esempi mostrati da Adam:
 - gruppi di pulsanti «Apri video» disattivati;
 - la scritta «Click here to load redgifs media», segnaposto dei contenuti incorporati di XenForo (s9e): se il sito è supportato può diventare un video, altrimenti il segnaposto si può togliere;
-- collegamenti grezzi a album \`gofile.io/d/...\`: almeno un'etichetta breve; si può controllare come \`onOpenLink\` gestisce gli URL esterni per offrire un'apertura utile, senza richieste aggiuntive;
+- collegamenti grezzi a album `gofile.io/d/...`: almeno un'etichetta breve; si può controllare come `onOpenLink` gestisce gli URL esterni per offrire un'apertura utile, senza richieste aggiuntive;
 - spazi vuoti lasciati dalle immagini rimosse.
 
 Per mantenere rapida l'apertura, la pulizia non dovrebbe aggiungere richieste di rete per ogni messaggio. Vale la pena lasciare invariati i filtri esistenti e il comportamento della scheda Video.
@@ -253,11 +253,11 @@ Per mantenere rapida l'apertura, la pulizia non dovrebbe aggiungere richieste di
 ## B2. SimpCity — caricamento automatico e memoria delle pagine
 
 ### Cosa succede oggi
-- Ogni lettura della discussione prende poche pagine e poi aspetta. \`BATCH_INTERVAL\` è di 12 secondi ed è condiviso tra le discussioni (\`recentlyChecked\`, \`startExtraPages\`): aggiornando troppo presto non sembra succedere nulla. Una simulazione di aggiornamenti ripetuti non ha riprodotto il blocco a 6/174, perché la pagina di prova non veniva riconosciuta come una discussione da 174 pagine. **La causa esatta non è stata confermata**; potrebbe dipendere dall'estensione, dall'app al momento dell'aggiornamento, o da entrambe.
-- I progressi sono salvati in \`simpcity_progress_v1\`: \`PROGRESS_TTL\` di un'ora, al massimo 4 discussioni e un limite complessivo di circa 800 KB. Per questo le discussioni lunghe ricominciano da capo.
+- Ogni lettura della discussione prende poche pagine e poi aspetta. `BATCH_INTERVAL` è di 12 secondi ed è condiviso tra le discussioni (`recentlyChecked`, `startExtraPages`): aggiornando troppo presto non sembra succedere nulla. Una simulazione di aggiornamenti ripetuti non ha riprodotto il blocco a 6/174, perché la pagina di prova non veniva riconosciuta come una discussione da 174 pagine. **La causa esatta non è stata confermata**; potrebbe dipendere dall'estensione, dall'app al momento dell'aggiornamento, o da entrambe.
+- I progressi sono salvati in `simpcity_progress_v1`: `PROGRESS_TTL` di un'ora, al massimo 4 discussioni e un limite complessivo di circa 800 KB. Per questo le discussioni lunghe ricominciano da capo.
 
 ### Cosa vorrebbe Adam
-Sulla 139, SimpCity può aprire rapidamente la discussione con un primo gruppo di video e poi fornire le pagine successive tramite \`getEpisodes(url, page, cursor)\`, per esempio 1–2 pagine del forum alla volta andando all'indietro, con \`pagesDone\`, \`pagesTotal\`, \`partial\` e identificativi dei video stabili. La numerazione dovrebbe restare comprensibile anche quando i video più vecchi arrivano dopo.
+Sulla 139, SimpCity può aprire rapidamente la discussione con un primo gruppo di video e poi fornire le pagine successive tramite `getEpisodes(url, page, cursor)`, per esempio 1–2 pagine del forum alla volta andando all'indietro, con `pagesDone`, `pagesTotal`, `partial` e identificativi dei video stabili. La numerazione dovrebbe restare comprensibile anche quando i video più vecchi arrivano dopo.
 
 Adam vuole che la pagina successiva parta appena finisce la precedente. SimpCity però mostra il captcha se riceve troppe richieste ravvicinate, quindi una breve pausa è utile: si era pensato a circa una pagina ogni 4–6 secondi, rallentando nelle discussioni molto lunghe o dopo un 429. La bozza usa un'attesa di 2500 ms, che sale a 4000 ms dopo 40 pagine, oltre alla pausa già presente tra le richieste. Sono valori indicativi.
 
@@ -265,13 +265,13 @@ Sulla 138 e sulla TV l'estensione dovrebbe continuare a funzionare come oggi.
 
 Per la **conservazione dei dati** vale la stessa decisione della sezione A6: un'ora per le discussioni normali, conservazione duratura **solo per quelle in libreria**. Il cursore potrebbe contenere tutto ciò che serve per riprendere (discussione, ultima pagina, pagine già lette, prossima pagina mancante, dati per la numerazione), così funziona anche se la memoria dell'estensione è vuota. Riaprendo una voce in libreria si leggono solo le pagine più recenti per trovare i nuovi video e poi quelle mancanti; le chiamate successive restituiscono i nuovi video, che l'app unisce a quelli salvati. Gli errori temporanei e i captcha non dovrebbero cancellare i progressi. Se sulla 138 non c'è modo di sapere quali voci sono in libreria, è meglio non estendere la conservazione a tutte le discussioni.
 
-Quando il forum chiede il captcha, l'estensione continua a generare \`NEEDS_USER_VERIFICATION\` con l'indirizzo corretto. Sulle build precedenti, se un aggiornamento manuale arriva troppo presto, un messaggio che dice quanti secondi aspettare sarebbe più chiaro del silenzio attuale.
+Quando il forum chiede il captcha, l'estensione continua a generare `NEEDS_USER_VERIFICATION` con l'indirizzo corretto. Sulle build precedenti, se un aggiornamento manuale arriva troppo presto, un messaggio che dice quanti secondi aspettare sarebbe più chiaro del silenzio attuale.
 
 ## B3. Iwara e LiveCamRips
 
-Iwara **1.1.4** è stata pubblicata per provare a risolvere il problema già sulla 138. Quando la richiesta normale riceve il controllo Cloudflare, l'estensione apre l'indirizzo dei dati con \`evaluateJavascriptViaWebview\`, la WebView nascosta già presente nell'app, e legge il JSON. Se ci riesce, ricorda questa scelta per 6 ore. Le richieste dei formati video passano anche l'intestazione \`X-Version\`. Dove questa funzione manca, come sulla TV, resta il percorso normale. Se la WebView non supera il controllo, viene mostrato l'avviso di verifica.
+Iwara **1.1.4** è stata pubblicata per provare a risolvere il problema già sulla 138. Quando la richiesta normale riceve il controllo Cloudflare, l'estensione apre l'indirizzo dei dati con `evaluateJavascriptViaWebview`, la WebView nascosta già presente nell'app, e legge il JSON. Se ci riesce, ricorda questa scelta per 6 ore. Le richieste dei formati video passano anche l'intestazione `X-Version`. Dove questa funzione manca, come sulla TV, resta il percorso normale. Se la WebView non supera il controllo, viene mostrato l'avviso di verifica.
 
-Nei commenti del codice è annotato che leggere direttamente la pagina dei dati era preferibile a una richiesta da \`www.iwara.tv\`, perché nei test anche quel dominio mostrava il controllo e la richiesta tra domini falliva. Dal computer di prova, **Cloudflare ha bloccato anche il browser usato per i test**. Non è stato verificato se Iwara 1.1.4 funzioni sull'iPhone di Adam.
+Nei commenti del codice è annotato che leggere direttamente la pagina dei dati era preferibile a una richiesta da `www.iwara.tv`, perché nei test anche quel dominio mostrava il controllo e la richiesta tra domini falliva. Dal computer di prova, **Cloudflare ha bloccato anche il browser usato per i test**. Non è stato verificato se Iwara 1.1.4 funzioni sull'iPhone di Adam.
 
 Per LiveCamRips non è stata pubblicata alcuna modifica all'estensione, perché l'errore nasce nell'app. Se la correzione comune della 139 funziona, entrambe le estensioni potranno usarla. Un adattamento di LiveCamRips simile a quello di Iwara resta soltanto una possibilità, da valutare vedendo se Iwara funziona sul telefono.
 
@@ -285,7 +285,7 @@ Adam aveva chiesto **perché** Asian fosse molto lenta a cambiare i filtri e per
 |---|---|---|
 | Lista di una singola fonte, prima apertura | circa 2,0–3,2 s per kbj, kpm, korz e 98t | Il sito rispondeva in genere in meno di 1 s; la traduzione dei titoli con Google Translate aggiungeva circa 2–2,8 s. |
 | cams, prima apertura | 0,8 s | Nessuna traduzione; la pagina scaricata era però di circa 2,3 MB. |
-| sifang, prima apertura | 11,5 s (lista recenti), 11,3 s (popolari) | La WebView usata per preparare le copertine (\`sifangThumbs\`) ha impiegato 9,3–10,1 s e scaricato circa 19–27 MB. Il risultato restituito all'app era di circa 0,9 MB. |
+| sifang, prima apertura | 11,5 s (lista recenti), 11,3 s (popolari) | La WebView usata per preparare le copertine (`sifangThumbs`) ha impiegato 9,3–10,1 s e scaricato circa 19–27 MB. Il risultato restituito all'app era di circa 0,9 MB. |
 | Ricerca mista su più fonti, prima apertura | 11,0 s | Le cinque fonti venivano lette una dopo l'altra; poi circa 7 s per le copertine di sifang. Una richiesta di traduzione ha ricevuto 429. |
 | Ricerca mista, nuovo runtime con traduzioni già salvate | 6,6 s | Le copertine di sifang hanno richiesto ancora circa 4 s. |
 | Ricerca mista senza traduzione e con logo per sifang | 3,0 s | Risultato ridotto a circa 31 KB, contro 519–938 KB delle due prove precedenti. |
@@ -293,7 +293,7 @@ Adam aveva chiesto **perché** Asian fosse molto lenta a cambiare i filtri e per
 | Apertura di un dettaglio | da 0,2 a 3,4 s | Quando serviva la traduzione, questa occupava circa 2,1–2,5 s. |
 | Ripetizioni nello stesso runtime | quasi immediato in molti casi | Alcune liste venivano comunque riscaricate. |
 
-La ricerca testuale su korz leggeva quattro pagine in sequenza. Aprendo un dettaglio di 98t c'era anche una richiesta locale a \`127.0.0.1:11470\` rifiutata; nell'ambiente di prova non ha avuto un peso rilevante.
+La ricerca testuale su korz leggeva quattro pagine in sequenza. Aprendo un dettaglio di 98t c'era anche una richiesta locale a `127.0.0.1:11470` rifiutata; nell'ambiente di prova non ha avuto un peso rilevante.
 
 Possibili miglioramenti da proporre ad Adam: alleggerire o rimandare la preparazione delle copertine di sifang e ridimensionare i dati restituiti, leggere in parallelo le fonti indipendenti, e ridurre l'attesa dovuta alle traduzioni mantenendo i titoli in italiano. Qualunque scelta dovrebbe conservare le copertine e non rallentare l'apertura degli album.
 
