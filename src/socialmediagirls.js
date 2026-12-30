@@ -8,7 +8,7 @@ const mangayomiSources = [
         "typeSource": "single",
         "isNsfw": true,
         "itemType": 1,
-        "version": "1.0.0",
+        "version": "1.0.1",
         "dateFormat": "",
         "dateFormatLocale": "",
         "pkgPath": "anime/src/it/socialmediagirls.js",
@@ -17,10 +17,74 @@ const mangayomiSources = [
 
 const FORUM = mangayomiSources[0].baseUrl;
 const LOGO = mangayomiSources[0].iconUrl;
+const UA =
+    "Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.0 Mobile/15E148 Safari/604.1";
 const LOGIN_HELP = "Per i contenuti riservati tocca «Accedi» nelle impostazioni di SocialMediaGirls.";
 const LATEST = "/whats-new/posts/";
 const TRENDING = "/trending-threads/";
 const ORDER = "smg_forum_order";
+
+// Sezioni della home del 30 dicembre. Anche la TV può aprire subito i filtri.
+// Il menu viene aggiornato con le categorie realmente presenti sul forum.
+const SECTION_MENU = [
+    ["/categories/announcements.12/", "Annunci", [
+        ["/forums/forum-guides-updates.13/", "Guide e aggiornamenti", "13"]
+    ]],
+    ["/categories/self-promotion.57/", "Autopromozione", [
+        ["/forums/self-promotion.50/", "Autopromozione", "50"]
+    ]],
+    ["/categories/requests.86/", "Richieste", [
+        ["/requests-suggestions/", "Richieste", "10"]
+    ]],
+    ["/categories/social-media.85/", "Social media", [
+        ["/youtubers/", "Youtubers", "2"],
+        ["/twitch-streamers/", "Dirette Twitch", "3"],
+        ["/forums/kick.147/", "Kick", "147"],
+        ["/instagram-models/", "Modelli Instagram", "4"],
+        ["/forums/video-sharing-streaming-apps.78/", "App video e dirette", "78"],
+        ["/forums/more-social-media-sites.153/", "Altri social", "153"]
+    ]],
+    ["/categories/premium-sites.83/", "Siti premium", [
+        ["/forums/onlyfans.138/", "Onlyfans", "138"]
+    ]],
+    ["/categories/more-categories.141/", "Altre categorie", [
+        ["/forums/celebrities.20/", "Celebrità", "20"],
+        ["/forums/foot-fetish.73/", "Feticismo dei piedi", "73"],
+        ["/memberme/", "MemberMe", "31"],
+        ["/forums/transgender-non-binary.76/", "Transgender / non binario", "76"],
+        ["/forums/online-marketplaces.90/", "Mercati online", "90"],
+        ["/adult-comics-animations/", "Fumetti e animazioni per adulti", "120"],
+        ["/forums/deviantart.154/", "DeviantArt", "154"],
+        ["/forums/camwhores-tv.156/", "CamWhores.tv", "156"],
+        ["/forums/megathreads.155/", "Megathreads", "155"],
+        ["/forums/male-gay.157/", "Uomini / Gay", "157"]
+    ]],
+    ["/categories/worldwide.131/", "Paesi e lingue", [
+        ["/forums/brazilian-portuguese.135/", "Brasiliano e portoghese", "135"],
+        ["/forums/french.132/", "Francese", "132"],
+        ["/forums/hungarian.134/", "Ungherese", "134"],
+        ["/forums/spanish.133/", "Spagnolo", "133"],
+        ["/forums/balkan.164/", "Balcani", "164"],
+        ["/forums/other-countries-regions.168/", "Altri paesi e regioni", "168"]
+    ]],
+    ["/categories/discussion.9/", "Discussioni", [
+        ["/off-topic/", "Fuori tema", "11"],
+        ["/forums/model-reviews.159/", "Recensioni", "159"],
+        ["/forums/premium-link-downloads.33/", "Download premium", "33"]
+    ]]
+];
+const SECTION_VERSION = "smg-sezioni-v2";
+const NO_RESULTS = () => ({ list: [], hasNextPage: false });
+
+function sectionPath(path) {
+    return /^\/(?:forums\/)?[a-z0-9][a-z0-9.-]*\/$/i.test(path) &&
+        !/^\/(?:login|logout|account|register|search|admin|captcha|members|threads|posts)\//i.test(path);
+}
+
+function sectionNames(menu) {
+    return new Map(menu.flatMap(group => group[2].map(item => [item[0], item])));
+}
+
 
 // Le richieste dell'estensione rimangono sul forum. Un link nel testo di un
 // messaggio non è un indirizzo da caricare con la sessione dell'utente.
@@ -64,8 +128,29 @@ function label(node) {
 }
 
 function portrait(node) {
-    const path = localPath(node && node.attr("src")).split("?")[0];
-    return /^\/data\/avatars\/[a-z0-9\/_-]+\.(?:jpe?g|png|webp)$/i.test(path) ? FORUM + path : "";
+    if (!node) return "";
+    const candidates = String(node.attr("srcset") || "").split(",").map(part => {
+        const bits = part.trim().split(/\s+/);
+        return { url: bits[0], size: parseFloat(bits[1]) || 1 };
+    }).sort((a, b) => b.size - a.size);
+    candidates.push({ url: node.attr("src") });
+    for (const item of candidates) {
+        const path = localPath(item.url);
+        if (/^\/data\/avatars\/[a-z0-9\/_-]+\.(?:jpe?g|png|webp)(?:\?\d+)?$/i.test(path)) return FORUM + path;
+    }
+    return "";
+}
+
+function forumImage(raw) {
+    const url = publicLink(String(raw || "").replace(/^\/\//, "https://").replace(/&amp;/g, "&"));
+    if (!/^https:\/\/[a-z0-9-]+(?:\.[a-z0-9-]+)*\.[a-z]{2,}\/[^\s\\]+$/i.test(url)) return "";
+    if (/^https:\/\/(?:[^/]+\.)?(?:local|localhost|internal|home|lan)\//i.test(url)) return "";
+    return /\.(?:jpe?g|png|gif|avif|webp)(?:[?#]|$)/i.test(url) ? url : "";
+}
+
+function thumbnail(node) {
+    if (!node) return "";
+    return forumImage(node.attr("src"));
 }
 
 function publicLink(value) {
@@ -120,7 +205,7 @@ function shortTitle(url, title) {
 }
 
 function episodeState(id, cursor) {
-    if (!cursor) return { id, last: 1, ranges: [] };
+    if (!cursor) return { id, rev: 2, last: 1, ranges: [] };
     const invalid = new Error("Punto di ripresa della discussione non valido.");
     let state;
     try {
@@ -136,7 +221,9 @@ function episodeState(id, cursor) {
             range[0] <= previous || range[0] > range[1] || range[1] > state.last) throw invalid;
         previous = range[1];
     }
-    return { id, last: state.last, ranges: state.ranges };
+    // La 1.0.0 segnava come complete anche le pagine con soli lettori esterni.
+    // Riesaminarle una volta senza eliminare cronologia o URL già memorizzati.
+    return { id, rev: 2, last: state.last, ranges: state.rev === 2 ? state.ranges : [] };
 }
 
 function rememberPage(state, number) {
@@ -163,6 +250,11 @@ class DefaultExtension extends MProvider {
         super();
         this.client = new Client({ followRedirects: false, verifyCertificates: true });
         this.pending = new Map();
+        this.menu = null;
+        this._sizes = {};
+        this._posters = {};
+        this._attachments = {};
+        this._previews = new Map();
     }
 
     get supportsLatest() {
@@ -178,8 +270,107 @@ class DefaultExtension extends MProvider {
         return { Referer: FORUM + "/" };
     }
 
-    getFilterList() {
-        return [];
+    savedMenu() {
+        if (this.menu) return this.menu;
+        const raw = this.cache && this.cache.get(SECTION_VERSION);
+        if (raw) {
+            try {
+                const menu = JSON.parse(raw);
+                if (Array.isArray(menu) && menu.length) this.menu = menu;
+            } catch (_) {}
+        }
+        return this.menu || SECTION_MENU;
+    }
+
+    rememberMenu(root) {
+        const groups = [];
+        const byUrl = sectionNames(SECTION_MENU);
+        for (const category of root.select(".block--category")) {
+            const heading = element(category, ".block-header a");
+            const path = localPath(heading && heading.attr("href"));
+            if (!/^\/categories\/[a-z0-9.-]+\/$/i.test(path)) continue;
+            const entries = [];
+            for (const node of category.select(".node--forum")) {
+                const a = element(node, ".node-title a");
+                const link = localPath(a && a.attr("href"));
+                const id = /\bnode--id(\d+)\b/.exec(node.className || "");
+                if (!sectionPath(link) || !label(a) || !id) continue;
+                const known = byUrl.get(link);
+                entries.push([link, known ? known[1] : label(a), id[1]]);
+            }
+            const known = SECTION_MENU.find(group => group[0] === path);
+            if (entries.length) groups.push([path, known ? known[1] : label(heading), entries]);
+        }
+        if (!groups.length) return;
+        this.menu = groups;
+        if (this.cache) this.cache.set(SECTION_VERSION, JSON.stringify(groups), 10 * 60000);
+    }
+
+    getFilterList(context) {
+        this.savedMenu();
+        if (context && this.hasApi("filtersOnLists") && !this.menu) return this.reloadMenu(context);
+        return this.filters(context && context.filters);
+    }
+
+    async reloadMenu(context) {
+        try {
+            this.rememberMenu(await this.page("/"));
+        } catch (_) {
+            // Il menu fornito con l'estensione rimane disponibile anche offline.
+            if (typeof console !== "undefined") console.warn("SocialMediaGirls: elenco sezioni non aggiornato.");
+        }
+        return this.filters(context.filters);
+    }
+
+    value(filters, name) {
+        const item = Array.isArray(filters) && filters.find(f => f && f.name === name);
+        if (!item) return "";
+        const selected = item.values && item.values[Number(item.state)];
+        return selected && selected.value != null ? String(selected.value) : "";
+    }
+
+    filters(previous) {
+        const groups = this.savedMenu();
+        const select = (name, options) => {
+            const saved = this.value(previous, name);
+            const state = Math.max(0, options.findIndex(row => row[0] === saved));
+            return { type_name: "SelectFilter", name, state,
+                values: options.map(row => ({ type_name: "SelectOption", name: row[1], value: row[0] })) };
+        };
+        const category = this.value(previous, "Categoria");
+        const options = [["", "Tutte le sezioni"]];
+        for (const group of groups) {
+            if (category && category !== group[0]) continue;
+            for (const entry of group[2]) options.push([entry[0], entry[1]]);
+        }
+        return [
+            select("Navigazione", [["", "Automatica"], ["home", "Home"], ["trending", "In tendenza"], ["latest", "Nuovi messaggi"]]),
+            select("Categoria", [["", "Tutto il forum"]].concat(groups.map(group => [group[0], group[1]]))),
+            select("Sezione", options),
+            select("Ordine sezione", [["", "Come sul sito"], ["last_post_date", "Ultimo messaggio"],
+                ["post_date", "Data di apertura"], ["reply_count", "Più risposte"], ["view_count", "Più visualizzate"], ["title", "Titolo A–Z"]]),
+            select("Periodo sezione", [["", "Come sul sito"], ["7", "Ultima settimana"], ["14", "Ultime due settimane"],
+                ["30", "Ultimi 30 giorni"], ["60", "Ultimi 60 giorni"], ["90", "Ultimi 90 giorni"], ["182", "Ultimi 6 mesi"], ["365", "Ultimo anno"]]),
+            select("Cerca in", [["", "Titoli e messaggi"], ["title", "Solo titoli"]]),
+            select("Ordine ricerca", [["", "Come sul sito"], ["date", "Più recenti"], ["relevance", "Pertinenza"]]),
+        ];
+    }
+
+    selection(filters) {
+        const groups = this.savedMenu();
+        const group = groups.find(g => g[0] === this.value(filters, "Categoria"));
+        const section = this.value(filters, "Sezione");
+        const item = section && sectionNames(group ? [group] : groups).get(section);
+        return { group, item, nav: this.value(filters, "Navigazione"),
+            order: this.value(filters, "Ordine sezione"), days: this.value(filters, "Periodo sezione") };
+    }
+
+    sectionTarget(path) {
+        for (const base of sectionNames(this.savedMenu()).keys()) {
+            if (!sectionPath(base) || !path.startsWith(base)) continue;
+            if (/^(?:filters|page-[1-9][0-9]{0,6})?(?:\?[^#\s]*)?$/.test(path.slice(base.length))) return base;
+        }
+        return "";
     }
 
     getSourcePreferences() {
@@ -260,16 +451,17 @@ class DefaultExtension extends MProvider {
         const access = () => signingIn ? this.verification("/login/") : new Error(LOGIN_HELP);
         for (let hop = 0; hop <= 2; hop++) {
             const local = localPath(path);
-            if (!local || !/^\/(?:$|threads\/|whats-new\/posts\/|trending-threads\/|search\/)/.test(local)) {
+            const section = this.sectionTarget(local);
+            if (!local || (!section && !/^\/(?:$|threads\/|whats-new\/posts\/|trending-threads\/|search\/)/.test(local))) {
                 throw new Error("Destinazione non valida per SocialMediaGirls.");
             }
             const headers = { Accept: "text/html,application/xhtml+xml", Referer: FORUM + "/" };
             let response;
             try {
-                if (form && hop === 0 && /^\/search\/[a-z0-9_-]*\/?$/i.test(local)) {
+                if (form && hop === 0 && (/^\/search\/[a-z0-9_-]*\/?$/i.test(local) || (section && local === section + "filters"))) {
                     headers["Content-Type"] = "application/x-www-form-urlencoded; charset=UTF-8";
                     headers.Origin = FORUM;
-                    headers.Referer = FORUM + "/search/";
+                    headers.Referer = FORUM + (section || "/search/");
                     response = await this.client.post(FORUM + local, headers, form, 15000, { retry: false });
                 } else {
                     response = await this.client.get(FORUM + local, headers, 15000, { retry: false });
@@ -319,9 +511,22 @@ class DefaultExtension extends MProvider {
         }
     }
 
-    // Le copertine non devono provocare un'apertura per ogni discussione.
-    async getCover() {
-        return null;
+    rememberCover(link, value) {
+        if (value && this.cache && !/[?#]/.test(value)) this.cache.set("cover:" + threadId(link), value, 300000);
+        return value;
+    }
+
+    knownCover(url) {
+        return this.cache && this.cache.get("cover:" + threadId(url)) || "";
+    }
+
+    async getCover(url) {
+        // Non scaricare una discussione per ogni tessera.
+        return this.knownCover(url) || null;
+    }
+
+    getImageHeaders(url) {
+        return localPath(url) ? this.getHeaders() : {};
     }
 
     cards(root, home) {
@@ -339,7 +544,10 @@ class DefaultExtension extends MProvider {
             seen.add(id);
             const section = home && label(element(row, ".node-title a"));
             const avatar = element(row, ".structItem-iconContainer img, .node-extra-icon img, .contentRow-figure img");
-            list.push({ name: section ? section + " · " + name : name, link, imageUrl: portrait(avatar) || LOGO });
+            const dtt = element(row, "a.dtt-thread-thumbnail img");
+            const cover = thumbnail(dtt) || this.knownCover(link);
+            if (cover) this.rememberCover(link, cover);
+            list.push({ name: section ? section + " · " + name : name, link, imageUrl: cover || portrait(avatar) });
         }
         return list;
     }
@@ -350,20 +558,95 @@ class DefaultExtension extends MProvider {
         return path.startsWith(prefix) ? path : "";
     }
 
-    async getPopular(page) {
-        const n = pageNumber(page);
+    async getPopular(page, filters) {
+        return this.browse(pageNumber(page), filters, "trending");
+    }
+
+    async getLatestUpdates(page, filters) {
+        return this.browse(pageNumber(page), filters, "latest");
+    }
+
+    async browse(n, filters, defaultNav) {
+        const selection = this.selection(filters);
+        if (selection.item) return this.sectionList(selection, n);
+        if (selection.group) return n === 1 ? this.home(selection.group[0]) : NO_RESULTS();
+        if (selection.order || selection.days) throw new Error("Per ordinare o limitare il periodo scegli una sezione.");
+        const nav = selection.nav || defaultNav;
+        if (nav === "home") return n === 1 ? this.home() : NO_RESULTS();
+        if (nav === "latest") return this.latest(n);
         const root = await this.page(TRENDING + (n === 1 ? "" : "?prefix_id=0&page=" + n));
         const list = this.cards(root, false);
-        // Per gli ospiti le tendenze possono contenere il solo annuncio fissato.
+        // Le tendenze riservate mostrano agli ospiti soltanto un annuncio.
         if (n === 1 && list.length <= 1 && !root.signedIn) return this.home();
         return { list, hasNextPage: !!list.length && !!this.nextPage(root, TRENDING) };
     }
 
-    async home() {
-        return { list: this.cards(await this.page("/"), true), hasNextPage: false };
+    async home(category) {
+        const root = await this.page("/");
+        this.rememberMenu(root);
+        let target = root;
+        if (category) {
+            target = Array.from(root.select(".block--category")).find(group => {
+                const a = element(group, ".block-header a");
+                return a && localPath(a.attr("href")) === category;
+            });
+            if (!target) throw new Error("Categoria non più presente. Riapri i filtri.");
+        }
+        return { list: this.cards(target, true), hasNextPage: false };
     }
 
-    async getLatestUpdates(page) {
+    async sectionList(selection, n) {
+        const base = selection.item[0];
+        const key = "nav:" + base + "|" + selection.order + "|" + selection.days + "|";
+        let path = n > 1 && this.cache && this.cache.get(key + n);
+        let root;
+        if (path && this.sectionTarget(path) === base) {
+            root = await this.page(path);
+        } else {
+            root = await this.page(base);
+            if (selection.order || selection.days) {
+                const menu = Array.from(root.select("div.menu--wide")).find(m => localPath(m.attr("data-href")) === base + "filters");
+                if (!menu) throw new Error("Il forum non consente di ordinare questa sezione.");
+                const action = localPath(menu.attr("data-href"));
+                const page = await this.page(action);
+                const form = Array.from(page.select("form")).find(f => localPath(f.attr("action")) === action &&
+                    String(f.attr("method")).toLowerCase() === "post");
+                if (!form) throw new Error("Il forum non ha mostrato i filtri della sezione.");
+                const params = [];
+                for (const input of form.select("input")) {
+                    const name = input.attr("name");
+                    if (input.attr("type") === "hidden" && (name === "_xfToken" || name === "apply")) {
+                        params.push(name + "=" + encodeURIComponent(input.attr("value") || ""));
+                    }
+                }
+                const options = {order: selection.order, last_days: selection.days,
+                    direction: selection.order === "title" ? "asc" : "desc"};
+                for (const name of Object.keys(options)) {
+                    const value = options[name];
+                    if (!value) continue;
+                    const select = element(form, 'select[name="' + name + '"]');
+                    if (!select || !Array.from(select.select("option")).some(o => o.attr("value") === value)) {
+                        throw new Error("Questa sezione non offre il filtro scelto.");
+                    }
+                    params.push(name + "=" + encodeURIComponent(value));
+                }
+                root = await this.page(action, params.join("&"));
+            }
+            if (n > 1) {
+                path = this.nextPage(root, base);
+                if (!path || !/\/page-2(?:\?|$)/.test(path)) return NO_RESULTS();
+                root = await this.page(path.replace(/\/page-2(?=\?|$)/, "/page-" + n));
+            }
+        }
+        const list = this.cards(root, false);
+        const next = this.nextPage(root, base);
+        const more = !!list.length && !!next && this.sectionTarget(next) === base &&
+            next.split("?")[0] === base + "page-" + (n + 1);
+        if (more && this.cache) this.cache.set(key + (n + 1), next, 180000);
+        return {list, hasNextPage: more};
+    }
+
+    async latest(page) {
         const n = pageNumber(page);
         const cache = this.cache;
         let first = n > 1 && cache && cache.get("latest");
@@ -382,11 +665,11 @@ class DefaultExtension extends MProvider {
         return { list, hasNextPage: !!list.length && !!this.nextPage(root, LATEST) };
     }
 
-    async search(query, page) {
+    async search(query, page, filters) {
         const q = String(query || "").trim();
         const n = pageNumber(page);
         const empty = { list: [], hasNextPage: false };
-        if (!q) return n === 1 ? this.home() : empty;
+        if (!q) return this.browse(n, filters, "home");
         const link = threadPath(q);
         if (link) {
             if (n !== 1) return empty;
@@ -410,6 +693,25 @@ class DefaultExtension extends MProvider {
                 const key = field.attr("name");
                 if (field.attr("type") !== "hidden" || (key !== "_xfToken" && key !== "search_type")) continue;
                 body.push(encodeURIComponent(key) + "=" + encodeURIComponent(field.attr("value") || ""));
+            }
+            if (this.value(filters, "Cerca in") === "title") {
+                const field = fields.find(f => f.attr("name") === "c[title_only]");
+                if (!field) throw new Error("Il forum non offre la ricerca per titolo in questo modulo.");
+                body.push("c%5Btitle_only%5D=" + encodeURIComponent(field.attr("value") || "1"));
+            }
+            const order = this.value(filters, "Ordine ricerca");
+            if (order) {
+                const choices = Array.from(form.select('select[name="order"] option, input[name="order"]'));
+                if (!choices.some(o => o.attr("value") === order)) throw new Error("Ordine di ricerca non disponibile sul forum.");
+                body.push("order=" + encodeURIComponent(order));
+            }
+            const where = this.selection(filters);
+            if (where.item || where.group) {
+                const allowed = Array.from(form.select('select option')).map(o => o.attr("value"));
+                const select = Array.from(form.select("select")).find(s => s.attr("name") === "c[nodes][]");
+                const ids = (where.item ? [where.item] : where.group[2]).map(item => item[2]);
+                if (!select || !ids.every(value => allowed.includes(value))) throw new Error("Ricerca nella sezione non disponibile su questa pagina.");
+                for (const id of ids) body.push("c%5Bnodes%5D%5B%5D=" + encodeURIComponent(id));
             }
             results = await this.page(target, body.join("&"));
             break;
@@ -447,7 +749,10 @@ class DefaultExtension extends MProvider {
             const stamp = time && time.attr("data-timestamp");
             const dateUpload = /^\d{9,10}$/.test(stamp) ? String(Number(stamp) * 1000) : "";
             const blocks = this.blocks(body, episodes, dateUpload, number);
-            if (!blocks.length) continue;
+            if (!blocks.length) {
+                // Non perdere la posizione dei messaggi che contengono solo un elemento non supportato.
+                blocks.push({ type: "text", text: "Questo messaggio non contiene elementi leggibili nell’app." });
+            }
             posts.push({
                 id: id[1], author: article.attr("data-author") || label(element(article, ".message-name .username")),
                 avatar: portrait(element(article, ".message-avatar img")), date: forumDate(dateUpload), dateUpload,
@@ -474,10 +779,12 @@ class DefaultExtension extends MProvider {
         const hidden = 'script, style, template, [hidden], [aria-hidden="true"], .is-hidden, .u-hidden, ' +
             ".bbCodeBlock--hide, .bbCodeBlock--hidden, .bbCodeSpoiler, .bbCodeInlineSpoiler, .bbCodeBlock--spoiler";
         const restricted = ".hlfg-hidden-content, .hlfg-login-link";
-        const elements = hidden + ", " + restricted + ", .bbCodeBlock--quote, .bbCodeBlock--unfurl, a, video, audio, iframe, img.bbImage";
+        const elements = hidden + ", " + restricted + ", .bbCodeBlock--quote, .bbCodeBlock--unfurl, a, video, audio, iframe, img";
         const blocks = [];
         const markup = body.innerHtml;
         const native = this.hasApi("forumMedia");
+        const seenMedia = new Set();
+        const provider = this;
         let end = 0;
         let hint = false;
         let inline = "";
@@ -488,13 +795,27 @@ class DefaultExtension extends MProvider {
             const raw = html.includes("&") ? new Document("<div>" + html + "</div>").body.text : html;
             const value = raw.replace(/Click here to load [\w.-]+ media\.?/gi, "")
                 .replace(/[ \t\u00a0]+/g, " ").replace(/ *\n */g, "\n").replace(/\n{3,}/g, "\n\n").trim();
-            if (value) blocks.push({ type: "text", text: value });
+            if (!value) return;
+            const links = /https:\/\/[a-z0-9.-]+\/[a-z]+\/[\w%-]+(?:\.[\w-]+)*(?=\s|[.,;:!)]|$)/gi;
+            let found, start = 0;
+            while ((found = links.exec(value))) {
+                const player = provider.player(found[0]);
+                if (!player || player.folder || player.album || provider.attachmentLabel(player, found[0])) continue;
+                const text = value.slice(start, found.index).trim();
+                if (text) blocks.push({ type: "text", text });
+                video(player.url, player.name, "");
+                start = links.lastIndex;
+            }
+            const text = value.slice(start).trim();
+            if (text) blocks.push({ type: "text", text });
         }
         function add(block) {
             flush();
             blocks.push(block);
         }
         function video(url, title, preview) {
+            if (seenMedia.has(url)) return;
+            seenMedia.add(url);
             let episode = episodes.get(url);
             if (!episode) {
                 const position = Array.from(episodes.values()).filter(e => e.kind === "video").length + 1;
@@ -503,6 +824,7 @@ class DefaultExtension extends MProvider {
                 if (preview) episode.thumbnailUrl = preview;
                 episodes.set(url, episode);
             }
+            if (preview && !episode.thumbnailUrl) episode.thumbnailUrl = preview;
             add({ type: "video", episodeId: episode.id, title: episode.name, url, thumbnailUrl: episode.thumbnailUrl });
         }
         for (const item of orderedBlocks(body, elements, markup)) {
@@ -523,31 +845,53 @@ class DefaultExtension extends MProvider {
             if (classes.includes("bbCodeBlock--quote")) {
                 const quote = label(element(node, ".bbCodeBlock-expandContent") || node).replace(/Click to expand(?:\.{3}|…)\s*$/i, "").trim();
                 if (quote) add({ type: "quote", text: quote, author: node.attr("data-quote") || "" });
-            } else if (node.localName === "video") {
+            } else if (node.localName === "video" || node.localName === "iframe") {
                 const source = element(node, "source");
-                const url = inlineVideo(node.attr("src") || (source && source.attr("src")));
-                if (url) video(url, node.attr("title"), photo(node.attr("poster")));
+                const target = publicLink(node.attr("src") || (source && source.attr("src")));
+                const inlineFile = inlineVideo(target);
+                const player = this.player(target);
+                const poster = forumImage(node.attr("poster"));
+                if (inlineFile) video(inlineFile, node.attr("title"), poster);
+                else if (player && !player.folder && !player.album) video(player.url, player.name, poster);
+                else if (target) add({ type: "link", url: target, title: shortTitle(target, node.attr("title")) });
             } else {
                 const unfurl = classes.includes("bbCodeBlock--unfurl");
                 const anchor = unfurl ? element(node, "a[href]") : node;
                 if (!anchor || !["a", "img"].includes(anchor.localName)) continue;
-                const url = publicLink(anchor.attr(anchor.localName === "a" ? "href" : "src"));
+                const asImage = anchor.localName === "img";
+                const url = publicLink(anchor.attr(asImage ? "src" : "href"));
                 if (!url) continue;
-                const image = anchor.localName === "img" ? anchor : element(node, "img.bbImage");
-                const preview = photo(image && image.attr("src"));
-                const folder = /^https:\/\/gofile\.io\/d\/[A-Za-z0-9][A-Za-z0-9_-]{0,127}\/?$/.test(url);
-                if (folder && native && this.hasApi("forumFolders")) {
-                    const link = url.replace(/\/$/, "");
+                const image = asImage ? anchor : element(node, "img");
+                const text = label(anchor);
+                // Alcuni post contengono un tag immagine scritto come testo.
+                // Leggi solo l'indirizzo: non eseguire né mostrare il markup.
+                const escaped = /^<img\b[^>]*?\bsrc\s*=\s*["']([^"']+)["']/i.exec(text);
+                const preview = thumbnail(image) || forumImage(escaped && escaped[1]);
+                const player = this.player(url);
+                const direct = inlineVideo(url);
+                if (player && player.folder && native && this.hasApi("forumFolders")) {
+                    const link = player.url;
                     const name = "Apri cartella Gofile";
                     if (!episodes.has(link)) episodes.set(link, { id: link, name, url: link, kind: "folder", dateUpload });
                     add({ type: "folder", url: link, title: name });
-                } else if (inlineVideo(url)) {
-                    video(url, "SocialMediaGirls", preview);
+                } else if (direct) {
+                    video(direct, "SocialMediaGirls", preview);
+                } else if (player && !player.folder && !player.album) {
+                    const notVideo = this.attachmentLabel(player, player.url) || this.attachmentLabel(player, text);
+                    if (notVideo) add({ type: "link", url: player.url, title: notVideo });
+                    else video(player.url, player.name, preview);
+                } else if (player && player.album) {
+                    add({ type: "link", title: "Album " + player.name, url: player.url, thumbnailUrl: preview });
                 } else if (preview && native && this.hasApi("forumPreviews")) {
                     add({ type: "photo", url, thumbnailUrl: preview, title: "Apri foto" });
+                } else if (preview && !localPath(preview) && this.hasApi("forumPreviews")) {
+                    // Sulla 140 il blocco immagine è disponibile anche senza forumMedia.
+                    add({ type: "image", url: preview });
                 } else {
-                    const title = folder ? "Cartella Gofile" : shortTitle(url, label(anchor));
-                    const inSentence = !unfurl && !folder && !image &&
+                    const title = player && player.folder ? "Cartella Gofile" : escaped ? "Apri immagine"
+                        : /^\/goto\/link-confir/i.test(localPath(url)) ? "Conferma collegamento sul forum"
+                        : shortTitle(url, text.replace(/<[^>]*>/g, "").trim());
+                    const inSentence = !unfurl && !player && !image &&
                         /[^\s<>]/.test(inline.split(/<br\b[^>]*>|<\/p>/i).pop().replace(/<[^>]*>/g, "")) &&
                         /^\s*[^<\s]/.test(markup.slice(end));
                     if (inSentence) inline += title.replace(/&/g, "&amp;").replace(/</g, "&lt;");
@@ -581,7 +925,44 @@ class DefaultExtension extends MProvider {
             this.cache.remove(key);
             return JSON.parse(value);
         }
-        return this.thread(link, number);
+        const result = await this.thread(link, number);
+        // Solo riferimenti stabili ai lettori. Niente testo privato, cookie,
+        // parametri temporanei o indirizzi di riproduzione nella coda.
+        if (this.cache && this.progressive && result.signedIn && result.episodes.length) {
+            const rows = result.episodes.map(row => {
+                const copy = Object.assign({}, row);
+                if (/[?#]/.test(copy.thumbnailUrl || "")) delete copy.thumbnailUrl;
+                return copy;
+            });
+            const key = "visited:" + threadId(link);
+            const data = JSON.stringify({ number, last: result.last, episodes: rows });
+            if (data.length < 80000 && rows.every(row => !/[?#]/.test(row.url))) {
+                this.cache.set(key + ":" + number, data, 60000);
+                const previous = (this.cache.get(key) || "").split(",").filter(n => n && n !== String(number));
+                this.cache.set(key, [number].concat(previous.slice(0, 7)).join(","), 60000);
+            }
+        }
+        return result;
+    }
+
+    visitedPage(state) {
+        if (!this.cache) return null;
+        const key = "visited:" + state.id;
+        const numbers = (this.cache.get(key) || "").split(",").filter(Boolean);
+        while (numbers.length) {
+            const number = Number(numbers.shift());
+            if (!Number.isInteger(number) || number < 1 || number > state.last ||
+                state.ranges.some(range => number >= range[0] && number <= range[1])) continue;
+            const rowKey = key + ":" + number;
+            const saved = this.cache.get(rowKey);
+            if (!saved) continue;
+            this.cache.remove(rowKey);
+            this.cache.set(key, numbers.join(","), 60000);
+            const result = JSON.parse(saved);
+            if (result.number === number) return result;
+        }
+        this.cache.remove(key);
+        return null;
     }
 
     async getForumPosts(url, page, cursor) {
@@ -633,11 +1014,23 @@ class DefaultExtension extends MProvider {
         };
     }
 
+    threadCover(result) {
+        const saved = this.knownCover(result.link);
+        if (saved) return saved;
+        for (const post of result.posts) {
+            for (const block of post.blocks) {
+                const image = block.thumbnailUrl || (block.type === "image" && block.url);
+                if (image) return this.rememberCover(result.link, image);
+            }
+        }
+        return "";
+    }
+
     detailInfo(result) {
         const first = result.posts[0];
         const hasDiscussion = !!this.hasApi("forumPosts");
         return {
-            name: result.name, link: result.link, imageUrl: (first && first.avatar) || LOGO,
+            name: result.name, link: result.link, imageUrl: this.threadCover(result),
             author: result.number === 1 && first ? first.author : "",
             description: hasDiscussion ? "Apri Discussione per leggere i messaggi." : (first && first.text || ""),
             hasDiscussion,
@@ -652,7 +1045,10 @@ class DefaultExtension extends MProvider {
         const state = episodeState(threadId(link), cursor);
         const target = opening ? state.last : missingPage(state, oldestFirst);
         const pages = [];
-        if (target) {
+        const visited = opening ? null : this.visitedPage(state);
+        if (visited) {
+            pages.push(visited);
+        } else if (target) {
             const first = await this.thread(link, target);
             if (!first.signedIn) {
                 // Le pagine riservate non vengono contate come lette se la
@@ -672,7 +1068,7 @@ class DefaultExtension extends MProvider {
         const unique = new Map();
         for (const result of pages) {
             rememberPage(state, result.number);
-            this.handOff(result);
+            if (!visited) this.handOff(result);
             for (const item of result.episodes) unique.set(item.id, item);
         }
         const episodes = Array.from(unique.values());
@@ -681,7 +1077,8 @@ class DefaultExtension extends MProvider {
         const more = pagesDone < state.last;
         const batch = {
             episodes, pagesDone, pagesTotal: state.last, hasNextPage: more, partial: more,
-            autoContinue: true, oldestFirst, nextDelayMs: pagesDone >= 40 ? 6000 : 5000,
+            autoContinue: true, oldestFirst,
+            nextDelayMs: visited ? 800 : pagesDone >= 40 ? 5500 : pagesDone >= 12 ? 3000 : episodes.length ? 1650 : 1200,
             cursor: JSON.stringify(state),
         };
         if (opening && cursor) batch.resumeCursor = batch.cursor;
@@ -733,9 +1130,256 @@ class DefaultExtension extends MProvider {
         return result.guest ? { episodes: result.episodes, hasNextPage: false } : result.batch;
     }
 
+    // Stessi lettori di SimpCity, chiamati solo dalla miniatura visibile o al tocco.
+    // Nessun invio di dati del forum agli host dei filmati.
+    async getThumbnail(url) {
+        const player = this.player(url);
+        if (!player || player.folder || player.album || this.attachmentLabel(player, url)) return null;
+        if (this._posters[player.url]) return this._posters[player.url];
+        if (this._previews.has(player.key)) return this._previews.get(player.key);
+        const task = this.previewInfo(player).then(info => {
+            if (info.attachment) this._attachments[player.key] = info.attachment;
+            if (info.thumb) this.rememberImage(this._posters, player.url, info.thumb);
+            return info.thumb || null;
+        });
+        this._previews.set(player.key, task);
+        try { return await task; }
+        finally { this._previews.delete(player.key); }
+    }
+
+    attachmentLabel(player, value) {
+        if (!player || player.name !== "Filester" || player.album) return "";
+        var name = String(value || "").trim().replace(/\s*\|\s*filester(?:\.[a-z]+)?\s*$/i, "");
+        var ext = name.match(/\.(zip|rar|7z|tar|gz|bz2|xz|pdf|png|jpe?g|webp|gif|avif|mp3|flac|wav|txt|exe|apk|iso)(?:[?#].*)?$/i);
+        if (!ext) return "";
+        return (/^(?:zip|rar|7z|tar|gz|bz2|xz)$/i.test(ext[1]) ? "Archivio " : "File ") + ext[1].toUpperCase() + " · Filester";
+    }
+
+    player(value) {
+        var url = String(value || "").trim().replace(/&amp;/g, "&");
+        if (url.indexOf(FORUM + "https://") === 0) url = url.slice(FORUM.length);
+        if (url.indexOf(FORUM + "/https://") === 0) url = url.slice(FORUM.length + 1);
+        var link = url.split("#")[0].split("?")[0].replace(/\/+$/, "");
+        var path = link.match(/^https:\/\/([a-z0-9.]+)\/([a-z]+)\/([\w.%-]+)$/i);
+        if (!path || /^(?:\.|%2e){1,2}$/i.test(path[3]) || /%2f|%5c/i.test(path[3])) return null;
+        var host = path[1].toLowerCase(), kind = path[2], id = path[3];
+        var name, album = false;
+        if (/^bunkr\.(?:by|si|fi|cr|pk|ws|site|sx|black|ac|ci|ps|ph|ru)$/.test(host) && /^[afv]$/.test(kind)) {
+            name = "Bunkr";
+            album = kind === "a";
+            if (album && !/^[\w-]+$/.test(id)) return null;
+            // Come in GoFile, l'identificativo resta identico tra i domini di Bunkr.
+            // Conserva anche il nome completo nei vecchi collegamenti /v/nome-codice.mp4.
+                kind = album ? "a" : "f";
+        } else if (/^filester\.(?:gg|me|sh|si)$/.test(host) && /^[df]$/.test(kind)) {
+            name = "Filester";
+            album = kind === "f";
+        } else if ((host === "gofile.io" || host === "www.gofile.io") && kind === "d" && /^[a-z0-9][\w-]{0,127}$/i.test(id) &&
+                   this.hasApi("forumFolders")) {
+            name = "Gofile";
+            host = "gofile.io";
+        } else if (host === "turbo.cr" && /^(?:embed|v|d)$/.test(kind) && /^[\w-]+$/.test(id)) {
+            name = "Turbo";
+            kind = "embed";
+        } else if (host === "cyberdrop.cr" && /^[ef]$/.test(kind) && /^[\w.-]+$/.test(id)) {
+            name = "Cyberdrop";
+            kind = "e";
+        } else {
+            return null;
+        }
+        var origin = "https://" + host;
+        return {
+            name: name, origin: origin, url: origin + "/" + kind + "/" + id,
+            album: album, folder: name === "Gofile", key: name + ":" + kind + ":" + id,
+        };
+    }
+
+    sizeLabel(bytes) {
+        var mib = Number(bytes) / 1048576;
+        if (!isFinite(mib) || mib <= 0) return "";
+        return mib >= 1024 ? (mib / 1024).toFixed(2).replace(".", ",") + " GiB"
+            : mib.toFixed(1).replace(".", ",") + " MiB";
+    }
+
+    imageUrl(value) {
+        return forumImage(value);
+    }
+
+    rememberImage(store, key, value) {
+        if (!value || !key) return;
+        var keys = Object.keys(store);
+        if (keys.length >= 150 && !store[key]) delete store[keys[0]];
+        store[key] = value;
+    }
+
+    mediaHeaders(player) {
+        return { "Referer": player.url, "Origin": player.origin, "User-Agent": UA };
+    }
+
+    async external(player, url, data) {
+        var page = url.split("?")[0] === player.url;
+        var headers = page ? { "User-Agent": UA } : this.mediaHeaders(player);
+        headers["Accept"] = page ? "text/html,application/xhtml+xml" : "application/json";
+        if (data) headers["Content-Type"] = "application/json";
+        var res;
+        try {
+            res = data ? await this.client.post(url, headers, data) : await this.client.get(url, headers);
+        } catch (e) {
+            var offline = new Error(player.name + " non risponde. Controlla la connessione e riprova.");
+            offline.status = 0;
+            throw offline;
+        }
+        var code = Number(res && (res.statusCode || res.status)) || 0;
+        if (code < 200 || code >= 300) {
+            var message = player.name + " ha risposto con errore " + code + ".";
+            if (code === 404 || code === 410) message = "Il contenuto non è più disponibile su " + player.name + ".";
+            if (code === 429) message = "Troppe richieste a " + player.name + ". Riprova più tardi.";
+            var failure = new Error(message);
+            failure.status = code;
+            throw failure;
+        }
+        var body = res && res.body != null ? String(res.body) : "";
+        if (page) return body;
+        try { return JSON.parse(body); } catch (e) {
+            throw new Error(player.name + " non ha restituito i dati di riproduzione.");
+        }
+    }
+
+    jsValue(html, name) {
+        var match = html.match(new RegExp("\\bvar\\s+" + name + "\\s*=\\s*(\"(?:[^\"\\\\]|\\\\.)*\")"));
+        if (!match) return "";
+        try { return String(JSON.parse(match[1]) || ""); } catch (e) { return ""; }
+    }
+
+    async previewInfo(player) {
+        var info = {};
+        if (player.name === "Cyberdrop") {
+            var slug = player.url.split("/").pop();
+            var details = await this.external(player,
+                "https://api.cyberdrop.cr/api/file/info/" + encodeURIComponent(slug));
+            if (details && /^video\//i.test(details.type || "")) {
+                info.thumb = this.imageUrl(details.thumbnail_url);
+                info.size = this.sizeLabel(details.size);
+            }
+            return info;
+        }
+        var page = this.player(player.url);
+        if (page.name === "Turbo") page.url = page.url.replace("/embed/", "/v/");
+        var html = await this.external(page, page.url);
+        var doc = new Document(html);
+        var meta = doc.selectFirst('meta[property="og:image"]');
+        if (meta) info.thumb = this.imageUrl(meta.attr("content"));
+        if (page.name === "Filester") {
+            var title = (html.match(/<title>([^<]*)<\/title>/i) || [])[1] || "";
+            var attachment = this.attachmentLabel(page, title);
+            if (attachment) return { attachment: attachment };
+        }
+        if (page.name === "Turbo") {
+            var poster = html.match(/\bdata-poster=["']([^"']+)["']/i);
+            if (poster) info.thumb = this.imageUrl(/^\/(?!\/)/.test(poster[1]) ? page.origin + poster[1] : poster[1]) || info.thumb;
+            for (var field of doc.select("div.metarow span")) {
+                var value = String(field.text || "").trim();
+                if (/^\d+:[0-5]\d(?::[0-5]\d)?$/.test(value)) info.duration = value;
+                if (/^\d{2,5}[×x]\d{2,5}$/.test(value)) info.resolution = value;
+                if (/^[\d.,]+\s*[KMG]i?B$/i.test(value)) info.size = value;
+            }
+        } else {
+            var size = html.match(/>\s*([\d.,]+\s*[KMG]i?B)\s*</i);
+            if (size) info.size = size[1];
+            if (page.name === "Bunkr") {
+                    info.thumb = this.imageUrl(this.jsValue(html, "videoCoverUrl")) || info.thumb;
+            }
+        }
+        return info;
+    }
+
+    async turbo(player) {
+        var html = await this.external(player, player.url);
+        var poster = html.match(/\bdata-poster=["']([^"']+)["']/i);
+        if (poster) this.rememberImage(this._posters, player.url, this.imageUrl(poster[1]));
+        var match = html.match(/\bconst\s+vvid\s*=\s*['"]([\w-]+)['"]/);
+        if (!match) throw new Error("Turbo non ha restituito l'identificativo del filmato.");
+        var data = await this.external(player, player.origin + "/api/sign?v=" + encodeURIComponent(match[1]));
+        return data && data.success ? data.url : "";
+    }
+
+    async bunkr(player) {
+        var html = await this.external(player, player.url);
+        var file = this.jsValue(html, "jsCDN");
+        var service = this.jsValue(html, "signUrl");
+        var type = this.jsValue(html, "jsType");
+        var poster = this.imageUrl(this.jsValue(html, "videoCoverUrl"));
+        this.rememberImage(this._posters, player.url, poster);
+        if (!/^video\//i.test(type)) throw new Error("Questa pagina di Bunkr non contiene un file video disponibile.");
+        var match = file.match(/^https:\/\/[a-z0-9.-]+\.cdn\.cr(\/[^?#\s]+)$/i);
+        if (!match || !/^https:\/\/[a-z0-9.-]+\.cdn\.cr\/sign$/i.test(service)) {
+            throw new Error("Bunkr non ha restituito le informazioni del lettore.");
+        }
+        var path = match[1];
+        try { path = decodeURIComponent(path); } catch (e) {}
+        var data = await this.external(player, service + "?path=" + encodeURIComponent(path));
+        if (!data || !data.token || !data.ex) return "";
+        return file + "?token=" + encodeURIComponent(data.token) + "&ex=" + encodeURIComponent(data.ex);
+    }
+
+    async filester(player) {
+        var known = this.attachmentLabel(player, player.url) || this._attachments[player.key];
+        if (known) throw new Error(known + ": questo file non è un video.");
+        var slug = player.url.split("/").pop();
+        var data = await this.external(player, player.origin + "/v2/api/public/view", { file_slug: slug });
+        var label = this.attachmentLabel(player, data && data.file);
+        if (label) {
+            this._attachments[player.key] = label;
+            throw new Error(label + ": questo file non è un video.");
+        }
+        if (!data || !data.success || !data.file || !data.token || !data.server) return "";
+        var server = String(data.server).replace(/\/+$/, "");
+        if (!/^https:\/\/[a-z0-9.-]+\.cdn\.cr$/i.test(server)) return "";
+        return server + "/v2/" + data.file + "?token=" + encodeURIComponent(data.token);
+    }
+
+    async cyberdrop(player) {
+        var slug = player.url.split("/").pop();
+        var info = await this.external(player,
+            "https://api.cyberdrop.cr/api/file/info/" + encodeURIComponent(slug));
+        if (!info || !/^video\//i.test(String(info.type || ""))) {
+            throw new Error("Questo elemento di Cyberdrop non è un video disponibile.");
+        }
+        if (!/^https:\/\/api\.cyberdrop\.cr\//i.test(String(info.auth_url || ""))) {
+            throw new Error("Cyberdrop non ha restituito l'indirizzo del lettore.");
+        }
+        this.rememberImage(this._posters, player.url, this.imageUrl(info.thumbnail_url));
+        var size = this.sizeLabel(info.size);
+        if (size) this._sizes[player.url] = size;
+        var result = await this.external(player, info.auth_url);
+        return result && result.url ? result.url : "";
+    }
+
     async getVideoList(url) {
         const direct = inlineVideo(url);
-        if (!direct) throw new Error("Questo collegamento non è un video diretto del forum.");
-        return [{ url: direct, originalUrl: direct, quality: "Originale", headers: this.getHeaders() }];
+        if (direct) return [{ url: direct, originalUrl: direct, quality: "Originale", headers: this.getHeaders() }];
+        var raw = String(url || "");
+        if (raw.indexOf("%3A") >= 0 || raw.indexOf("%3a") >= 0) {
+            try { raw = decodeURIComponent(raw); } catch (e) {}
+        }
+        var player = this.player(raw);
+        if (!player) throw new Error("Il forum non ha fornito un collegamento video utilizzabile.");
+        if (player.folder) throw new Error("Apri la cartella con l’estensione Gofile e scegli un video.");
+        if (player.album) throw new Error("Apri la scheda della discussione e scegli un video dell'album.");
+        var file;
+        if (player.name === "Turbo") file = await this.turbo(player);
+        else if (player.name === "Bunkr") file = await this.bunkr(player);
+        else if (player.name === "Filester") file = await this.filester(player);
+        else if (player.name === "Cyberdrop") file = await this.cyberdrop(player);
+        if (!file || !/^https:\/\/[^\s]+$/i.test(file)) {
+            throw new Error(player.name + " non ha dato un indirizzo video valido.");
+        }
+        // Questi lettori offrono il file originale, non un elenco di risoluzioni.
+        return [{
+            url: file,
+            originalUrl: player.url,
+            quality: player.name + " · Originale" + (this._sizes[player.url] ? " · " + this._sizes[player.url] : ""),
+            headers: this.mediaHeaders(player),
+        }];
     }
 }

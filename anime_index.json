@@ -430,14 +430,14 @@
     "hasCloudflare": false,
     "sourceCodeUrl": "https://raw.githubusercontent.com/adam72881/mangayomi-anime-extensions/main/src/socialmediagirls.js",
     "apiUrl": "",
-    "version": "1.0.0",
+    "version": "1.0.1",
     "isManga": false,
     "itemType": 1,
     "isFullData": false,
     "appMinVerReq": "0.9.98",
     "additionalParams": "",
     "sourceCodeLanguage": 1,
-    "notes": "Forum per adulti. Discussione e accesso interno da Mangayomi 138. Per la ricerca per nome e i link riservati tocca Accedi nelle impostazioni dell’estensione. Sul sito lascia selezionato Stay logged in, completa l’eventuale verifica e chiudi la finestra."
+    "notes": "Forum per adulti. Accesso da Accedi nelle impostazioni. Filtri per categoria e sezione. Video e Discussione usano gli stessi lettori. Per le pagine già aperte aggiorna la scheda dopo l’installazione."
   },
   {
     "name": "LiveCamRips",
