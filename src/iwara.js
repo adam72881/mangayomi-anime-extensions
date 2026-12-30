@@ -8,7 +8,7 @@ const mangayomiSources = [
         "typeSource": "single",
         "isNsfw": true,
         "itemType": 1,
-        "version": "1.1.3",
+        "version": "1.1.4",
         "dateFormat": "",
         "dateFormatLocale": "",
         "pkgPath": "anime/src/it/iwara.js",
@@ -23,6 +23,48 @@ const SALT = "mSvL05GfEmeEmsEYfGCnVpEjYgTJraJN";
 // di default dà 403. I CDN dei file invece rispondono anche senza.
 const UA = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36";
 const PER = 32;
+
+// Vista web nascosta dell'app (evaluateJavascriptViaWebview): apre l'indirizzo dei dati con il
+// motore del browser vero, che può superare il controllo Cloudflare che il client HTTP
+// dell'app non supera. Quando il controllo finisce la pagina si ricarica e mostra il JSON,
+// che lo script legge e restituisce. Non serve fetch da www.iwara.tv: da qui quel sito
+// risponde al controllo anche lui, e la richiesta incrociata fallirebbe.
+const WEBVIEW_KEY = "iwara_webview_until";
+const WEBVIEW_MEMORY_MS = 6 * 60 * 60 * 1000;
+const WEBVIEW_TIME = 35; // secondi concessi alla vista web nascosta
+
+// Script eseguito dentro la pagina dei dati: se il documento è già il JSON lo restituisce,
+// altrimenti aspetta (il controllo Cloudflare ricarica la pagina e lo script riparte).
+function iwaraWebScript(budgetMs) {
+    return "(function () {\n" +
+        "var budget = " + Number(budgetMs || 30000) + ";\n" +
+        String.raw`    var done = false, started = Date.now();
+    function send(o) { if (done) return; done = true; try { window.flutter_inappwebview.callHandler('setResponse', JSON.stringify(o)); } catch (e) {} }
+    function text() {
+        var t = '';
+        try { t = document.body ? String(document.body.innerText || document.body.textContent || '') : ''; } catch (e) {}
+        if (!t.trim()) { try { t = String(document.documentElement.textContent || ''); } catch (e) {} }
+        return t.trim();
+    }
+    function pageChallenged() {
+        var t = String(document.title || '');
+        var h = '';
+        try { h = document.documentElement ? String(document.documentElement.innerHTML || '').slice(0, 20000) : ''; } catch (e) {}
+        return /Just a moment|Attention Required|Un attimo|Einen Moment/i.test(t) || /_cf_chl_opt|challenge-platform|cf-chl/i.test(h);
+    }
+    function step() {
+        if (done) return;
+        var t = text();
+        if (/^[\[{]/.test(t)) {
+            try { JSON.parse(t); send({ ok: true, status: 200, text: t }); return; } catch (e) {}
+        }
+        if (Date.now() - started < budget) { setTimeout(step, 500); return; }
+        var ch = pageChallenged();
+        send({ ok: false, challenge: ch, status: 0, why: ch ? 'attesa' : 'pagina senza dati' });
+    }
+    step();
+})();` + "\n";
+}
 
 // SHA-1 (UTF-8 -> hex). Serve per l'header X-Version che sblocca le qualità alte.
 function sha1(str) {
@@ -82,7 +124,92 @@ class DefaultExtension extends MProvider {
     // Il limite dell'app è per l'intera operazione (120 s). Evita di arrivarci ancora
     // in attesa di una delle ripetizioni automatiche del client HTTP, ma lascia
     // all'app il tempo di completare lo sblocco Cloudflare invisibile (dalla build 138).
+    // La vista web nascosta c'è solo nelle app che espongono la funzione (non sulla TV).
+    canWebView() {
+        if (typeof evaluateJavascriptViaWebview !== "function") return false;
+        if (typeof Mly !== "undefined") return false;
+        var os = (typeof mangayomi !== "undefined" && mangayomi && mangayomi.os) ? String(mangayomi.os).toLowerCase() : "";
+        return os !== "tizen" && os !== "webos";
+    }
+
+    webviewRemembered() {
+        try {
+            var until = Number(new SharedPreferences().getString(WEBVIEW_KEY, "")) || 0;
+            return until > Date.now();
+        } catch (e) { return false; }
+    }
+
+    rememberWebview(on) {
+        try { new SharedPreferences().setString(WEBVIEW_KEY, on ? String(Date.now() + WEBVIEW_MEMORY_MS) : ""); } catch (e) {}
+    }
+
+    // Apre l'indirizzo dei dati nella vista web nascosta e ne legge il JSON.
+    // Risultato: { ok, status, body (JSON letto o null), challenge, why }.
+    async viaWebView(url, extra) {
+        var raw = "";
+        try {
+            // Nessun User-Agent: la vista web usa il suo, quello del browser vero.
+            raw = await evaluateJavascriptViaWebview(url, extra || {}, [iwaraWebScript((WEBVIEW_TIME - 6) * 1000)], WEBVIEW_TIME);
+        } catch (e) {
+            return { ok: false, status: 0, body: null, challenge: false, why: "vista web non disponibile" };
+        }
+        var out = null;
+        try { out = JSON.parse(String(raw || "null")); } catch (e) { out = null; }
+        // Se la vista web scade senza risposta, la pagina era quasi sempre ancora sul controllo.
+        if (!out || typeof out !== "object") return { ok: false, status: 0, body: null, challenge: true, why: "nessuna risposta dalla vista web" };
+        var body = null;
+        if (typeof out.text === "string") { try { body = JSON.parse(out.text); } catch (e) { body = null; } }
+        var status = Number(out.status) || 0;
+        return { ok: !!out.ok && body !== null, status: status, body: body, challenge: !!out.challenge, why: String(out.why || "") };
+    }
+
+    webViewFailure(r) {
+        if (r && r.challenge) return new Error("NEEDS_USER_VERIFICATION https://www.iwara.tv/");
+        if (r && r.status === 429) return new Error("Iwara: troppe richieste (HTTP 429). Riprova più tardi.");
+        if (r && r.status) return new Error("Iwara: anche dal browser dell'app la richiesta non è riuscita (HTTP " + r.status + ").");
+        return new Error("Iwara: il browser dell'app non è riuscito a leggere i dati (" + ((r && r.why) || "nessuna risposta") + "). Riprova tra poco.");
+    }
+
+    async getJsonViaWebView(path) {
+        var r = await this.viaWebView(API + path, null);
+        if (r.ok && typeof r.body === "object" && !Array.isArray(r.body)) {
+            this.rememberWebview(true);
+            return r.body;
+        }
+        if (r.ok) r = { ok: false, status: r.status, challenge: false, why: "risposta non valida" };
+        throw this.webViewFailure(r);
+    }
+
     async getJson(path) {
+        var useWeb = this.canWebView();
+        var webTried = false;
+        if (useWeb && this.webviewRemembered()) {
+            webTried = true;
+            try {
+                return await this.getJsonViaWebView(path);
+            } catch (e) {
+                // La via dal browser non ha funzionato: si riprova quella normale.
+                if (/NEEDS_USER_VERIFICATION/.test(String(e && e.message))) {
+                    try { return await this.getJsonDirect(path); } catch (e2) { throw e; }
+                }
+            }
+        }
+        try {
+            return await this.getJsonDirect(path);
+        } catch (e) {
+            if (useWeb && !webTried && e && e.iwaraChallenge) {
+                try {
+                    return await this.getJsonViaWebView(path);
+                } catch (e2) {
+                    if (/NEEDS_USER_VERIFICATION/.test(String(e2 && e2.message))) throw e2;
+                    throw new Error(String(e.message) + " " + String(e2 && e2.message || ""));
+                }
+            }
+            throw e;
+        }
+    }
+
+    async getJsonDirect(path) {
         var timer, res, failure = "";
         try {
             var request = this.client.get(API + path, this.hdr(), 45000, { retry: false });
@@ -110,7 +237,9 @@ class DefaultExtension extends MProvider {
         var body = res && res.body;
         if (challenge || /cloudflare (?:verification required|browser check)|resolve challenge/i.test(failure) ||
             (typeof body === "string" && /^\s*</.test(body) && /<title[^>]*>\s*(?:Just a moment|Attention Required)|_cf_chl_opt/i.test(body))) {
-            throw new Error("Iwara: verifica Cloudflare richiesta. Se appare la notifica dell’app, completa la verifica e riprova.");
+            var ce = new Error("Iwara: verifica Cloudflare richiesta. Se appare la notifica dell’app, completa la verifica e riprova.");
+            ce.iwaraChallenge = true;
+            throw ce;
         }
         if (code === 403) throw new Error("Iwara: accesso negato (HTTP 403).");
         if (code && code !== 200) throw new Error("Iwara: richiesta non riuscita (HTTP " + code + ").");
@@ -238,10 +367,19 @@ class DefaultExtension extends MProvider {
         var lastSeg = path.split("/").filter(function (s) { return s; }).pop() || "";
         var expires = (String(fileUrl).match(/[?&]expires=([^&]+)/) || [])[1] || "";
         var xver = sha1(lastSeg + "_" + expires + "_" + SALT);
-        var fres = await this.client.get(fileUrl, this.hdr({ "X-Version": xver }));
-        if (!fres || fres.statusCode !== 200) throw new Error("Iwara: impossibile ottenere i formati del video.");
-        var arr;
-        try { arr = JSON.parse(String(fres.body || "")); } catch (e) { arr = []; }
+        var arr = null;
+        var useWeb = this.canWebView();
+        if (useWeb && this.webviewRemembered()) arr = await this.filesViaWebView(fileUrl, xver, false);
+        if (!arr) {
+            var fres = null;
+            try { fres = await this.client.get(fileUrl, this.hdr({ "X-Version": xver })); } catch (e) { fres = e && e.response || null; }
+            if (fres && fres.statusCode === 200) {
+                try { arr = JSON.parse(String(fres.body || "")); } catch (e) { arr = []; }
+            } else if (useWeb) {
+                arr = await this.filesViaWebView(fileUrl, xver, true);
+            }
+        }
+        if (!Array.isArray(arr)) throw new Error("Iwara: impossibile ottenere i formati del video.");
         var rank = { "Source": 4, "540": 3, "360": 2, "preview": 0 };
         var out = [];
         (arr || []).forEach(function (f) {
@@ -255,6 +393,16 @@ class DefaultExtension extends MProvider {
         out.forEach(function (x) { delete x._r; });
         if (!out.length) throw new Error("Iwara: nessun formato disponibile per questo video.");
         return out;
+    }
+
+    // Formati del video dalla vista web nascosta, con lo stesso header X-Version.
+    async filesViaWebView(fileUrl, xver, required) {
+        var r = await this.viaWebView(fileUrl, { "X-Version": xver, "Accept": "application/json" });
+        if (r.ok && Array.isArray(r.body)) return r.body;
+        if (!required && !r.challenge) return null;
+        if (r.challenge) throw this.webViewFailure(r);
+        if (required) throw new Error("Iwara: impossibile ottenere i formati del video" + (r.status ? " (HTTP " + r.status + " dal browser dell'app)" : "") + ".");
+        return null;
     }
 
     selectVal(filters, name, fallback) {
