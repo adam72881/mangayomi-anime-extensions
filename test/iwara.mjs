@@ -1,4 +1,4 @@
-// Prove locali di Iwara 1.1.5: via dalla vista web nascosta quando Cloudflare blocca.
+// Prove locali di Iwara 1.1.6: via dalla vista web nascosta quando Cloudflare blocca.
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
@@ -26,10 +26,10 @@ function avvia({ webview, memoria = new Map(), tv = false, os = "ios" } = {}) {
 const risposta = d => ({ statusCode: 200, headers: {}, body: JSON.stringify(d) });
 const daWeb = (status, testo) => JSON.stringify({ ok: status === 200, status, text: testo });
 
-test("versione 1.1.5 nel file e nell'indice", () => {
+test("versione 1.1.6 nel file e nell'indice", () => {
     const a = avvia();
-    assert.equal(a.meta.version, "1.1.5");
-    assert.equal(indice.find(v => v.name === "Iwara").version, "1.1.5");
+    assert.equal(a.meta.version, "1.1.6");
+    assert.equal(indice.find(v => v.name === "Iwara").version, "1.1.6");
 });
 
 test("senza vista web (app vecchie) resta il messaggio di prima e nessuna chiamata extra", async () => {
@@ -88,7 +88,10 @@ test("se anche la vista web resta sul controllo, chiede la verifica all'utente",
     await assert.rejects(a.est.getPopular(1), /^Error: NEEDS_USER_VERIFICATION https:\/\/www\.iwara\.tv\/$/);
     const b = avvia({ webview: async () => "" });
     b.est.client.get = async () => SFIDA;
-    await assert.rejects(b.est.getPopular(1), /NEEDS_USER_VERIFICATION/);
+    await assert.rejects(b.est.getPopular(1), e => {
+        assert.doesNotMatch(e.message, /NEEDS_USER_VERIFICATION/);
+        return /nessuna risposta/.test(e.message);
+    });
 });
 
 test("gli errori che non sono Cloudflare non passano dalla vista web", async () => {

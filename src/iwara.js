@@ -8,7 +8,7 @@ const mangayomiSources = [
         "typeSource": "single",
         "isNsfw": true,
         "itemType": 1,
-        "version": "1.1.5",
+        "version": "1.1.6",
         "dateFormat": "",
         "dateFormatLocale": "",
         "pkgPath": "anime/src/it/iwara.js",
@@ -156,8 +156,8 @@ class DefaultExtension extends MProvider {
         }
         var out = null;
         try { out = JSON.parse(String(raw || "null")); } catch (e) { out = null; }
-        // Se la vista web scade senza risposta, la pagina era quasi sempre ancora sul controllo.
-        if (!out || typeof out !== "object") return { ok: false, status: 0, body: null, challenge: true, why: "nessuna risposta dalla vista web" };
+        // Nessuna risposta non prova che il sito chieda una verifica.
+        if (!out || typeof out !== "object") return { ok: false, status: 0, body: null, challenge: false, why: "nessuna risposta dalla vista web" };
         var body = null;
         if (typeof out.text === "string") { try { body = JSON.parse(out.text); } catch (e) { body = null; } }
         var status = Number(out.status) || 0;
@@ -215,6 +215,22 @@ class DefaultExtension extends MProvider {
         }
     }
 
+    // Una pagina normale può citare la verifica negli script o nel titolo
+    // di un contenuto. Esamina solo la risposta corrente e il titolo della pagina.
+    browserCheck(response, status, reason) {
+        if (status && status !== 200 && status !== 403 && status !== 503) return false;
+        var raw = typeof response === "string" ? response : response && response.body;
+        if (raw && (typeof raw === "object" || /^\s*[\[{]/.test(raw))) return false;
+        var h = response && response.headers || {};
+        for (var k of Object.keys(h)) {
+            if (k.toLowerCase() === "cf-mitigated") return /(?:^|,)\s*challenge\s*(?:,|$)/i.test(String(h[k]));
+        }
+        if (/cloudflare (?:verification required|browser check)|verifica cloudflare richiesta/i.test(reason || "")) return true;
+        if (typeof raw !== "string" || !/^\s*</.test(raw)) return false;
+        var head = raw.slice(0, 32768).split(/<body\b|<\/head\s*>/i)[0];
+        return /<title\b[^>]*>\s*(?:Just a moment|Un attimo|Checking your browser)[.…\s]*<\/title\s*>/i.test(head);
+    }
+
     async getJsonDirect(path) {
         var timer, res, failure = "";
         try {
@@ -236,13 +252,15 @@ class DefaultExtension extends MProvider {
         var status = /\b(?:HTTP(?:\/[\d.]+)?|status(?:\s*code)?)\s*[:=]?\s*([45]\d\d)\b/i.exec(failure);
         if (!code && status) code = Number(status[1]);
         if (code === 429) throw new Error("Iwara: troppe richieste (HTTP 429). Riprova più tardi.");
-        var headers = res && res.headers || {};
-        var challenge = Object.keys(headers).some(function (key) {
-            return key.toLowerCase() === "cf-mitigated" && /\bchallenge\b/i.test(headers[key]);
-        });
         var body = res && res.body;
-        if (challenge || /cloudflare (?:verification required|browser check)|verifica cloudflare richiesta|resolve challenge/i.test(failure) ||
-            (typeof body === "string" && /^\s*</.test(body) && /<title[^>]*>\s*(?:Just a moment|Un attimo)|_cf_chl_opt/i.test(body))) {
+        if (code === 200 && !failure) {
+            var data = body;
+            if (typeof data === "string") {
+                try { data = JSON.parse(data.replace(/^\uFEFF/, "")); } catch (e) { data = null; }
+            }
+            if (data && typeof data === "object" && !Array.isArray(data)) return data;
+        }
+        if (this.browserCheck(res, code, failure)) {
             if (this.hasApi("browserVerification", 139) && this.hasApi("webview") &&
                 typeof Mly === "undefined" && !/^(?:tizen|webos)$/i.test(mangayomi.os || "")) {
                 throw new Error("NEEDS_USER_VERIFICATION https://www.iwara.tv/ Iwara: verifica Cloudflare richiesta.");
@@ -255,11 +273,7 @@ class DefaultExtension extends MProvider {
         if (code && code !== 200) throw new Error("Iwara: richiesta non riuscita (HTTP " + code + ").");
         if (/timed?\s*out|ETIMEDOUT|-1001\b/i.test(failure)) throw new Error("Iwara: tempo di attesa scaduto. Riprova tra poco.");
         if (failure || !code) throw new Error("Iwara: connessione non riuscita. Controlla la rete e riprova.");
-        if (typeof body === "string") {
-            try { body = JSON.parse(body); } catch (e) { body = null; }
-        }
-        if (!body || typeof body !== "object" || Array.isArray(body)) throw new Error("Iwara: risposta non valida.");
-        return body;
+        throw new Error("Iwara: risposta non valida.");
     }
 
     // Copertina: miniatura personalizzata se c'è, altrimenti il frame scelto dal video.
