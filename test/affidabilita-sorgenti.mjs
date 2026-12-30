@@ -1731,8 +1731,14 @@ test("SimpCity: testo, citazioni e media in ordine, ID video condiviso, niente c
     assert.equal(misto.quote.author, "Sara");
     assert.equal(misto.quote.text, "Messaggio precedente");
     assert.equal(misto.text, "Prima & dopo\nOra\nFine\nAltra discussione");
-    assert.deepEqual(Array.from(misto.blocks, b => b.type), ["text", "quote", "text", "video", "text", "album", "link"]);
+    assert.deepEqual(Array.from(misto.blocks, b => b.type), ["text", "quote", "text", "video", "text", "link", "link"]);
     assert.equal(misto.blocks[5].url, album);
+    assert.equal(misto.blocks[5].title, "Album Demo");
+    assert.equal(misto.url, misto.originalUrl);
+    assert.equal(misto.avatar, misto.avatarUrl);
+    assert.match(misto.date, /^9 mar 2024$/);
+    assert.equal(misto.blocks[3].url, video);
+    assert.equal(misto.blocks[3].title, misto.episodes[0].name);
     assert.equal(misto.episodes.length, 1);
     assert.doesNotMatch(JSON.stringify(misto), /Riservato|demo:3|demo:4/);
     const capitolo = est.chaptersFor(est.postVideos(doc, 1, "").filter(v => v.player.url === video), "")[0];
@@ -2424,4 +2430,69 @@ test('LiveCamRips 138 e 139: solo la verifica esplicita apre il sito, mai dalla 
             await assert.rejects(est.getPopular(1), e => /403/.test(e.message) && !/NEEDS_USER_VERIFICATION/.test(e.message));
         }
     }
+});
+
+
+function forumConBuild(build, memoria = new Map()) {
+    const vm = carica('simpcity', false, memoria);
+    const api = ambienteApi4({ build });
+    vm.mangayomi = {
+        ...api,
+        has: flag => flag === 'forumPosts' || (build >= 139 && ['forumCursor', 'episodesAutoContinue'].includes(flag)) || api.has(flag),
+    };
+    vm.Document = class {
+        constructor(html) {
+            this.body = { text: html.replace(/<[^>]+>/g, '').replace(/&amp;/g, '&') };
+        }
+    };
+    return vm.est;
+}
+
+test('SimpCity 138 e 139: ordine recente, continuazione senza doppie letture e salto senza usare il vecchio cursore', async () => {
+    const path = schedaDiscussione().path;
+    for (const build of [138, 139]) {
+        const est = forumConBuild(build);
+        const richieste = [];
+        est.page = async url => {
+            richieste.push(url);
+            return { select: selector => selector.includes('pageNav') ? [{ attr: () => path + 'page-174' }] : [1, 2] };
+        };
+        est.forumPost = (n, page) => ({ id: `${page}-${n}` });
+        const prima = await est.getForumPosts(path, 1, '');
+        assert.deepEqual(Array.from(prima.posts, p => p.id), ['174-2', '174-1']);
+        assert.equal(prima.totalPages, 174);
+        assert.equal(prima.page, build === 138 ? 1 : 174);
+        const seconda = await est.getForumPosts(path, build === 138 ? 2 : 173, prima.cursor);
+        assert.equal(seconda.posts[0].id, '173-2');
+        assert.deepEqual(richieste, [path, path + 'page-174', path + 'page-173']);
+        const salto = await est.getForumPosts(path, 80, build === 138 ? seconda.cursor : 'goto');
+        assert.equal(salto.posts[0].id, '80-2');
+        if (build === 139) {
+            const inizio = await est.getForumPosts(path, 1, 'goto');
+            assert.equal(inizio.posts[0].id, '1-2');
+            assert.equal(inizio.hasNextPage, false);
+        }
+        est.oldestFirst = () => true;
+        const ordine = await est.getForumPosts(path, 1, '');
+        assert.equal(ordine.posts[0].id, '1-1');
+        assert.equal((await est.getForumPosts(path, 2, ordine.cursor)).posts[0].id, '2-1');
+        await assert.rejects(est.getForumPosts(path, 1, 'https://example.invalid'), /non valida/);
+    }
+});
+
+test('SimpCity: niente testi finti, una frase per il link in linea, una sola anteprima per un video già riconosciuto', () => {
+    const est = forumConBuild(138);
+    const link = {
+        localName: 'a', className: '', outerHtml: '<a href="https://esempio.test/">Autore</a>',
+        text: 'Autore', hasAttr: () => false, attr: key => key === 'href' ? 'https://esempio.test/' : '',
+    };
+    const corpo = { innerHtml: 'Credit ~ ' + link.outerHtml + ' from SEG<br>Click here to load redgifs media', select: () => [link] };
+    const video = { type: 'video', url: 'https://esempio.test/1', thumbnailUrl: 'https://esempio.test/1.png' };
+    const blocchi = est.forumBlocks(corpo, new Map([['1', video]]));
+    assert.equal(blocchi.length, 2);
+    assert.equal(blocchi[0].text, 'Credit ~ Autore from SEG');
+    assert.equal(blocchi[1].thumbnailUrl, video.thumbnailUrl);
+    assert.equal(est.forumText('<video>Your browser is not able to display this video.</video>'), '');
+    assert.equal(est.linkLabel('https://www.instagram.com/nome/?a=b', 'Login • Instagram', true), 'instagram.com/nome');
+    assert.equal(est.linkLabel('https://gofile.io/d/ESEMPIO', ''), 'Album Gofile');
 });

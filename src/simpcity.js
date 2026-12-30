@@ -8,7 +8,7 @@ const mangayomiSources = [
         "typeSource": "single",
         "isNsfw": true,
         "itemType": 1,
-        "version": "1.5.5",
+        "version": "1.5.6",
         "dateFormat": "",
         "dateFormatLocale": "",
         "pkgPath": "anime/src/it/simpcity.js",
@@ -1557,20 +1557,70 @@ class DefaultExtension extends MProvider {
 
     // Il lettore riceve testo, non HTML. Conserva i capoversi del messaggio.
     forumText(html) {
-        var markup = html.replace(/<br\b[^>]*>|<\/(?:div|p|li|h[1-6])>/gi, "\n");
+        var markup = String(html || "")
+            // Testo di ripiego dentro <video>/<audio> e lettori incorporati.
+            .replace(/<(video|audio)\b[\s\S]*?<\/\1>/gi, "")
+            .replace(/<iframe\b[\s\S]*?<\/iframe>/gi, "")
+            .replace(/<(?:img|source|track)\b[^>]*>/gi, "")
+            .replace(/<br\b[^>]*>|<\/(?:div|p|li|h[1-6]|blockquote)>/gi, "\n");
         var text = /[<&]/.test(markup) ? new Document("<div>" + markup + "</div>").body.text : markup;
-        return String(text || "").replace(/[ \t\u00a0]+/g, " ").replace(/ *\n */g, "\n").replace(/\n{3,}/g, "\n\n").trim();
+        text = String(text || "")
+            .replace(/Your browser (?:is not able to|does not support the|doesn't support)[^.\n]*\./gi, "")
+            .replace(/Click here to load [\w.-]+ media\.?/gi, "");
+        return text.replace(/[ \t\u00a0]+/g, " ").replace(/ *\n */g, "\n").replace(/\n{3,}/g, "\n\n").trim();
+    }
+
+    forumDate(timestamp) {
+        if (!timestamp) return "";
+        var d = new Date(timestamp * 1000);
+        if (!isFinite(d.getTime())) return "";
+        var months = ["gen", "feb", "mar", "apr", "mag", "giu", "lug", "ago", "set", "ott", "nov", "dic"];
+        return d.getDate() + " " + months[d.getMonth()] + " " + d.getFullYear();
+    }
+
+    // Le anteprime usano il titolo della pagina, mai la descrizione o i parametri del link.
+    linkLabel(href, label, preview) {
+        var parts = String(href || "").match(/^https?:\/\/(?:www\.)?([a-z0-9.-]+)([^?#]*)/i);
+        if (!parts) return "";
+        var host = parts[1].toLowerCase();
+        var path = parts[2].replace(/\/+$/, "");
+        var name = String(label || "").replace(/\s+/g, " ").trim();
+        if (this.threadPath(href)) {
+            if (!name || /^(?:https?:|www\.)/i.test(name)) {
+                name = path.replace(/^\/threads\//, "").replace(/\.\d+(?:\/.*)?$/, "").replace(/[-_]+/g, " ");
+                if (!name || /^\d+$/.test(name)) name = "Discussione";
+            }
+            return name.slice(0, 72);
+        }
+        var collection = this.externalCollection(href);
+        if (collection && /^\/(?:a|d)\//.test(path)) return "Album " + collection;
+        if (!name || /^(?:login\b|log in\b|sign in\b|accedi\b|welcome back|https?:|www\.)/i.test(name) ||
+            name.toLowerCase() === host) return (host + path).slice(0, 72);
+        return name.slice(0, 60) + (preview && name.toLowerCase().indexOf(host) < 0 ? " · " + host : "");
     }
 
     forumBlocks(body, media) {
         var html = String(body.innerHtml || ""), blocks = [], self = this;
         var hidden = "script, style, template, [hidden], .u-hidden, .is-hidden, .bbCodeSpoiler, " +
             ".bbCodeInlineSpoiler, .bbCodeBlock--spoiler, .bbCodeBlock--hide, .bbCodeBlock--hidden";
-        var selector = hidden + ", .bbCodeBlock--quote, iframe.saint-iframe, a";
-        var start = 0, end = 0;
-        function addText(fragment) {
-            var text = self.forumText(fragment);
-            if (text) blocks.push({ type: "text", text: text });
+        var selector = hidden + ", .bbCodeBlock--quote, .bbCodeBlock--unfurl, iframe.saint-iframe, video, audio, a";
+        var start = 0, end = 0, pending = "";
+        function flush() {
+            var text = self.forumText(pending);
+            pending = "";
+            if (!text) return;
+            var last = blocks[blocks.length - 1];
+            if (last && last.type === "text") last.text += "\n" + text;
+            else blocks.push({ type: "text", text: text });
+        }
+        function addInline(fragment) { pending += fragment; }
+        function addBlock(block) {
+            flush();
+            blocks.push(block);
+        }
+        function addMedia(item) {
+            if (item.type === "video") addBlock(item);
+            else addBlock({ type: "link", url: item.url, title: "Album " + item.name });
         }
         // innerHtml e outerHtml sono serializzati dallo stesso parser. I figli di
         // un blocco già consumato (es. un video citato) non vanno emessi due volte.
@@ -1580,15 +1630,60 @@ class DefaultExtension extends MProvider {
             if (offset < 0) continue;
             start = offset + 1;
             if (offset < end) continue;
-            addText(html.slice(end, offset));
+            addInline(html.slice(end, offset));
             end = offset + markup.length;
             var classes = String(node.className || "").split(/\s+/);
-            if (node.hasAttr("hidden") || classes.indexOf("u-hidden") >= 0 || classes.indexOf("is-hidden") >= 0) continue;
+            if (node.hasAttr("hidden") || classes.indexOf("u-hidden") >= 0 || classes.indexOf("is-hidden") >= 0 ||
+                classes.indexOf("bbCodeSpoiler") >= 0 || classes.indexOf("bbCodeInlineSpoiler") >= 0 ||
+                classes.indexOf("bbCodeBlock--spoiler") >= 0 || classes.indexOf("bbCodeBlock--hide") >= 0 ||
+                classes.indexOf("bbCodeBlock--hidden") >= 0 || node.localName === "script" || node.localName === "style" ||
+                node.localName === "template") {
+                // I video nascosti non ricompaiono in fondo al messaggio.
+                var inner = [];
+                try { if (node.select) inner = Array.from(node.select("a, iframe, video, source")); } catch (e) { inner = []; }
+                var refs = [node.attr("href") || "", node.attr("src") || ""];
+                for (var hid of inner) refs.push(hid.attr("href") || hid.attr("src") || "");
+                var markupHidden = String(node.outerHtml || ""), attrMatch;
+                var attrPattern = /\s(?:href|src)="([^"]*)"/g;
+                while ((attrMatch = attrPattern.exec(markupHidden))) refs.push(attrMatch[1]);
+                for (var ref of refs) {
+                    var hp = ref && self.player(ref);
+                    if (hp) media.delete(hp.key);
+                }
+                continue;
+            }
+            if (node.localName === "video" || node.localName === "audio") {
+                var src = node.attr("src") || "";
+                var sourceNode = node.selectFirst("source");
+                if (!src && sourceNode) src = sourceNode.attr("src") || "";
+                var direct = this.player(src);
+                if (direct && media.get(direct.key)) {
+                    var dv = media.get(direct.key);
+                    media.delete(direct.key);
+                    if (dv.type === "video") addBlock(dv);
+                }
+                continue;
+            }
+            if (classes.indexOf("bbCodeBlock--unfurl") >= 0) {
+                var uLink = node.selectFirst("a.link--external") || node.selectFirst("a");
+                var uHref = uLink ? (uLink.attr("href") || "") : "";
+                var uPlayer = uHref ? this.player(uHref) : null;
+                if (uPlayer && media.get(uPlayer.key)) {
+                    var uv = media.get(uPlayer.key);
+                    media.delete(uPlayer.key);
+                    addMedia(uv);
+                    continue;
+                }
+                var uUrl = /^\/(?!\/)/.test(uHref) ? BASE + uHref : uHref;
+                var shown = this.linkLabel(uUrl, uLink && uLink.text, true);
+                if (shown) addBlock({ type: "link", url: uUrl, title: shown });
+                continue;
+            }
             if (classes.indexOf("bbCodeBlock--quote") >= 0) {
                 var quoted = node.selectFirst(".bbCodeBlock-expandContent") || node;
                 if (quoted.selectFirst(hidden)) continue;
-                var quote = String(quoted.text || "").trim();
-                if (quote) blocks.push({ type: "quote", author: node.attr("data-quote") || "", text: quote });
+                var quote = quoted.innerHtml != null ? this.forumText(String(quoted.innerHtml)) : String(quoted.text || "").trim();
+                if (quote) addBlock({ type: "quote", author: node.attr("data-quote") || "", text: quote });
                 continue;
             }
             if (node.localName !== "a" && node.localName !== "iframe") continue;
@@ -1596,16 +1691,42 @@ class DefaultExtension extends MProvider {
             var player = this.player(href);
             if (player) {
                 var item = media.get(player.key);
-                if (item) blocks.push(item);
-                media.delete(player.key);
-            } else if (node.localName === "a") {
-                var thread = this.threadPath(href), label = String(node.text || "").trim();
-                if (thread) blocks.push({ type: "link", url: BASE + thread, text: label || "Discussione" });
-                else if (label) blocks.push({ type: "text", text: label });
+                if (item) {
+                    media.delete(player.key);
+                    addMedia(item);
+                }
+                continue;
+            }
+            if (node.localName !== "a") continue;
+            var label = String(node.text || "").replace(/\s+/g, " ").trim();
+            var absolute = /^\/(?!\/)/.test(href) ? BASE + href : href.replace(/&amp;/g, "&");
+            var short = this.linkLabel(absolute, label, false);
+            if (!short) {
+                addInline(this.escapeText(label));
+                continue;
+            }
+            // Conserva le parole di una frase sulla stessa riga. Un collegamento
+            // autonomo resta apribile, senza aprire l'album in anticipo.
+            var ownLine = !this.forumText(pending.split(/<br\b[^>]*>|<\/p>/i).pop()) &&
+                /^(?:\s*<\/(?:span|b|i|strong)>)*\s*(?:$|<br|<\/(?:p|div)>|<a\b)/i.test(html.slice(end));
+            if (ownLine || /^Album /.test(short)) {
+                var link = { type: "link", url: absolute, title: short };
+                if (this.threadPath(absolute)) link.text = short;
+                addBlock(link);
+            } else {
+                addInline(this.escapeText(short));
             }
         }
-        addText(html.slice(end));
+        addInline(html.slice(end));
+        flush();
+        // Video trovati da postPlayers ma non dal percorso dei blocchi (es. segnaposto del lettore).
+        for (var rest of media.values()) addMedia(rest);
+        media.clear();
         return blocks;
+    }
+
+    escapeText(text) {
+        return String(text || "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
     }
 
     forumPost(post, page, row) {
@@ -1617,6 +1738,8 @@ class DefaultExtension extends MProvider {
         var timestamp = /^[1-9]\d{0,10}$/.test(stamp) ? Number(stamp) : 0;
         var user = post.selectFirst(".message-name .username");
         var avatar = this.thumbnail(post.selectFirst(".message-avatar img"));
+        var images = body.select("img.bbImage");
+        var thumb = images.length === 1 ? this.thumbnail(images[0]) : "";
         var media = new Map(), videos = [];
         // Stessi lettori e ID della scheda Video. Nessuna apertura di album o
         // richiesta a un host esterno durante la lettura di una discussione.
@@ -1625,48 +1748,87 @@ class DefaultExtension extends MProvider {
                 media.set(player.key, { type: "album", name: player.name, url: player.url });
             } else {
                 videos.push({ player: player, post: id, page: page, row: row,
-                    position: videos.length, timestamp: timestamp, thumb: player.preview });
+                    position: videos.length, timestamp: timestamp, thumb: player.preview || thumb });
             }
         }
         var episodes = this.chaptersFor(videos, "");
         for (var episode of episodes) {
             var source = this.player(episode.url);
-            if (source) media.set(source.key, { type: "video", episodeId: episode.id, episode: episode });
+            if (!source) continue;
+            var block = { type: "video", episodeId: episode.id, episode: episode,
+                url: episode.url, title: episode.name || source.name };
+            if (episode.thumbnailUrl) block.thumbnailUrl = episode.thumbnailUrl;
+            media.set(source.key, block);
         }
         var blocks = this.forumBlocks(body, media), text = [], quote = null, visible = [];
         for (var block of blocks) {
-            if (block.type === "text" || block.type === "link") text.push(block.text);
+            if (block.text && (block.type === "text" || block.type === "link")) text.push(block.text);
             if (block.type === "quote" && !quote) quote = { author: block.author, text: block.text };
             if (block.type === "video") visible.push(block.episode);
         }
+        if (!blocks.length) return null;
+        var portrait = avatar.indexOf(BASE + "/") === 0 ? avatar.split(/[?#]/)[0] : "";
         return {
             id: id, author: post.attr("data-author") || (user && user.text) || "",
-            avatarUrl: avatar.indexOf(BASE + "/") === 0 ? avatar.split(/[?#]/)[0] : "",
+            avatar: portrait, avatarUrl: portrait, date: this.forumDate(timestamp), url: this.postUrl(id),
             dateUpload: timestamp ? String(timestamp * 1000) : "",
             text: text.join("\n"), quote: quote, episodes: visible, blocks: blocks, originalUrl: this.postUrl(id),
         };
     }
 
-    // Solo su richiesta della scheda Discussione. Non aggiorna l'indice video,
-    // non percorre le pagine precedenti e non memorizza i messaggi sul dispositivo.
+    // La 138 richiede sempre pagina + 1. Il cursore contiene anche la vera
+    // pagina di continuazione, così non si rilegge la prima ad ogni scorrimento.
+    // Nella 139 i numeri sono quelli del forum e "goto" indica un salto esplicito.
     async getForumPosts(url, page, cursor) {
         if (!this.discussionEnabled()) return null;
         var thread = this.threadPath(url);
         if (!thread) throw new Error("Indirizzo della discussione SimpCity non riconosciuto.");
-        var value = cursor == null || cursor === "" ? (page == null ? 1 : page) : cursor;
-        if (!/^[1-9]\d{0,6}$/.test(String(value))) throw new Error("Pagina della discussione non valida.");
-        var number = Number(value), path = number === 1 ? thread : thread + "page-" + number;
-        var doc = await this.page(path);
-        var last = Math.max(number, this.threadPages(doc, thread).last);
-        var posts = [], seen = new Set();
-        for (var article of doc.select("article.message--post")) {
-            var post = this.forumPost(article, number, posts.length + 1);
-            if (!post || seen.has(post.id)) continue;
-            seen.add(post.id);
-            posts.push(post);
+        var requested = page == null ? 1 : page;
+        var c = String(cursor == null ? "" : cursor);
+        var valid = /^[1-9]\d{0,6}$/;
+        var modern = this.hasApi("forumCursor", 139);
+        var descending = this.hasApi("forumPosts", 138) && !this.oldestFirst();
+        var previous = /^sc:([1-9]\d{0,6}):([1-9]\d{0,6}):([1-9]\d{0,6})$/.exec(c);
+        if (!valid.test(String(requested)) ||
+            (c && !valid.test(c) && !(modern && c === "goto") && !(previous && !modern))) {
+            throw new Error("Pagina della discussione non valida.");
         }
-        return { posts: posts, page: number, pagesTotal: last, hasNextPage: number < last,
-            cursor: number < last ? String(number + 1) : "" };
+        requested = Number(requested);
+        var number = requested, doc = null, last = 0;
+        if (previous && Number(previous[1]) === requested) {
+            number = Number(previous[2]);
+            last = Number(previous[3]);
+            if (number > last) throw new Error("Pagina della discussione non valida.");
+        } else if (valid.test(c) && (modern || !this.hasApi("forumPosts", 138))) {
+            number = Number(c);
+        } else if (descending && !c && requested === 1) {
+            doc = await this.page(thread);
+            last = this.threadPages(doc, thread).last;
+            number = last;
+            if (number > 1) doc = null;
+        }
+        var posts = [], seen = new Set(), next = 0;
+        for (var loaded = 0; loaded < 3; loaded++) {
+            if (!doc) doc = await this.page(number === 1 ? thread : thread + "page-" + number);
+            last = Math.max(number, last, this.threadPages(doc, thread).last);
+            for (var article of doc.select("article.message--post")) {
+                var post = this.forumPost(article, number, posts.length + 1);
+                if (!post || seen.has(post.id)) continue;
+                seen.add(post.id);
+                posts.push(post);
+            }
+            next = descending ? number - 1 : number + 1;
+            if (next > last || next < 1) next = 0;
+            // La 138 non ha un pulsante di continuazione su una pagina vuota.
+            if (modern || posts.length || !next || !this.hasApi("forumPosts", 138) || loaded === 2) break;
+            number = next;
+            doc = null;
+        }
+        if (descending) posts.reverse();
+        var continuation = !next ? "" : modern || !this.hasApi("forumPosts", 138)
+            ? String(next) : "sc:" + (requested + 1) + ":" + next + ":" + last;
+        return { posts: posts, page: modern ? number : requested, totalPages: last, pagesTotal: last,
+            hasNextPage: !!next, cursor: continuation };
     }
 
     async getDetail(url) {
