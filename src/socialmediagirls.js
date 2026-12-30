@@ -8,7 +8,7 @@ const mangayomiSources = [
         "typeSource": "single",
         "isNsfw": true,
         "itemType": 1,
-        "version": "1.0.1",
+        "version": "1.0.2",
         "dateFormat": "",
         "dateFormatLocale": "",
         "pkgPath": "anime/src/it/socialmediagirls.js",
@@ -307,19 +307,9 @@ class DefaultExtension extends MProvider {
     }
 
     getFilterList(context) {
-        this.savedMenu();
-        if (context && this.hasApi("filtersOnLists") && !this.menu) return this.reloadMenu(context);
+        // I filtri non devono aspettare una richiesta HTTP. La home aggiorna
+        // le sezioni alla lettura e le selezioni sono associate al valore.
         return this.filters(context && context.filters);
-    }
-
-    async reloadMenu(context) {
-        try {
-            this.rememberMenu(await this.page("/"));
-        } catch (_) {
-            // Il menu fornito con l'estensione rimane disponibile anche offline.
-            if (typeof console !== "undefined") console.warn("SocialMediaGirls: elenco sezioni non aggiornato.");
-        }
-        return this.filters(context.filters);
     }
 
     value(filters, name) {
@@ -796,15 +786,19 @@ class DefaultExtension extends MProvider {
             const value = raw.replace(/Click here to load [\w.-]+ media\.?/gi, "")
                 .replace(/[ \t\u00a0]+/g, " ").replace(/ *\n */g, "\n").replace(/\n{3,}/g, "\n\n").trim();
             if (!value) return;
-            const links = /https:\/\/[a-z0-9.-]+\/[a-z]+\/[\w%-]+(?:\.[\w-]+)*(?=\s|[.,;:!)]|$)/gi;
+            const links = /https:\/\/[a-z0-9.-]+\/[^\s<>"']+/gi;
             let found, start = 0;
             while ((found = links.exec(value))) {
-                const player = provider.player(found[0]);
-                if (!player || player.folder || player.album || provider.attachmentLabel(player, found[0])) continue;
+                const raw = found[0].replace(/[.,;:!)\]]+$/, "");
+                const player = provider.player(raw);
+                const photoLink = native && provider.hasApi("forumPreviews") && provider.goonboxId(raw);
+                if (!photoLink && (!player || (player.album && !isCollection(player)) || provider.attachmentLabel(player, raw))) continue;
                 const text = value.slice(start, found.index).trim();
                 if (text) blocks.push({ type: "text", text });
-                video(player.url, player.name, "");
-                start = links.lastIndex;
+                if (photoLink) add({ type: "photo", url: raw, title: "Apri foto" });
+                else if (isCollection(player)) collection(player, "", "");
+                else video(player.url, player.name, "");
+                start = found.index + raw.length;
             }
             const text = value.slice(start).trim();
             if (text) blocks.push({ type: "text", text });
@@ -812,6 +806,33 @@ class DefaultExtension extends MProvider {
         function add(block) {
             flush();
             blocks.push(block);
+        }
+        function collection(player, label, preview) {
+            const link = player.url;
+            const bunkr = player.name === "Bunkr" && player.album;
+            const type = bunkr ? "Album Bunkr" : player.name === "Pixeldrain" ? "Apri Pixeldrain" : "Cartella Gofile";
+            const caption = String(label || "").trim();
+            const visible = caption && !/[<>]|https?:|gofile|bunkr|pixeldrain|\.\.\.|…/i.test(caption);
+            const title = type + " · " + (visible ? caption.slice(0, 60) : link.split("/").pop());
+            // Solo la 141 instrada le cartelle dei due servizi verso Gofile.
+            // Sulle altre versioni non presentare l'album come un video.
+            if (!native || !provider.hasApi("forumFolders")) {
+                add({ type: "link", title, url: link, thumbnailUrl: preview });
+                return;
+            }
+            const id = "folder:" + player.key;
+            const row = episodes.get(id) || { id, name: title, url: link, kind: "folder", dateUpload };
+            if (preview && !row.thumbnailUrl) row.thumbnailUrl = preview;
+            episodes.set(id, row);
+            const existing = blocks.find(b => b.type === "folder" && b.episodeId === id);
+            if (existing) {
+                if (!existing.thumbnailUrl && preview) existing.thumbnailUrl = preview;
+                return;
+            }
+            add({ type: "folder", episodeId: id, url: row.url, title: row.name, thumbnailUrl: row.thumbnailUrl });
+        }
+        function isCollection(player) {
+            return player && (player.folder || (player.name === "Bunkr" && player.album));
         }
         function video(url, title, preview) {
             if (seenMedia.has(url)) return;
@@ -852,7 +873,8 @@ class DefaultExtension extends MProvider {
                 const player = this.player(target);
                 const poster = forumImage(node.attr("poster"));
                 if (inlineFile) video(inlineFile, node.attr("title"), poster);
-                else if (player && !player.folder && !player.album) video(player.url, player.name, poster);
+                else if (isCollection(player)) collection(player, node.attr("title"), poster);
+                else if (player && !player.album) video(player.url, player.name, poster);
                 else if (target) add({ type: "link", url: target, title: shortTitle(target, node.attr("title")) });
             } else {
                 const unfurl = classes.includes("bbCodeBlock--unfurl");
@@ -869,11 +891,14 @@ class DefaultExtension extends MProvider {
                 const preview = thumbnail(image) || forumImage(escaped && escaped[1]);
                 const player = this.player(url);
                 const direct = inlineVideo(url);
-                if (player && player.folder && native && this.hasApi("forumFolders")) {
-                    const link = player.url;
-                    const name = "Apri cartella Gofile";
-                    if (!episodes.has(link)) episodes.set(link, { id: link, name, url: link, kind: "folder", dateUpload });
-                    add({ type: "folder", url: link, title: name });
+                if (isCollection(player)) {
+                    collection(player, text, preview);
+                } else if (/^\/goto\/link-confir/i.test(localPath(url))) {
+                    // Nessuna richiesta indiretta: l'avviso del forum richiede
+                    // un gesto dell'utente e non è di per sé un URL video.
+                    const host = /\bgofile\.io\b/i.test(text) ? "Gofile"
+                        : /\bbunkr\.[a-z]+\b/i.test(text) ? "Bunkr" : "Collegamento";
+                    add({ type: "link", url, title: host + " · Apri la conferma sul forum" });
                 } else if (direct) {
                     video(direct, "SocialMediaGirls", preview);
                 } else if (player && !player.folder && !player.album) {
@@ -882,14 +907,13 @@ class DefaultExtension extends MProvider {
                     else video(player.url, player.name, preview);
                 } else if (player && player.album) {
                     add({ type: "link", title: "Album " + player.name, url: player.url, thumbnailUrl: preview });
-                } else if (preview && native && this.hasApi("forumPreviews")) {
+                } else if ((preview || this.goonboxId(url)) && native && this.hasApi("forumPreviews")) {
                     add({ type: "photo", url, thumbnailUrl: preview, title: "Apri foto" });
                 } else if (preview && !localPath(preview) && this.hasApi("forumPreviews")) {
                     // Sulla 140 il blocco immagine è disponibile anche senza forumMedia.
                     add({ type: "image", url: preview });
                 } else {
-                    const title = player && player.folder ? "Cartella Gofile" : escaped ? "Apri immagine"
-                        : /^\/goto\/link-confir/i.test(localPath(url)) ? "Conferma collegamento sul forum"
+                    const title = escaped ? "Apri immagine"
                         : shortTitle(url, text.replace(/<[^>]*>/g, "").trim());
                     const inSentence = !unfurl && !player && !image &&
                         /[^\s<>]/.test(inline.split(/<br\b[^>]*>|<\/p>/i).pop().replace(/<[^>]*>/g, "")) &&
@@ -1132,9 +1156,31 @@ class DefaultExtension extends MProvider {
 
     // Stessi lettori di SimpCity, chiamati solo dalla miniatura visibile o al tocco.
     // Nessun invio di dati del forum agli host dei filmati.
+    goonboxId(value) {
+        var match = /^https:\/\/(?:www\.)?goonbox\.cr\/img\/([a-z0-9_-]{1,128})\/?(?:[?#][^\s]*)?$/i.exec(value || "");
+        return match ? match[1] : "";
+    }
+
+    async photoPreview(id) {
+        var res = await this.client.get("https://goonbox.cr/api/images/" + id,
+            { "Accept": "application/json", "User-Agent": UA });
+        if (!res || res.statusCode !== 200) return "";
+        var data = JSON.parse(String(res.body || "null"));
+        if (!data || data.is_deleted || !data.image) return "";
+        for (var value of [data.image.medium_url, data.image.thumb_url, data.image.original_url]) {
+            var src = String(value || "").trim().replace(/&amp;/g, "&");
+            if (src.indexOf("//") === 0) src = "https:" + src;
+            else if (src.charAt(0) === "/") src = "https://goonbox.cr" + src;
+            if (forumImage(src)) return src;
+        }
+        return "";
+    }
+
     async getThumbnail(url) {
+        const photoId = this.hasApi("forumMedia") && this.goonboxId(url);
+        if (photoId) return (await this.photoPreview(photoId)) || null;
         const player = this.player(url);
-        if (!player || player.folder || player.album || this.attachmentLabel(player, url)) return null;
+        if (!player || player.direct || player.folder || player.album || this.attachmentLabel(player, url)) return null;
         if (this._posters[player.url]) return this._posters[player.url];
         if (this._previews.has(player.key)) return this._previews.get(player.key);
         const task = this.previewInfo(player).then(info => {
@@ -1155,29 +1201,87 @@ class DefaultExtension extends MProvider {
         return (/^(?:zip|rar|7z|tar|gz|bz2|xz)$/i.test(ext[1]) ? "Archivio " : "File ") + ext[1].toUpperCase() + " · Filester";
     }
 
+    // Un file visibile nel messaggio non è un iframe da interrogare. Non
+    // aprire servizi di conferma, link di login o indirizzi locali come video.
+    directClip(value) {
+        const url = String(value || "").trim().replace(/&amp;/g, "&");
+        const file = /^https:\/\/((?:[a-z\d-]+\.)+[a-z]{2,})\/(?:[^\s\\?#]*\/)?[^\s\\/?#]+\.(mp4|webm|m4v|m3u8)$/i.exec(url);
+        if (!file || url.length > 2048 || /[<>"\x00-\x20]|%(?:2f|5c|0d|0a)|\/(?:\.|%2e){1,2}\//i.test(url)) return null;
+        const host = file[1].toLowerCase();
+        if (/(?:^|\.)(?:localhost|local|internal|home|lan|arpa|onion)$/.test(host)) return null;
+        if (/(?:^|\.)(?:simpcity\.cr|socialmediagirls\.com)$/.test(host)) return null;
+        // I link ai lettori restano di competenza del relativo servizio.
+        if (/(?:^|\.)(?:bunkr|filester|gofile|turbo|cyberdrop|pixeldrain)\.[a-z]+$/.test(host)) return null;
+        const kind = file[2].toLowerCase();
+        const name = kind === "m3u8" ? "HLS" : kind.toUpperCase();
+        return { url, key: "file:" + url, name, direct: true };
+    }
+
+    async directStreams(clip) {
+        // Le richieste di riproduzione esterne non ereditano l'account del forum.
+        const headers = { "User-Agent": UA };
+        const stream = (url, quality) => ({ url, originalUrl: clip.url, quality, headers });
+        if (clip.name !== "HLS") return [stream(clip.url, clip.name + " · Originale")];
+        const response = await this.client.get(clip.url, headers);
+        if (!response || response.statusCode !== 200) {
+            const status = response && response.statusCode;
+            throw new Error("Playlist HLS non disponibile" + (status ? " (HTTP " + status + ")" : "") + ".");
+        }
+        const body = String(response.body || "").trim();
+        if (!/^#EXTM3U(?:\s|$)/.test(body)) throw new Error("Il collegamento non restituisce una playlist HLS.");
+        // Non separare le tracce audio o i sottotitoli dalla playlist originale.
+        if (/^#EXT-X-MEDIA:/m.test(body)) return [stream(clip.url, "HLS · Automatica")];
+        if (!/^#EXT-X-STREAM-INF:/m.test(body)) {
+            if (/^#EXTINF:/m.test(body)) return [stream(clip.url, "HLS · Originale")];
+            throw new Error("La playlist HLS non contiene filmati.");
+        }
+        const variants = new Map();
+        const lines = body.split(/\r?\n/).map(row => row.trim());
+        const origin = clip.url.split("/").slice(0, 3).join("/");
+        const directory = clip.url.slice(0, clip.url.lastIndexOf("/") + 1);
+        for (let n = 0; n + 1 < lines.length; n++) {
+            if (!lines[n].startsWith("#EXT-X-STREAM-INF:")) continue;
+            const height = Number((/\bRESOLUTION=\d+x(\d+)/i.exec(lines[n]) || [])[1]) || 0;
+            const rate = Number((/[:,]BANDWIDTH=(\d+)/i.exec(lines[n]) || [])[1]) || 0;
+            const raw = lines[n + 1];
+            if (!raw || raw.startsWith("#") || raw.startsWith("//")) continue;
+            const url = /^https:\/\//i.test(raw) ? raw : raw[0] === "/" ? origin + raw : directory + raw;
+            const item = this.directClip(url);
+            if (!item || item.name !== "HLS") continue;
+            variants.set(url, { url, height, rate });
+        }
+        // Se il server usa URL relativi complessi, il lettore HLS nativo
+        // gestisce direttamente la master senza riscrivere gli indirizzi.
+        if (!variants.size) return [stream(clip.url, "HLS · Automatica")];
+        return Array.from(variants.values()).sort((a, b) => b.height - a.height || b.rate - a.rate)
+            .map(row => stream(row.url, row.height ? row.height + "p" : "HLS"));
+    }
+
     player(value) {
         var url = String(value || "").trim().replace(/&amp;/g, "&");
         if (url.indexOf(FORUM + "https://") === 0) url = url.slice(FORUM.length);
         if (url.indexOf(FORUM + "/https://") === 0) url = url.slice(FORUM.length + 1);
         var link = url.split("#")[0].split("?")[0].replace(/\/+$/, "");
         var path = link.match(/^https:\/\/([a-z0-9.]+)\/([a-z]+)\/([\w.%-]+)$/i);
-        if (!path || /^(?:\.|%2e){1,2}$/i.test(path[3]) || /%2f|%5c/i.test(path[3])) return null;
+        if (!path || /^(?:\.|%2e){1,2}$/i.test(path[3]) || /%2f|%5c/i.test(path[3])) return this.directClip(url);
         var host = path[1].toLowerCase(), kind = path[2], id = path[3];
         var name, album = false;
         if (/^bunkr\.(?:by|si|fi|cr|pk|ws|site|sx|black|ac|ci|ps|ph|ru)$/.test(host) && /^[afv]$/.test(kind)) {
             name = "Bunkr";
             album = kind === "a";
-            if (album && !/^[\w-]+$/.test(id)) return null;
+            if (album && !/^[\w-]{1,128}$/.test(id)) return null;
             // Come in GoFile, l'identificativo resta identico tra i domini di Bunkr.
             // Conserva anche il nome completo nei vecchi collegamenti /v/nome-codice.mp4.
-                kind = album ? "a" : "f";
+            kind = album ? "a" : "f";
         } else if (/^filester\.(?:gg|me|sh|si)$/.test(host) && /^[df]$/.test(kind)) {
             name = "Filester";
             album = kind === "f";
-        } else if ((host === "gofile.io" || host === "www.gofile.io") && kind === "d" && /^[a-z0-9][\w-]{0,127}$/i.test(id) &&
-                   this.hasApi("forumFolders")) {
+        } else if ((host === "gofile.io" || host === "www.gofile.io") && kind === "d" && /^[a-z0-9][\w-]{0,127}$/i.test(id)) {
             name = "Gofile";
             host = "gofile.io";
+        } else if (host === "pixeldrain.com" && /^[ul]$/.test(kind) && /^[a-z0-9]{1,128}$/i.test(id) &&
+                   this.hasApi("forumMedia") && this.hasApi("forumFolders")) {
+            name = "Pixeldrain";
         } else if (host === "turbo.cr" && /^(?:embed|v|d)$/.test(kind) && /^[\w-]+$/.test(id)) {
             name = "Turbo";
             kind = "embed";
@@ -1185,12 +1289,12 @@ class DefaultExtension extends MProvider {
             name = "Cyberdrop";
             kind = "e";
         } else {
-            return null;
+            return this.directClip(url);
         }
         var origin = "https://" + host;
         return {
             name: name, origin: origin, url: origin + "/" + kind + "/" + id,
-            album: album, folder: name === "Gofile", key: name + ":" + kind + ":" + id,
+            album: album, folder: name === "Gofile" || name === "Pixeldrain", key: name + ":" + kind + ":" + id,
         };
     }
 
@@ -1363,6 +1467,7 @@ class DefaultExtension extends MProvider {
             try { raw = decodeURIComponent(raw); } catch (e) {}
         }
         var player = this.player(raw);
+        if (player && player.direct) return this.directStreams(player);
         if (!player) throw new Error("Il forum non ha fornito un collegamento video utilizzabile.");
         if (player.folder) throw new Error("Apri la cartella con l’estensione Gofile e scegli un video.");
         if (player.album) throw new Error("Apri la scheda della discussione e scegli un video dell'album.");
