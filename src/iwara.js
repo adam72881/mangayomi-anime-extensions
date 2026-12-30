@@ -8,7 +8,7 @@ const mangayomiSources = [
         "typeSource": "single",
         "isNsfw": true,
         "itemType": 1,
-        "version": "1.1.2",
+        "version": "1.1.3",
         "dateFormat": "",
         "dateFormatLocale": "",
         "pkgPath": "anime/src/it/iwara.js",
@@ -79,15 +79,16 @@ class DefaultExtension extends MProvider {
         return h;
     }
 
-    // Il limite dell'app è per l'intera operazione. Evita di arrivarci ancora
-    // in attesa di una delle ripetizioni automatiche del client HTTP.
+    // Il limite dell'app è per l'intera operazione (120 s). Evita di arrivarci ancora
+    // in attesa di una delle ripetizioni automatiche del client HTTP, ma lascia
+    // all'app il tempo di completare lo sblocco Cloudflare invisibile (dalla build 138).
     async getJson(path) {
         var timer, res, failure = "";
         try {
-            var request = this.client.get(API + path, this.hdr(), 12000, { retry: false });
+            var request = this.client.get(API + path, this.hdr(), 45000, { retry: false });
             if (typeof setTimeout === "function") {
                 var deadline = new Promise(function (_, reject) {
-                    timer = setTimeout(function () { reject(new Error("timeout")); }, 15000);
+                    timer = setTimeout(function () { reject(new Error("timeout")); }, 50000);
                 });
                 request = Promise.race([request, deadline]);
             }
