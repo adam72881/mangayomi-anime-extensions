@@ -8,7 +8,7 @@ const mangayomiSources = [
         "typeSource": "single",
         "isNsfw": true,
         "itemType": 1,
-        "version": "1.5.1",
+        "version": "1.5.2",
         "dateFormat": "",
         "dateFormatLocale": "",
         "pkgPath": "anime/src/it/hypnotube.js",
@@ -642,6 +642,19 @@ class DefaultExtension extends MProvider {
         return /Checking access|JavaScript is required/.test(String(html || ""));
     }
 
+    // Pagina 403 «Access check»: il modulo va reinviato dopo il controllo di accesso.
+    isAccessCheck(res) {
+        var html = String(res && res.body || "");
+        return /id=["']ht-resubmit["']|<title>\s*Access check/i.test(html) ||
+            /^(?:pending|blocked)$/i.test(this.headerOf(res, "x-geo-gate"));
+    }
+
+    // La pagina «Checking access…» porta in JSON l'indirizzo da riaprire dopo il controllo.
+    gateReturnPath(html) {
+        var m = String(html || "").match(/"returnPath"\s*:\s*"([^"\\]+)"/);
+        return m ? m[1].replace(/\\\//g, "/") : "";
+    }
+
     // Il form risponde con l'URL già pronto (anche con spazi). Non ricodificarlo.
     decodePath(path) {
         path = String(path || "");
@@ -783,6 +796,7 @@ class DefaultExtension extends MProvider {
     // aggiuntivo dopo 10 secondi se il sito risponde «Search error».
     async searchRequest(path, referer, form) {
         var url = this.urlFor(path);
+        var renewed = false;
         for (var attempt = 0; attempt < 2; attempt++) {
             var headers = this.headers(referer);
             if (form) {
@@ -798,6 +812,15 @@ class DefaultExtension extends MProvider {
             this.checkLimit(res);
             var status = Number(res && (res.statusCode || res.status));
             if (!res || status === 0) throw new Error("HypnoTube: nessuna risposta alla ricerca. Riprova.");
+            // 403 «Access check» (X-Geo-Gate: pending): il controllo di accesso della
+            // sessione è scaduto prima dell'invio del modulo. Si rifà lo stesso
+            // controllo che fa la pagina del sito e si reinvia una volta sola.
+            if (status === 403 && !renewed && this.isAccessCheck(res)) {
+                renewed = true;
+                this.rememberCookies(res);
+                this._sessionReady = false;
+                if (await this.passGate(path)) { attempt--; continue; }
+            }
             if (status >= 400) throw new Error("HypnoTube: ricerca non riuscita (HTTP " + status + "). Riprova più tardi.");
             this.rememberCookies(res);
             if (!/Search error/i.test(String(res.body || ""))) return res;
@@ -823,16 +846,22 @@ class DefaultExtension extends MProvider {
 
     async loadSearch(query, type, page, random, sort) {
         var endpoint = this.getBaseUrl() + "/search";
+        // Il modulo di ricerca vuole una sessione che ha già passato il controllo
+        // di accesso, altrimenti risponde 403 «Access check».
+        await this.ensureSession();
         await this.paceSearch();
         var posted = await this.searchRequest("/search", endpoint, this.formBody(query, type));
         var html = String(posted.body || "");
         // Alcuni client seguono già il 303: in quel caso usa la pagina ricevuta.
         var location = this.headerOf(posted, "location");
         var canon = html.match(/<link\b[^>]*\brel=["']canonical["'][^>]*\bhref=["']([^"']+)["']/i);
-        var path = location || this.returnPath(html) || (canon && canon[1]) || posted.finalUrl || posted.url ||
+        var path = location || this.returnPath(html) || this.gateReturnPath(html) || (canon && canon[1]) || posted.finalUrl || posted.url ||
             (posted.request && posted.request.url) || "";
         path = String(path);
         if (path.indexOf(this.getBaseUrl() + "/") === 0) path = path.slice(this.getBaseUrl().length);
+        // Seguendo i redirect si può finire su /age-gate?return=<risultati>.
+        var gateReturn = /^\/age-gate\/?(?:\?|&).*?\breturn=([^&#]+)/i.exec(path);
+        if (gateReturn) path = this.decodePath(gateReturn[1]);
         if (!/^\/search\/[^/]/.test(path) || /[\\\r\n]/.test(path)) {
             throw new Error("HypnoTube: il sito non ha restituito un indirizzo valido per i risultati della ricerca.");
         }
