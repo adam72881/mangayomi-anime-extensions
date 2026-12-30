@@ -8,7 +8,7 @@ const mangayomiSources = [
         "typeSource": "single",
         "isNsfw": true,
         "itemType": 1,
-        "version": "1.5.2",
+        "version": "1.5.3",
         "dateFormat": "",
         "dateFormatLocale": "",
         "pkgPath": "anime/src/it/simpcity.js",
@@ -173,8 +173,19 @@ class DefaultExtension extends MProvider {
 
         var client = new Client({ followRedirects: false, verifyCertificates: true });
         var cookies = Object.create(null), self = this;
+        // L'app aggiunge alle richieste i cookie salvati (WebView o accesso precedente).
+        // Con una sessione del forum già presente /login rimanda alla home e il modulo
+        // non arriva mai. Un cookie vuoto con lo stesso nome impedisce all'app di
+        // aggiungere quello salvato: il modulo si apre senza sessione. I cookie
+        // anti-bot (DDoS-Guard) restano. Vale per tutta la procedura: anche l'invio e la
+        // conferma non devono riprendere la sessione salvata di un altro account.
         function cookieHeader() {
-            return Object.keys(cookies).map(function (key) { return key + "=" + cookies[key]; }).join("; ");
+            var parts = Object.keys(cookies).map(function (key) { return key + "=" + cookies[key]; });
+            var names = Object.keys(cookies);
+            for (var blank of ["xf_user", "xf_session"]) {
+                if (names.indexOf(blank) < 0) parts.push(blank + "=");
+            }
+            return parts.join("; ");
         }
         // Il bridge può unire più Set-Cookie. Non dividere alla virgola di
         // Expires, né ai segni '=' interni; non salvare Path, Domain o altri attributi.

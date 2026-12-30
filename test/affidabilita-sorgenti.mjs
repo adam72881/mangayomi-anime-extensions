@@ -1863,7 +1863,9 @@ test('SimpCity: token del modulo, cookie aggiornati dopo il redirect e verifica 
         ['GET', 'https://simpcity.cr/login'], ['POST', 'https://simpcity.cr/login/login'], ['GET', 'https://simpcity.cr/'],
     ]);
     assert.ok(richieste.every(r => !r.client.followRedirects && r.client.verifyCertificates && !r.options.retry));
-    assert.equal(richieste[1].headers.Cookie, 'xf_csrf=csrf-demo; xf_session=iniziale');
+    // xf_user= vuoto: l'app non deve aggiungere la sessione salvata di prima.
+    assert.equal(richieste[1].headers.Cookie, 'xf_csrf=csrf-demo; xf_session=iniziale; xf_user=');
+    assert.equal(richieste[0].headers.Cookie, 'xf_user=; xf_session=');
     assert.equal(richieste[1].headers.Origin, 'https://simpcity.cr');
     assert.equal(richieste[1].headers.Referer, 'https://simpcity.cr/login');
     assert.deepEqual(Object.fromEntries(new URLSearchParams(richieste[1].body)), {
