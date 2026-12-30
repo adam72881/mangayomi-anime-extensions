@@ -8,7 +8,7 @@ const mangayomiSources = [
         "typeSource": "single",
         "isNsfw": true,
         "itemType": 1,
-        "version": "2.8.3",
+        "version": "2.8.4",
         "dateFormat": "",
         "dateFormatLocale": "",
         "pkgPath": "anime/src/it/gofile.js",
@@ -340,11 +340,11 @@ function bunkrAlbumScript() {
     return `(function () {
     var done = false;
     function send(out) { if (done) return; done = true; try { window.flutter_inappwebview.callHandler('setResponse', JSON.stringify(out)); } catch (e) {} }
-    function fromList(f) { var o = { title: document.title, files: [] }; for (var i = 0; i < f.length; i++) { var x = f[i] || {}; o.files.push({ original: x.original, slug: x.slug, type: x.type, thumbnail: x.thumbnail }); } return o; }
+    function fromList(f) { var o = { title: document.title, files: [], items: f.length }; for (var i = 0; i < f.length; i++) { var x = f[i] || {}; o.files.push({ original: x.original, slug: x.slug, type: x.type, thumbnail: x.thumbnail }); } return o; }
     function fromHtml(html) {
-        var o = { title: (html.match(/<title>([^<]*)<\\/title>/i) || [])[1] || document.title, files: [] };
+        var o = { title: (html.match(/<title>([^<]*)<\\/title>/i) || [])[1] || document.title, files: [], items: 0 };
         var re = /original:\\s*"((?:[^"\\\\]|\\\\.)*)"\\s*,\\s*slug:\\s*"([^"]+)"\\s*,\\s*type:\\s*"([^"]+)"[\\s\\S]*?thumbnail:\\s*"([^"]+)"/g, m;
-        while ((m = re.exec(html))) { if (m[3].indexOf('video/') !== 0) continue; o.files.push({ original: m[1], slug: m[2], type: m[3], thumbnail: m[4] }); }
+        while ((m = re.exec(html))) { o.items++; if (m[3].indexOf('video/') !== 0) continue; o.files.push({ original: m[1], slug: m[2], type: m[3], thumbnail: m[4] }); }
         return o;
     }
     setTimeout(function () { if (!done) send({ title: document.title, files: [] }); }, 42000);
@@ -1696,6 +1696,12 @@ class DefaultExtension extends MProvider {
         }
     }
 
+    // Quante schede di file ci sono in una pagina album Bunkr, video e non.
+    // Un album di sole foto ha le schede ma nessun video: non è un guasto di rete.
+    bunkrItemCount(html) {
+        return String(html || "").split(/class="relative group\/item theItem"/).length - 1;
+    }
+
     // Album Bunkr dalla WebView: carica ?advanced=1 (tutti i file in window.albumFiles),
     // superando le query e l'eventuale verifica Cloudflare che bloccano l'HTTP diretto.
     async readBunkrAlbumWebview(b, host) {
@@ -1713,7 +1719,7 @@ class DefaultExtension extends MProvider {
             seen[x.slug] = 1;
             out.push({ n: this.decodeHtml(x.original || "video.mp4"), img: x.thumbnail || "", bf: x.slug, bh: h });
         }
-        return { title: this.decodeHtml(String(data.title || "").replace(/\s*\|\s*Bunkr\s*$/i, "")), files: out };
+        return { title: this.decodeHtml(String(data.title || "").replace(/\s*\|\s*Bunkr\s*$/i, "")), files: out, items: typeof data.items === "number" ? data.items : arr.length };
     }
 
     // La pagina dell'album ha nome, miniatura e link /f/<id> di ogni file; quella di un
@@ -1736,11 +1742,15 @@ class DefaultExtension extends MProvider {
             // solo al refresh (entro 2 minuti la scheda si rilegge).
             var seen = {}, self = this;
             this.collectBunkrFiles(html, page.host, files, seen);
+            // Schede viste (anche foto) e pagine che non si sono lette.
+            var itemsSeen = this.bunkrItemCount(html), missed = false, onlyOther = false;
             // La prima pagina a volte è solo la verifica (niente schede) e il cookie
             // arriva con quella risposta. Si riprova subito, nello stesso giro, con
             // quel cookie e l'indirizzo dopo il rimbalzo: i file sono già nell'HTML
             // vero, senza aspettare la modalità avanzata né la WebView.
-            if (!files.length && page.status !== 404) {
+            // Se la pagina ha già le schede dell'album, anche solo foto, Bunkr ha
+            // risposto: ripetere la richiesta e provare altri domini non serve.
+            if (!files.length && !itemsSeen && page.status !== 404) {
                 // La prima risposta sul telefono spesso non è l'album (verifica, body
                 // vuoto, eccezione). Si aspetta un secondo e si ripete lo stesso host
                 // col cookie, poi gli altri domini: è quello che il refresh fa dopo.
@@ -1762,9 +1772,10 @@ class DefaultExtension extends MProvider {
                     page.headers = again.headers || {};
                     html = html2;
                     this.collectBunkrFiles(html, page.host, files, seen);
+                    itemsSeen += this.bunkrItemCount(html2);
                 }
             }
-            if (!files.length && page.status !== 404) {
+            if (!files.length && !itemsSeen && page.status !== 404) {
                 this.step("altri host");
                 var skip = page.host || "";
                 var extra = 0;
@@ -1781,6 +1792,7 @@ class DefaultExtension extends MProvider {
                     page.status = alt.statusCode;
                     html = htmlA;
                     this.collectBunkrFiles(html, page.host, files, seen);
+                    itemsSeen += this.bunkrItemCount(htmlA);
                 }
             }
             var expMax = 1, pmx = html.match(/[?&]page=(\d+)/g) || [];
@@ -1793,20 +1805,27 @@ class DefaultExtension extends MProvider {
                 var slice = pages.slice(bi, bi + 3);
                 var bodies = await Promise.all(slice.map(function (n) { return self.bunkrAlbumPage(page.host, b.id, n); }));
                 for (var bj = 0; bj < bodies.length; bj++) {
-                    if (bodies[bj] == null) { if (slice[bj] <= expMax) partial = true; continue; }
+                    if (bodies[bj] == null) { if (slice[bj] <= expMax) { partial = true; missed = true; } continue; }
+                    itemsSeen += this.bunkrItemCount(bodies[bj]);
                     var before = files.length;
                     this.collectBunkrFiles(bodies[bj], page.host, files, seen);
                     if (files.length === before && slice[bj] <= expMax && !/theItem/.test(bodies[bj])) partial = true;
                 }
             }
-            if (!files.length && page.status !== 404) {
+            // Album letto per intero, con schede ma nessun video: sono solo foto
+            // (o archivi). Non si riprovano la modalità avanzata e la WebView.
+            onlyOther = !files.length && itemsSeen > 0 && !missed && expMax <= 20 && page.status !== 404;
+            if (onlyOther) this.step("album senza video");
+            if (!files.length && !onlyOther && page.status !== 404) {
                 this.step("advanced");
                 files = await this.bunkrAdvancedHttp(page.host || b.host, b.id);
-                if (!files.length && !this._noWebview) {
+                if (!files.length && this._bkAdvItems > 0) { onlyOther = true; this.step("album senza video"); }
+                if (!files.length && !onlyOther && !this._noWebview) {
                     this.step("webview");
                     var wv = await this.readBunkrAlbumWebview(b, page.host || b.host);
                     if (wv === null) this._noWebview = true;
                     if (wv && wv.files.length) { if (wv.title) title = wv.title; files = wv.files; }
+                    else if (wv && wv.items > 0) { onlyOther = true; this.step("album senza video"); }
                 }
             }
         } else {
@@ -1818,7 +1837,11 @@ class DefaultExtension extends MProvider {
         }
         var notFound = page.status === 404;
         if (notFound) title = this.shortLink(code) + " (non trovata)";
-        if (!files.length && !notFound && b.kind === "a") return { rows: [], title: title || "", text: "bunkr-blocked " + (page.host || ""), waited: true };
+        if (!files.length && !notFound && b.kind === "a" && onlyOther) return { rows: [], title: title || "", text: "bunkr-no-video", waited: true };
+        if (!files.length && !notFound && b.kind === "a") {
+            var reasons = (page.tried && page.tried.length) ? page.tried.join(", ") : (page.host || "");
+            return { rows: [], title: title || "", text: "bunkr-blocked " + reasons, waited: true };
+        }
         var fm = this.filesMap();
         fm[code] = { title: title || this.shortLink(code), files: files, folders: 0, at: Date.now(), partial: !!partial, v: READ_V };
         this.writeStore(STORE_FILES, JSON.stringify(fm));
@@ -1847,10 +1870,12 @@ class DefaultExtension extends MProvider {
     // corpo della prima risposta 200 con elementi album, o null se nessuno risponde.
     async bunkrAdvancedHttp(host, id) {
         var res = null, out = [], seen = {};
+        this._bkAdvItems = 0;
         try { res = await this.client.get("https://" + host + "/a/" + id + "?advanced=1", { "User-Agent": UA }); } catch (e) { return out; }
         if (!res || res.statusCode !== 200) return out;
         var re = /original:\s*"((?:[^"\\]|\\.)*)"\s*,\s*slug:\s*"([^"]+)"\s*,\s*type:\s*"([^"]+)"[\s\S]*?thumbnail:\s*"([^"]+)"/g, m, html = String(res.body || "");
         while ((m = re.exec(html))) {
+            this._bkAdvItems++;
             if (m[3].indexOf("video/") !== 0 || seen[m[2]]) continue;
             seen[m[2]] = 1;
             var when = this.bunkrTime((m[0].match(/timestamp:\s*"([^"]*)"/) || [])[1] || "");
@@ -2411,6 +2436,7 @@ class DefaultExtension extends MProvider {
         var problem = "";
         var explain = function (why) {
             if (why === "no-webview") return "Questa versione di Mangayomi non dispone della WebView necessaria per leggere le cartelle Gofile.";
+            if (why === "bunkr-no-video") return "Questo album Bunkr non contiene video: ci sono solo foto o altri file, che qui non vengono mostrati.";
             if (/^bunkr-blocked/.test(why)) return "Bunkr non risponde dal tuo telefono: forse i suoi domini sono bloccati dal tuo operatore. Provati: " + why.replace(/^bunkr-blocked\s*/, "") + ". Se si sblocca, trascina in basso la scheda.";
             if (/pd-unreachable/.test(why)) return "pixeldrain non risponde dal tuo telefono (ha dato una pagina di blocco, non i dati del file). Spesso in Italia pixeldrain.com è bloccato dall'operatore: prova a cambiare rete (dati mobili al posto del Wi-Fi o viceversa), oppure apri il link nel browser per controllare. Se si sblocca, trascina in basso la scheda.";
             if (/turbo-unreachable/.test(why)) return "turbo.cr non risponde in questo momento: riprova tra qualche secondo (trascina in basso la scheda).";
