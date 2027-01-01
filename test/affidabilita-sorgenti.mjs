@@ -975,7 +975,14 @@ test("LiveCamRips: carica tutto il profilo nell'ordine del sito, senza superare 
         const scheda = await apri();
         assert.deepEqual(idEpisodi(scheda), video);
         assert.equal(scheda.description, "230 video");
-        assert.equal(scheda.chapters[0].name, "2026-01-02 03:04 · Cam4 · 01:00:20");
+        const inizio = tv ? "" : "Video 5000 · ";
+        assert.equal(scheda.chapters[0].name, inizio + "2026-01-02 03:04 · Cam4 · 01:00:20");
+        if (!tv) {
+            // Come il riconoscitore della 0.9.97, la prima cifra conta più
+            // dell'URL. Le date identiche non devono raggruppare gli episodi.
+            const numeri = Array.from(scheda.chapters, ch => Number(ch.name.match(/^Video (\d+) · /)[1]));
+            assert.deepEqual(numeri, video);
+        }
         assert.equal(scheda.chapters.at(-1).name, scheda.chapters.find(c => c.url.endsWith("/" + video.at(-1))).name);
         // Il nome della categoria è quello del filtro, così l'app li abbina.
         assert.deepEqual(Array.from(scheda.genre), ["Cam4", "Donne"]);
@@ -1440,6 +1447,105 @@ test("API 4: LiveCamRips apre una sola pagina e riprende anche in un nuovo runti
     assert.equal(terza.hasNextPage, false);
     assert.deepEqual(richieste, [path, `${path}/2`, `${path}/3`]);
     assert.equal(await caricaPagina().getEpisodes("/video/1", 1, null), null);
+});
+
+
+test("LiveCamRips 142: riprende dalla pagina mancante, anche se la scheda è su un altro worker", async () => {
+    const api = ambienteApi4({ build: 142 });
+    const memoria = new Map(), richieste = [];
+    const link = "https://livecamrips.to/model/7/nome";
+    let resume = null;
+    const caricaPagina = () => schedaPaginata({
+        ...api,
+        has: flag => ["episodesAutoContinue", "episodeResume"].includes(flag) || api.has(flag),
+        episodeResume: url => {
+            assert.equal(url, link);
+            return resume;
+        },
+    }, memoria, richieste);
+    const prima = (await caricaPagina().getDetail(link)).episodePage;
+    assert.equal(prima.episodes.length, 1);
+    assert.equal(prima.autoContinue, true);
+    assert.equal(prima.pagesDone, 1);
+    assert.ok(prima.nextDelayMs >= 850);
+    assert.equal(prima.episodes[0].id, "lcr:9");
+    const seconda = await caricaPagina().getEpisodes(link, 2, prima.cursor);
+    assert.equal(seconda.pagesDone, 2);
+    resume = seconda.cursor;
+    api.cache.clear();
+    const riletta = (await caricaPagina().getDetail(link)).episodePage;
+    assert.equal(riletta.pagesDone, 2);
+    assert.equal(riletta.hasNextPage, true);
+    const ultima = await caricaPagina().getEpisodes(link, 3, riletta.resumeCursor);
+    assert.equal(ultima.episodes[0].id, "lcr:7");
+    assert.equal(ultima.hasNextPage, false);
+    resume = ultima.cursor;
+    api.cache.clear();
+    const completa = (await caricaPagina().getDetail(link)).episodePage;
+    assert.equal(completa.pagesDone, 3);
+    assert.equal(completa.hasNextPage, false);
+    const nuovo = caricaPagina();
+    const leggi = nuovo.rows.bind(nuovo);
+    nuovo.rows = doc => doc.numero === 1 ? [{ ...leggi(doc)[0], id: "14" }] : leggi(doc);
+    const aperta = (await nuovo.getDetail(link)).episodePage;
+    assert.equal(aperta.pagesDone, 1);
+    assert.equal(aperta.hasNextPage, true);
+    const dopo = await nuovo.getEpisodes(link, 4, aperta.resumeCursor);
+    assert.equal(dopo.pagesDone, 2);
+    assert.equal(dopo.episodes[0].id, "lcr:8");
+    memoria.set("livecamrips_profile_order", "oldest");
+    const inverso = (await caricaPagina().getDetail(link)).episodePage;
+    assert.equal(inverso.oldestFirst, true);
+    assert.equal(inverso.pagesDone, 1);
+    await assert.rejects(caricaPagina().getEpisodes(link, 3, seconda.cursor), /aggiorna/);
+    memoria.set("livecamrips_profile_order", "views");
+    const classifica = (await caricaPagina().getDetail(link)).episodePage;
+    assert.notEqual(classifica.autoContinue, true);
+    assert.equal(classifica.hasNextPage, true);
+    assert.deepEqual(richieste.slice(0, 5), [
+        "/model/7/nome", "/model/7/nome/2", "/model/7/nome", "/model/7/nome/3", "/model/7/nome",
+    ]);
+    assert.ok(!richieste.some(p => p.includes("/video/")));
+});
+
+test('LiveCamRips: il rinvio di MixDrop conserva il codice e non invia dati della sorgente', async () => {
+    const frame = 'https://mdzsmutpcvykb.net/e/Esempio';
+    const target = 'https://mixdroop.net/e/Esempio';
+    for (const tv of [true, false]) {
+        const {est} = carica('livecamrips', tv);
+        for (const location of [target, target + 'Altro', target + '?id=123', 'https://altri.example.org/e/Esempio']) {
+            const calls = [];
+            est.client.get = async (url, headers) => {
+                calls.push({url, headers});
+                return url === frame
+                    ? {statusCode:302, headers:{location}}
+                    : {statusCode:200, body:'Pagina del lettore'};
+            };
+            const result = est.request(frame, est.getHeaders(), 'MixDrop');
+            if (location === target) {
+                assert.equal(await result, 'Pagina del lettore');
+                assert.deepEqual(calls.map(c => c.url), [frame, target]);
+                assert.deepEqual(Object.keys(calls[1].headers), ['User-Agent']);
+            } else {
+                await assert.rejects(result, /302/);
+                assert.equal(calls.length, 1);
+            }
+        }
+    }
+});
+
+test("LiveCamRips: una pagina duplicata non avanza il punto di lettura", async () => {
+    const est = schedaPaginata(ambienteApi4({build: 138}), new Map(), []);
+    const link = "/model/7/nome";
+    const prima = await est.getEpisodes(link, 1, null);
+    const page = est.page.bind(est);
+    est.page = () => page(link);
+    await assert.rejects(est.getEpisodes(link, 2, prima.cursor), /pagina del profilo diversa/i);
+    est.page = page;
+    const seconda = await est.getEpisodes(link, 2, prima.cursor);
+    assert.equal(seconda.episodes[0].id, "lcr:8");
+    assert.equal(seconda.pagesDone, 2);
+    assert.equal(seconda.autoContinue, undefined);
 });
 
 test("API 4: LiveCamRips non confonde profili e ordini e non segue cursori arbitrari", async () => {
