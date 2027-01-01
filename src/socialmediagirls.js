@@ -8,7 +8,7 @@ const mangayomiSources = [
         "typeSource": "single",
         "isNsfw": true,
         "itemType": 1,
-        "version": "1.0.2",
+        "version": "1.0.3",
         "dateFormat": "",
         "dateFormatLocale": "",
         "pkgPath": "anime/src/it/socialmediagirls.js",
@@ -127,14 +127,18 @@ function label(node) {
     return node ? String(node.text || "").replace(/\s+/g, " ").trim() : "";
 }
 
-function portrait(node) {
-    if (!node) return "";
+function imageCandidates(node) {
     const candidates = String(node.attr("srcset") || "").split(",").map(part => {
         const bits = part.trim().split(/\s+/);
         return { url: bits[0], size: parseFloat(bits[1]) || 1 };
     }).sort((a, b) => b.size - a.size);
     candidates.push({ url: node.attr("src") });
-    for (const item of candidates) {
+    return candidates;
+}
+
+function portrait(node) {
+    if (!node) return "";
+    for (const item of imageCandidates(node)) {
         const path = localPath(item.url);
         if (/^\/data\/avatars\/[a-z0-9\/_-]+\.(?:jpe?g|png|webp)(?:\?\d+)?$/i.test(path)) return FORUM + path;
     }
@@ -149,13 +153,18 @@ function forumImage(raw) {
 }
 
 function thumbnail(node) {
-    if (!node) return "";
-    return forumImage(node.attr("src"));
+    if (!node || /\bsmilie\b/.test(node.className || "")) return "";
+    for (const item of imageCandidates(node)) {
+        const value = forumImage(item.url);
+        if (value) return value;
+    }
+    return "";
 }
 
 function publicLink(value) {
-    const path = localPath(value);
-    const url = path ? FORUM + path : String(value || "").trim();
+    const raw = String(value || "").trim().replace(/^\/\//, "https://");
+    const path = localPath(raw);
+    const url = path ? FORUM + path : raw;
     if (!/^https:\/\/[a-z0-9.-]+(?:\/[^\s\\]*)?$/i.test(url)) return "";
     if (/[?&](?:_xfToken|tfa|access_token|auth_token)=/i.test(url)) return "";
     if (/^\/(?:login|register|logout|account)(?:[/?]|$)/i.test(path)) return "";
@@ -205,7 +214,7 @@ function shortTitle(url, title) {
 }
 
 function episodeState(id, cursor) {
-    if (!cursor) return { id, rev: 2, last: 1, ranges: [] };
+    if (!cursor) return { id, rev: 2, last: 1, ranges: [], guest: false };
     const invalid = new Error("Punto di ripresa della discussione non valido.");
     let state;
     try {
@@ -223,7 +232,7 @@ function episodeState(id, cursor) {
     }
     // La 1.0.0 segnava come complete anche le pagine con soli lettori esterni.
     // Riesaminarle una volta senza eliminare cronologia o URL già memorizzati.
-    return { id, rev: 2, last: state.last, ranges: state.rev === 2 ? state.ranges : [] };
+    return { id, rev: 2, last: state.last, ranges: state.rev === 2 ? state.ranges : [], guest: state.guest === true };
 }
 
 function rememberPage(state, number) {
@@ -480,11 +489,12 @@ class DefaultExtension extends MProvider {
             }
             if (!status || status >= 500) throw new Error("SocialMediaGirls non è disponibile. Riprova più tardi.");
             if (status === 404) throw new Error("La pagina non esiste più su SocialMediaGirls.");
+            if (status === 401) throw access();
             const root = new Document(String(response.body || "")).documentElement;
             const template = root.attr("data-template");
             const state = root.attr("data-logged-in");
             if (template === "captcha") throw this.verification("/captcha/");
-            if (template === "login" || template === "login_two_step" || status === 401) throw access();
+            if (template === "login" || template === "login_two_step") throw access();
             if (status === 403) throw new Error("Il forum non consente di aprire questa pagina.");
             if (status >= 400 || template === "error") throw new Error("Il forum non ha accettato la richiesta.");
             if (!template || (state !== "true" && state !== "false") || (signingIn && template !== "forum_list")) {
@@ -773,7 +783,7 @@ class DefaultExtension extends MProvider {
         const blocks = [];
         const markup = body.innerHtml;
         const native = this.hasApi("forumMedia");
-        const seenMedia = new Set();
+        const seenMedia = new Map();
         const provider = this;
         let end = 0;
         let hint = false;
@@ -786,19 +796,24 @@ class DefaultExtension extends MProvider {
             const value = raw.replace(/Click here to load [\w.-]+ media\.?/gi, "")
                 .replace(/[ \t\u00a0]+/g, " ").replace(/ *\n */g, "\n").replace(/\n{3,}/g, "\n\n").trim();
             if (!value) return;
-            const links = /https:\/\/[a-z0-9.-]+\/[^\s<>"']+/gi;
+            // Alcuni messaggi mostrano direttamente dominio e percorso,
+            // senza tag o schema. Accetta solo lettori che già conosciamo.
+            const links = /(^|[\s(\[])(((?:https:)?\/\/)?[a-z0-9.-]+\.[a-z]{2,}\/[^\s<>"']+)/gi;
             let found, start = 0;
             while ((found = links.exec(value))) {
-                const raw = found[0].replace(/[.,;:!)\]]+$/, "");
+                const shown = found[2].replace(/[.,;:!)\]]+$/, "");
+                const raw = publicLink(found[3] ? shown : "https://" + shown);
+                if (!raw) continue;
                 const player = provider.player(raw);
+                if (!found[3] && (!player || player.direct)) continue;
                 const photoLink = native && provider.hasApi("forumPreviews") && provider.goonboxId(raw);
                 if (!photoLink && (!player || (player.album && !isCollection(player)) || provider.attachmentLabel(player, raw))) continue;
-                const text = value.slice(start, found.index).trim();
+                const text = value.slice(start, found.index + found[1].length).trim();
                 if (text) blocks.push({ type: "text", text });
                 if (photoLink) add({ type: "photo", url: raw, title: "Apri foto" });
                 else if (isCollection(player)) collection(player, "", "");
-                else video(player.url, player.name, "");
-                start = found.index + raw.length;
+                else video(player.url, player.name, "", player.key);
+                start = found.index + found[1].length + shown.length;
             }
             const text = value.slice(start).trim();
             if (text) blocks.push({ type: "text", text });
@@ -834,19 +849,28 @@ class DefaultExtension extends MProvider {
         function isCollection(player) {
             return player && (player.folder || (player.name === "Bunkr" && player.album));
         }
-        function video(url, title, preview) {
-            if (seenMedia.has(url)) return;
-            seenMedia.add(url);
-            let episode = episodes.get(url);
+        function video(url, title, preview, key = url) {
+            let episode = episodes.get(key);
             if (!episode) {
                 const position = Array.from(episodes.values()).filter(e => e.kind === "video").length + 1;
                 const name = "Video " + position + " · Pagina " + page + " · " + (title || "SocialMediaGirls");
+                // I mirror dello stesso file condividono una riga. Conserva
+                // l'URL del primo lettore come id per la cronologia già salvata.
                 episode = { id: url, name, url, dateUpload, kind: "video" };
-                if (preview) episode.thumbnailUrl = preview;
-                episodes.set(url, episode);
+                episodes.set(key, episode);
             }
             if (preview && !episode.thumbnailUrl) episode.thumbnailUrl = preview;
-            add({ type: "video", episodeId: episode.id, title: episode.name, url, thumbnailUrl: episode.thumbnailUrl });
+            const existing = seenMedia.get(key);
+            if (existing) {
+                if (!existing.thumbnailUrl && preview) existing.thumbnailUrl = preview;
+                return;
+            }
+            const block = {
+                type: "video", episodeId: episode.id, title: episode.name,
+                url: episode.url, thumbnailUrl: episode.thumbnailUrl,
+            };
+            seenMedia.set(key, block);
+            add(block);
         }
         for (const item of orderedBlocks(body, elements, markup)) {
             if (item.at < end) continue;
@@ -863,6 +887,11 @@ class DefaultExtension extends MProvider {
                 continue;
             }
             if (element(node, hidden + ", " + restricted)) continue;
+            // Le faccine di XenForo sono immagini nel testo, non foto o copertine.
+            if (node.localName === "img" && classes.includes("smilie")) {
+                inline += String(node.attr("alt") || "").replace(/&/g, "&amp;").replace(/</g, "&lt;");
+                continue;
+            }
             if (classes.includes("bbCodeBlock--quote")) {
                 const quote = label(element(node, ".bbCodeBlock-expandContent") || node).replace(/Click to expand(?:\.{3}|…)\s*$/i, "").trim();
                 if (quote) add({ type: "quote", text: quote, author: node.attr("data-quote") || "" });
@@ -874,14 +903,14 @@ class DefaultExtension extends MProvider {
                 const poster = forumImage(node.attr("poster"));
                 if (inlineFile) video(inlineFile, node.attr("title"), poster);
                 else if (isCollection(player)) collection(player, node.attr("title"), poster);
-                else if (player && !player.album) video(player.url, player.name, poster);
+                else if (player && !player.album) video(player.url, player.name, poster, player.key);
                 else if (target) add({ type: "link", url: target, title: shortTitle(target, node.attr("title")) });
             } else {
                 const unfurl = classes.includes("bbCodeBlock--unfurl");
                 const anchor = unfurl ? element(node, "a[href]") : node;
                 if (!anchor || !["a", "img"].includes(anchor.localName)) continue;
                 const asImage = anchor.localName === "img";
-                const url = publicLink(anchor.attr(asImage ? "src" : "href"));
+                const url = asImage ? thumbnail(anchor) || publicLink(anchor.attr("src")) : publicLink(anchor.attr("href"));
                 if (!url) continue;
                 const image = asImage ? anchor : element(node, "img");
                 const text = label(anchor);
@@ -904,7 +933,7 @@ class DefaultExtension extends MProvider {
                 } else if (player && !player.folder && !player.album) {
                     const notVideo = this.attachmentLabel(player, player.url) || this.attachmentLabel(player, text);
                     if (notVideo) add({ type: "link", url: player.url, title: notVideo });
-                    else video(player.url, player.name, preview);
+                    else video(player.url, player.name, preview, player.key);
                 } else if (player && player.album) {
                     add({ type: "link", title: "Album " + player.name, url: player.url, thumbnailUrl: preview });
                 } else if ((preview || this.goonboxId(url)) && native && this.hasApi("forumPreviews")) {
@@ -952,14 +981,14 @@ class DefaultExtension extends MProvider {
         const result = await this.thread(link, number);
         // Solo riferimenti stabili ai lettori. Niente testo privato, cookie,
         // parametri temporanei o indirizzi di riproduzione nella coda.
-        if (this.cache && this.progressive && result.signedIn && result.episodes.length) {
+        if (this.cache && this.progressive && result.episodes.length) {
             const rows = result.episodes.map(row => {
                 const copy = Object.assign({}, row);
                 if (/[?#]/.test(copy.thumbnailUrl || "")) delete copy.thumbnailUrl;
                 return copy;
             });
             const key = "visited:" + threadId(link);
-            const data = JSON.stringify({ number, last: result.last, episodes: rows });
+            const data = JSON.stringify({ number, last: result.last, guest: !result.signedIn, episodes: rows });
             if (data.length < 80000 && rows.every(row => !/[?#]/.test(row.url))) {
                 this.cache.set(key + ":" + number, data, 60000);
                 const previous = (this.cache.get(key) || "").split(",").filter(n => n && n !== String(number));
@@ -983,7 +1012,7 @@ class DefaultExtension extends MProvider {
             this.cache.remove(rowKey);
             this.cache.set(key, numbers.join(","), 60000);
             const result = JSON.parse(saved);
-            if (result.number === number) return result;
+            if (result.number === number && result.guest === state.guest) return result;
         }
         this.cache.remove(key);
         return null;
@@ -1038,26 +1067,37 @@ class DefaultExtension extends MProvider {
         };
     }
 
-    threadCover(result) {
+    threadCover(result, pages) {
         const saved = this.knownCover(result.link);
         if (saved) return saved;
-        for (const post of result.posts) {
-            for (const block of post.blocks) {
-                const image = block.thumbnailUrl || (block.type === "image" && block.url);
-                if (image) return this.rememberCover(result.link, image);
+        // Usa solo anteprime già presenti nei messaggi accessibili, senza
+        // aprire un lettore o una pagina ulteriore per cercare l'immagine.
+        for (const page of pages) {
+            const video = page.episodes.find(row => row.kind === "video" && row.thumbnailUrl);
+            if (video) return this.rememberCover(result.link, video.thumbnailUrl);
+        }
+        for (const page of pages) {
+            for (const post of page.posts) {
+                for (const block of post.blocks) {
+                    const image = block.thumbnailUrl || (block.type === "image" && block.url);
+                    if (image) return this.rememberCover(result.link, image);
+                }
             }
         }
         return "";
     }
 
-    detailInfo(result) {
+    detailInfo(result, pages = [result]) {
         const first = result.posts[0];
         const hasDiscussion = !!this.hasApi("forumPosts");
+        const limited = !result.signedIn && pages.some(page => page.posts.some(post =>
+            post.blocks.some(block => block.type === "text" && block.text === LOGIN_HELP)));
+        let description = hasDiscussion ? "Apri Discussione per leggere i messaggi." : (first && first.text || "");
+        if (limited) description = LOGIN_HELP;
         return {
-            name: result.name, link: result.link, imageUrl: this.threadCover(result),
+            name: result.name, link: result.link, imageUrl: this.threadCover(result, pages),
             author: result.number === 1 && first ? first.author : "",
-            description: hasDiscussion ? "Apri Discussione per leggere i messaggi." : (first && first.text || ""),
-            hasDiscussion,
+            description, hasDiscussion,
         };
     }
 
@@ -1070,23 +1110,37 @@ class DefaultExtension extends MProvider {
         const target = opening ? state.last : missingPage(state, oldestFirst);
         const pages = [];
         const visited = opening ? null : this.visitedPage(state);
+        let accessRequired = false;
         if (visited) {
             pages.push(visited);
         } else if (target) {
             const first = await this.thread(link, target);
-            if (!first.signedIn) {
-                // Le pagine riservate non vengono contate come lette se la
-                // sessione del forum scade durante il caricamento dei video.
-                if (!opening) throw new Error(LOGIN_HELP);
-                this.handOff(first);
-                return { info: this.detailInfo(first), guest: true, episodes: first.episodes };
+            const guest = !first.signedIn;
+            if (state.guest !== guest) {
+                // Non considerare già lette dopo l'accesso le pagine viste da
+                // ospite. Una sessione scaduta non fa avanzare il cursore.
+                if (!opening) {
+                    if (guest) throw new Error(LOGIN_HELP);
+                    throw new Error("Accesso cambiato. Aggiorna la discussione.");
+                }
+                state.guest = guest;
+                state.ranges = [];
             }
             state.last = Math.max(state.last, first.last);
             pages.push(first);
             if (opening && target < state.last) {
-                const latest = await this.thread(link, state.last);
-                if (!latest.signedIn) throw new Error(LOGIN_HELP);
-                pages.push(latest);
+                // Anche da ospite la pagina iniziale non è necessariamente
+                // quella più recente. Mai più di due letture all'apertura.
+                try {
+                    const latest = await this.thread(link, state.last);
+                    if (latest.signedIn !== first.signedIn) throw new Error(LOGIN_HELP);
+                    pages.push(latest);
+                } catch (error) {
+                    if (!guest || error.message !== LOGIN_HELP) throw error;
+                    // La prima pagina resta leggibile. Indicare il limite di
+                    // accesso invece di fingere che l'elenco sia completo.
+                    accessRequired = true;
+                }
             }
         }
         const unique = new Map();
@@ -1100,13 +1154,16 @@ class DefaultExtension extends MProvider {
         const pagesDone = state.ranges.reduce((done, range) => done + range[1] - range[0] + 1, 0);
         const more = pagesDone < state.last;
         const batch = {
-            episodes, pagesDone, pagesTotal: state.last, hasNextPage: more, partial: more,
-            autoContinue: true, oldestFirst,
+            episodes, pagesDone, pagesTotal: state.last, hasNextPage: more && !accessRequired, partial: more,
+            // Da ospite le altre pagine si caricano con lo scorrimento, non in massa.
+            autoContinue: !state.guest, oldestFirst,
             nextDelayMs: visited ? 800 : pagesDone >= 40 ? 5500 : pagesDone >= 12 ? 3000 : episodes.length ? 1650 : 1200,
             cursor: JSON.stringify(state),
         };
-        if (opening && cursor) batch.resumeCursor = batch.cursor;
-        return { info: opening ? this.detailInfo(pages[0]) : null, batch };
+        if (opening && (cursor || !state.guest || accessRequired)) batch.resumeCursor = batch.cursor;
+        const info = opening ? this.detailInfo(pages[0], pages.slice().reverse()) : null;
+        if (accessRequired) info.description = LOGIN_HELP;
+        return { info, batch };
     }
 
     async getDetail(url) {
@@ -1122,18 +1179,11 @@ class DefaultExtension extends MProvider {
         if (this.cache) this.cache.remove(key);
         const resume = mangayomi.episodeResume(url);
         const result = await this.episodeBatch(link, true, resume);
-        if (result.guest) {
-            // Niente scansione automatica di un forum consultato da ospite.
-            // Fornisci un primo gruppo finito, evitando una seconda chiamata.
-            const episodes = this.oldestFirst() ? result.episodes : result.episodes.slice().reverse();
-            result.info.episodePage = { episodes, hasNextPage: false };
-        } else {
-            result.info.episodePage = result.batch;
-            // Aggiorna può chiedere di nuovo il gruppo appena consegnato.
-            if (resume && this.cache) {
-                const data = JSON.stringify(result.batch);
-                if (data.length < 100000) this.cache.set(key, data, 3500);
-            }
+        result.info.episodePage = result.batch;
+        // La 142 può chiedere nuovamente la stessa pagina durante Aggiorna.
+        if (resume && this.cache && !result.batch.episodes.some(row => /[?#]/.test(row.url + (row.thumbnailUrl || "")))) {
+            const data = JSON.stringify(result.batch);
+            if (data.length < 100000) this.cache.set(key, data, 3500);
         }
         return result.info;
     }
@@ -1151,7 +1201,7 @@ class DefaultExtension extends MProvider {
             return JSON.parse(pending);
         }
         const result = await this.episodeBatch(link, opening, cursor);
-        return result.guest ? { episodes: result.episodes, hasNextPage: false } : result.batch;
+        return result.batch;
     }
 
     // Stessi lettori di SimpCity, chiamati solo dalla miniatura visibile o al tocco.

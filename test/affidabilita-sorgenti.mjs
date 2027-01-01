@@ -2673,8 +2673,8 @@ test('LiveCamRips 138 e 139: solo la verifica esplicita apre il sito, mai dalla 
 });
 
 
-function forumConBuild(build, memoria = new Map(), resume = null, cache = null) {
-    const vm = carica('simpcity', false, memoria);
+function forumConBuild(build, memoria = new Map(), resume = null, cache = null, nome = 'simpcity') {
+    const vm = carica(nome, false, memoria);
     const api = ambienteApi4({ build });
     vm.mangayomi = {
         ...api,
@@ -3185,6 +3185,130 @@ test('SimpCity 141: anteprime di foto e album solo su richiesta, senza ricorsion
   assert.equal(Object.keys(est.getImageHeaders('https://cdn.example/img')).length, 0);
   est.client.get = async () => ({statusCode: 200, body: '{"is_deleted":true,"image":{"original_url":"/a.jpg"}}'});
   assert.equal(await est.getThumbnail(photo), null);
+});
+
+function socialConPagine({ build = 142, accesso = false, cursor = null, cache = null } = {}) {
+    const est = forumConBuild(build, new Map(), cursor, cache, 'socialmediagirls');
+    const richieste = [];
+    const url = '/threads/prova.42/';
+    est.thread = async (link, number) => {
+        richieste.push(number);
+        const media = 'https://media.example.org/archivio/film-' + number + '.mp4';
+        const title = `Video 1 · Pagina ${number} · MP4`;
+        const thumbnailUrl = 'https://media.example.org/' + number + '.jpg';
+        const blocks = [{ type: 'video', episodeId: media, url: media, title, thumbnailUrl }];
+        return {
+            name: 'Discussione', signedIn: accesso, link, number, last: 5,
+            posts: [{ id: String(number), author: 'Prova', blocks }],
+            episodes: [{ kind: 'video', id: media, url: media, name: title, thumbnailUrl }],
+        };
+    };
+    return { est, richieste, url };
+}
+
+test('SocialMediaGirls: pubblici prima e ultima, pagina letta in Discussione riusata in Video senza rete', async () => {
+    const {est, richieste, url} = socialConPagine();
+    const scheda = await est.getDetail(url);
+    const primo = scheda.episodePage;
+    assert.equal(primo.autoContinue, false);
+    assert.equal(primo.pagesDone, 2);
+    assert.equal(primo.pagesTotal, 5);
+    assert.equal(primo.hasNextPage, true);
+    assert.deepEqual(richieste, [1, 5]);
+    assert.equal(scheda.imageUrl, 'https://media.example.org/5.jpg');
+    assert.deepEqual(Array.from(primo.episodes, row => row.name), ['Video 1 · Pagina 5 · MP4', 'Video 1 · Pagina 1 · MP4']);
+    const ultima = await est.getForumPosts(url, 1, null);
+    assert.equal(ultima.page, 5);
+    assert.equal(ultima.posts[0].blocks[0].episodeId, primo.episodes[0].id);
+    assert.deepEqual(richieste, [1, 5]);
+    const letta = await est.getForumPosts(url, 3, '3');
+    const copiata = await est.getEpisodes(url, 2, primo.cursor);
+    assert.equal(copiata.episodes[0].id, letta.posts[0].blocks[0].episodeId);
+    assert.equal(copiata.pagesDone, 3);
+    assert.deepEqual(richieste, [1, 5, 3]);
+    const resto = await est.getEpisodes(url, 3, copiata.cursor);
+    const fine = await est.getEpisodes(url, 4, resto.cursor);
+    assert.deepEqual(richieste, [1, 5, 3, 4, 2]);
+    assert.equal(fine.hasNextPage, false);
+    assert.equal(fine.pagesDone, 5);
+    assert.equal(fine.partial, false);
+    assert.ok(!fine.cursor.includes('https://'));
+});
+
+test('SocialMediaGirls: ripresa utente, sessione scaduta e riapertura da ospite non saltano i messaggi', async () => {
+    const utente = socialConPagine({ accesso: true });
+    const prima = (await utente.est.getDetail(utente.url)).episodePage;
+    assert.equal(prima.autoContinue, true);
+    const seconda = await utente.est.getEpisodes(utente.url, 2, prima.cursor);
+    assert.equal(seconda.pagesDone, 3);
+    const riapri = socialConPagine({ accesso: true, cursor: seconda.cursor });
+    assert.equal((await riapri.est.getDetail(utente.url)).episodePage.pagesDone, 3);
+    assert.deepEqual(riapri.richieste, [5]);
+    const scaduta = socialConPagine({cursor: seconda.cursor});
+    await assert.rejects(scaduta.est.getEpisodes(utente.url, 3, seconda.cursor), /Accedi/);
+    const limitata = (await scaduta.est.getDetail(utente.url)).episodePage;
+    assert.equal(limitata.autoContinue, false);
+    assert.equal(limitata.pagesDone, 1);
+    assert.equal(JSON.parse(limitata.resumeCursor).guest, true);
+    const nuovoAccesso = socialConPagine({ accesso: true, cursor: limitata.cursor });
+    const aggiornata = (await nuovoAccesso.est.getDetail(utente.url)).episodePage;
+    assert.equal(aggiornata.autoContinue, true);
+    assert.equal(aggiornata.pagesDone, 1);
+    const compatibile = socialConPagine({ build: 138 });
+    const classica = await compatibile.est.getDetail(utente.url);
+    assert.equal(classica.episodes.length, 1);
+    assert.equal(classica.episodePage, undefined);
+    assert.deepEqual(compatibile.richieste, [1]);
+});
+
+test('SocialMediaGirls: se la pagina successiva richiede accesso, non perdere la prima e non mascherare i 429', async () => {
+    const {est, url} = socialConPagine();
+    const leggi = est.thread;
+    est.thread = async (link, n) => {
+        if (n === 1) return leggi(link,n);
+        return est.page(link + 'page-' + n);
+    };
+    est.client.get = async () => ({ statusCode: 401, body: '' });
+    const detail = await est.getDetail(url);
+    assert.match(detail.description, /Accedi/);
+    assert.equal(detail.episodePage.episodes.length, 1);
+    assert.equal(detail.episodePage.hasNextPage, false);
+    assert.equal(detail.episodePage.partial, true);
+    est.client.get = async () => ({ statusCode: 429, headers: { 'Retry-After': '2' } });
+    await assert.rejects(est.getDetail(url), /limitato le richieste/);
+});
+
+test('SocialMediaGirls: i collegamenti video non sono normali pagine; emoji, conferme e foto non diventano episodi', () => {
+    const est = forumConBuild(143, new Map(), null, null, 'socialmediagirls');
+    function nodo(tipo, attrs, text = '', immagine = null) {
+        const tags = Object.entries(attrs).map(([k, v]) => `${k}="${v}"`).join(' ');
+        return {
+            localName: tipo, className: attrs.class || '', text,
+            attr: key => attrs[key] || '', hasAttr: key => key in attrs,
+            outerHtml: `<${tipo} ${tags}>${text}</${tipo}>`,
+            selectFirst: key => key === 'img' ? immagine : null,
+        };
+    }
+    const miniatura = nodo('img', {src:'https://img.example.org/p.jpg',srcset:'https://img.example.org/g.jpg 2x'});
+    const nodes = [
+        nodo('img', { class: 'smilie smilie--emoji', alt: ':)', src: 'https://img.example.org/emoji.png' }),
+        nodo('a', {href:'//turbo.cr/embed/Esempio'}, 'Guarda'),
+        nodo('a', {href:'https://turbo.cr/d/Esempio'}, 'Secondo link', miniatura),
+        nodo('a', {href:'https://gofile.io/d/Cartella'}, 'Cartella'),
+        nodo('a', {href:'https://bunkr.pk/a/Demo'}, 'Raccolta'),
+        nodo('a', {href:'/goto/link-confirmation'}, 'video.mp4'),
+        nodo('a', {href:'https://media.example.org/img.png'}, 'Foto', miniatura),
+    ];
+    const html = nodes.map(element => element.outerHtml).join('') + '<br>turbo.cr/embed/Altro';
+    const rows = new Map();
+    const blocks = est.blocks({innerHtml: html, select: () => nodes}, rows, '1710000000000', 3);
+    assert.equal(blocks.filter(b => b.type === 'video').length, 2);
+    assert.equal(blocks.find(b => b.type === 'video').thumbnailUrl, 'https://img.example.org/g.jpg');
+    assert.equal(blocks.filter(b => b.type === 'folder').length, 2);
+    assert.equal(blocks.filter(b => b.type === 'photo').length, 1);
+    assert.equal(blocks.filter(b => b.type === 'link').length, 1);
+    assert.match(blocks.find(b => b.type === 'link').title, /conferma/);
+    assert.deepEqual(Array.from(rows.values(), r => r.id), Array.from(blocks.filter(b => b.episodeId), b => b.episodeId));
 });
 
 for (const forum of ['socialmediagirls', 'simpcity']) {
