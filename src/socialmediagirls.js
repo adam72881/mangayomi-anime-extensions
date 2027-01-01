@@ -8,7 +8,7 @@ const mangayomiSources = [
         "typeSource": "single",
         "isNsfw": true,
         "itemType": 1,
-        "version": "1.0.3",
+        "version": "1.0.4",
         "dateFormat": "",
         "dateFormatLocale": "",
         "pkgPath": "anime/src/it/socialmediagirls.js",
@@ -191,6 +191,8 @@ function forumDate(ms) {
 // Il motore dell'app raggruppa i risultati per selettore, non per posizione
 // nel documento. Ripristina l'ordine prima di scartare i nodi annidati.
 function orderedBlocks(body, selector, markup) {
+    // Un messaggio di solo testo non richiede una selezione del DOM.
+    if (!markup.includes("<")) return [];
     const offsets = new Map();
     const matches = [];
     for (const node of body.select(selector)) {
@@ -740,6 +742,7 @@ class DefaultExtension extends MProvider {
         const posts = [];
         const seen = new Set();
         const episodes = new Map();
+        const count = { videos: 0 };
         for (const article of root.select("article.message--post")) {
             const id = /^(?:js-)?post-([1-9]\d*)$/.exec(article.attr("id") || article.attr("data-content"));
             const body = element(article, "article.message-body .bbWrapper");
@@ -748,7 +751,7 @@ class DefaultExtension extends MProvider {
             const time = element(article, "time.u-dt");
             const stamp = time && time.attr("data-timestamp");
             const dateUpload = /^\d{9,10}$/.test(stamp) ? String(Number(stamp) * 1000) : "";
-            const blocks = this.blocks(body, episodes, dateUpload, number);
+            const blocks = this.blocks(body, episodes, dateUpload, number, count);
             if (!blocks.length) {
                 // Non perdere la posizione dei messaggi che contengono solo un elemento non supportato.
                 blocks.push({ type: "text", text: "Questo messaggio non contiene elementi leggibili nell’app." });
@@ -775,7 +778,13 @@ class DefaultExtension extends MProvider {
 
     // Usa solo i blocchi mostrati dal forum. Nessuna richiesta per link,
     // contenuti nascosti, citazioni, lettori incorporati o allegati esterni.
-    blocks(body, episodes, dateUpload, page) {
+    blocks(body, episodes, dateUpload, page, count) {
+        // Una sola numerazione per pagina. Una cartella o un duplicato non
+        // devono incrementarla né richiedere di scorrere di nuovo l'elenco.
+        if (!count) {
+            count = { videos: 0 };
+            for (const row of episodes.values()) if (row.kind === "video") count.videos++;
+        }
         const hidden = 'script, style, template, [hidden], [aria-hidden="true"], .is-hidden, .u-hidden, ' +
             ".bbCodeBlock--hide, .bbCodeBlock--hidden, .bbCodeSpoiler, .bbCodeInlineSpoiler, .bbCodeBlock--spoiler";
         const restricted = ".hlfg-hidden-content, .hlfg-login-link";
@@ -798,7 +807,7 @@ class DefaultExtension extends MProvider {
             if (!value) return;
             // Alcuni messaggi mostrano direttamente dominio e percorso,
             // senza tag o schema. Accetta solo lettori che già conosciamo.
-            const links = /(^|[\s(\[])(((?:https:)?\/\/)?[a-z0-9.-]+\.[a-z]{2,}\/[^\s<>"']+)/gi;
+            const links = /(^|[\s(\[：]|:(?!\/))(((?:https:)?\/\/)?[a-z0-9.-]+\.[a-z]{2,}\/[^\s<>"']+)/gi;
             let found, start = 0;
             while ((found = links.exec(value))) {
                 const shown = found[2].replace(/[.,;:!)\]]+$/, "");
@@ -839,12 +848,14 @@ class DefaultExtension extends MProvider {
             const row = episodes.get(id) || { id, name: title, url: link, kind: "folder", dateUpload };
             if (preview && !row.thumbnailUrl) row.thumbnailUrl = preview;
             episodes.set(id, row);
-            const existing = blocks.find(b => b.type === "folder" && b.episodeId === id);
+            const existing = seenMedia.get(id);
             if (existing) {
                 if (!existing.thumbnailUrl && preview) existing.thumbnailUrl = preview;
                 return;
             }
-            add({ type: "folder", episodeId: id, url: row.url, title: row.name, thumbnailUrl: row.thumbnailUrl });
+            const block = { type: "folder", episodeId: id, url: row.url, title: row.name, thumbnailUrl: row.thumbnailUrl };
+            seenMedia.set(id, block);
+            add(block);
         }
         function isCollection(player) {
             return player && (player.folder || (player.name === "Bunkr" && player.album));
@@ -852,7 +863,7 @@ class DefaultExtension extends MProvider {
         function video(url, title, preview, key = url) {
             let episode = episodes.get(key);
             if (!episode) {
-                const position = Array.from(episodes.values()).filter(e => e.kind === "video").length + 1;
+                const position = ++count.videos;
                 const name = "Video " + position + " · Pagina " + page + " · " + (title || "SocialMediaGirls");
                 // I mirror dello stesso file condividono una riga. Conserva
                 // l'URL del primo lettore come id per la cronologia già salvata.
@@ -872,6 +883,32 @@ class DefaultExtension extends MProvider {
             seenMedia.set(key, block);
             add(block);
         }
+        function mediaHref(value) {
+            const url = publicLink(value);
+            if (url) return url;
+            // Senza protocollo accetta solo un percorso completo di un
+            // lettore noto, mai una destinazione ricavata dal testo del link.
+            const shown = String(value || "").trim();
+            if (!/^[a-z0-9.-]+\.[a-z]{2,}\/[^\s?#]+$/i.test(shown)) return "";
+            const candidate = publicLink("https://" + shown);
+            const item = candidate && provider.player(candidate);
+            return item && !item.direct ? candidate : "";
+        }
+        function cardAnchor(node) {
+            const first = element(node, "a[href]");
+            if (!first) return null;
+            // Una scheda può mostrare prima il logo (home), poi il file.
+            // Non sostituire conferme, pagine del forum o domini diversi.
+            const home = publicLink(first.attr("href")).replace(/\/$/, "");
+            if (!/^https:\/\/[a-z0-9.-]+$/i.test(home) || home === FORUM) return first;
+            for (const anchor of node.select("a[href]")) {
+                const url = mediaHref(anchor.attr("href"));
+                if (!url.startsWith(home + "/")) continue;
+                const player = provider.player(url);
+                if (player) return anchor;
+            }
+            return first;
+        }
         for (const item of orderedBlocks(body, elements, markup)) {
             if (item.at < end) continue;
             inline += markup.slice(end, item.at);
@@ -886,7 +923,7 @@ class DefaultExtension extends MProvider {
                 hint = true;
                 continue;
             }
-            if (element(node, hidden + ", " + restricted)) continue;
+            if (node.localName !== "img" && element(node, hidden + ", " + restricted)) continue;
             // Le faccine di XenForo sono immagini nel testo, non foto o copertine.
             if (node.localName === "img" && classes.includes("smilie")) {
                 inline += String(node.attr("alt") || "").replace(/&/g, "&amp;").replace(/</g, "&lt;");
@@ -907,10 +944,10 @@ class DefaultExtension extends MProvider {
                 else if (target) add({ type: "link", url: target, title: shortTitle(target, node.attr("title")) });
             } else {
                 const unfurl = classes.includes("bbCodeBlock--unfurl");
-                const anchor = unfurl ? element(node, "a[href]") : node;
+                const anchor = unfurl ? cardAnchor(node) : node;
                 if (!anchor || !["a", "img"].includes(anchor.localName)) continue;
                 const asImage = anchor.localName === "img";
-                const url = asImage ? thumbnail(anchor) || publicLink(anchor.attr("src")) : publicLink(anchor.attr("href"));
+                const url = asImage ? thumbnail(anchor) || publicLink(anchor.attr("src")) : mediaHref(anchor.attr("href"));
                 if (!url) continue;
                 const image = asImage ? anchor : element(node, "img");
                 const text = label(anchor);

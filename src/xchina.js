@@ -10,7 +10,7 @@ const mangayomiSources = [
         "isNsfw": true,
         "hasCloudflare": true,
         "itemType": 1,
-        "version": "1.2.1",
+        "version": "1.2.2",
         "dateFormat": "",
         "dateFormatLocale": "",
         "pkgPath": "anime/src/it/xchina.js"
@@ -206,10 +206,18 @@ class DefaultExtension extends MProvider {
         for (var k of Object.keys(h)) {
             if (k.toLowerCase() === "cf-mitigated") return /(?:^|,)\s*challenge\s*(?:,|$)/i.test(String(h[k]));
         }
+        // Dalla 145 il client conserva il segnale del server nella risposta.
+        // Un titolo o un messaggio di errore non devono aprire il browser.
+        if (this.hasApi("http", 145)) return false;
         if (/cloudflare (?:verification required|browser check)|verifica cloudflare richiesta/i.test(reason || "")) return true;
         if (typeof raw !== "string" || !/^\s*</.test(raw)) return false;
-        var head = raw.slice(0, 32768).split(/<body\b|<\/head\s*>/i)[0];
-        return /<title\b[^>]*>\s*(?:Just a moment|Un attimo|Checking your browser)[.…\s]*<\/title\s*>/i.test(head);
+        // Compatibilità con i client precedenti che potevano omettere
+        // l'intestazione o restituire un errore invece della risposta.
+        var start = raw.slice(0, 32768);
+        var head = start.split(/<body\b|<\/head\s*>/i)[0];
+        var title = /<title\b[^>]*>\s*(?:Just a moment|Un attimo|Checking your browser)[.…\s]*<\/title\s*>/i;
+        return title.test(head) && (status === 403 || status === 503 ||
+            /_cf_chl_opt|cf-browser-verification|challenge-platform\//.test(start));
     }
 
     verification(url) {

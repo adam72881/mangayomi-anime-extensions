@@ -352,7 +352,11 @@ test("XChina: 403, controllo del browser, master vuoto o errato fermano la lettu
     for (const [risposta, atteso] of [
         [{ statusCode: 403, headers: { server: "cloudflare" }, body: "Accesso negato" }, /playlist principale \(HTTP 403\)/],
         [{ statusCode: 403, headers: { "cf-mitigated": "challenge" }, body: "Controllo" }, /verifica/],
-        [{ statusCode: 200, body: "<title>Just a moment...</title>" }, /verifica/],
+        // Un titolo da solo non autorizza ad aprire il browser. La lettura
+        // si ferma comunque: la risposta non è una playlist.
+        [{ statusCode: 200, body: "<title>Just a moment...</title>" }, /playlist HLS/],
+        [{ statusCode: 200, body: "<title>Just a moment...</title><body>_cf_chl_opt</body>" }, /verifica/],
+        [{ statusCode: 200, headers: { "cf-mitigated": "challenge" }, body: "Controllo" }, /verifica/],
         [{ statusCode: 200, body: "<html>Errore</html>" }, /playlist HLS/],
         [{ statusCode: 200, body: "#EXTM3U\n#EXT-X-STREAM-INF:BANDWIDTH=10\n" }, /incompleta/],
     ]) {
