@@ -181,6 +181,16 @@ test("Link universale: modulo confermato, risultati per tag e nessuna doppia let
     assert.deepEqual(richieste, [sito + "/", ricerca, ricerca]);
 });
 
+test("Link universale: un indirizzo con emoji si codifica e non blocca la scheda", () => {
+    const { resolveUrl } = carica("linkuniversale");
+    const pagina = "https://example.org/cartella/pagina";
+    assert.equal(resolveUrl("/video/\u{1f600} prova", pagina), "https://example.org/video/%F0%9F%98%80%20prova");
+    assert.equal(resolveUrl("/citt\u00e0/\u{1f1ee}\u{1f1f9}", pagina), "https://example.org/citt%C3%A0/%F0%9F%87%AE%F0%9F%87%B9");
+    // Metà di un'emoji, come nei titoli accorciati dal sito.
+    assert.equal(resolveUrl("/video/\ud83dprova", pagina), "https://example.org/video/prova");
+    assert.equal(resolveUrl("/video/gi%C3%A0", pagina), "https://example.org/video/gi%C3%A0");
+});
+
 test("Link universale: intestazioni immagini specifiche, mai sul sito sbagliato", () => {
     const motore = carica("linkuniversale");
     const { est } = motore;
@@ -1677,6 +1687,19 @@ test("API 4: senza capacità o numero di build i filtri attivi non sostituiscono
         assert.equal(caricaApi4(nome, ambienteApi4({ build: null })).activeFilters(scelta), false);
         assert.equal(caricaApi4(nome, ambienteApi4({ senza: ["filtersOnLists"] })).activeFilters(scelta), false);
     }
+});
+
+test("BongaCams: la richiesta dell'elenco dichiara lo user agent", async () => {
+    const { est } = carica("bongacams");
+    let inviate;
+    est.client.get = async (url, headers) => {
+        inviate = headers;
+        return { statusCode: 200, body: '{"models":[],"total_count":0}' };
+    };
+    await est.listing("female", {}, 0, 40);
+    assert.match(inviate["User-Agent"], /iPhone/);
+    assert.equal(inviate["User-Agent"], est.getHeaders()["User-Agent"]);
+    assert.equal(inviate["X-Requested-With"], "XMLHttpRequest");
 });
 
 test("API 4: BongaCams non ripete la qualità nella descrizione e riconosce la stessa diretta", async () => {

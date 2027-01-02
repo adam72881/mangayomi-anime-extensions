@@ -8,7 +8,7 @@ const mangayomiSources = [
         "typeSource": "single",
         "isNsfw": true,
         "itemType": 1,
-        "version": "1.0.2",
+        "version": "1.0.3",
         "dateFormat": "",
         "dateFormatLocale": "",
         "pkgPath": "anime/src/it/bongacams.js",
@@ -83,7 +83,9 @@ class DefaultExtension extends MProvider {
     async json(url) {
         var res;
         try {
+            // Senza user agent il sito risponde 403 con la verifica Cloudflare.
             res = await this.client.get(url, {
+                "User-Agent": UA,
                 "Referer": BASE + "/",
                 "X-Requested-With": "XMLHttpRequest",
                 "Accept": "application/json, text/javascript, */*; q=0.01",

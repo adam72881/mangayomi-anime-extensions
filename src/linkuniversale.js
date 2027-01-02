@@ -8,7 +8,7 @@ const mangayomiSources = [
         "typeSource": "single",
         "isNsfw": true,
         "itemType": 1,
-        "version": "1.4.26",
+        "version": "1.4.27",
         "dateFormat": "",
         "dateFormatLocale": "",
         "pkgPath": "anime/src/it/linkuniversale.js",
@@ -453,7 +453,15 @@ function resolveUrl(href, base) {
     if (absIn && absIn.index > 0 && absIn.index <= 3) href = absIn[0];
     // Spazi e caratteri non ASCII negli indirizzi (frequenti nelle immagini):
     // l'app non li carica se non sono codificati.
-    href = href.replace(/[^\x21-\x7e]/g, function (ch) { return encodeURIComponent(ch); });
+    // Un'emoji è formata da due unità: codificate una alla volta generano un
+    // URIError e la scheda non si apre. Un'unità spaiata non è recuperabile.
+    href = href.replace(/[^\x21-\x7e]+/g, function (run) {
+        try {
+            return encodeURIComponent(run);
+        } catch (e) {
+            return "";
+        }
+    });
     if (/^https?:\/\//i.test(href)) return href;
     if (href.indexOf("//") === 0) return "https:" + href;
     var origin = originOf(base);
