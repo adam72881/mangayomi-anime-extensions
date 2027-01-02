@@ -9,7 +9,7 @@ const mangayomiSources = [
         "typeSource": "single",
         "isNsfw": true,
         "itemType": 1,
-        "version": "1.9.2",
+        "version": "1.9.3",
         "dateFormat": "",
         "dateFormatLocale": "",
         "pkgPath": "anime/src/it/asian.js"
@@ -167,7 +167,7 @@ class DefaultExtension extends MProvider {
         super();
         this.client = new Client();
         this._pending = {};
-        this._queue = Promise.resolve();
+        this._queues = {};
         this._paused = {};
         this._ends = {};
         this._korz = {};
@@ -293,18 +293,19 @@ class DefaultExtension extends MProvider {
         })]);
     }
 
-    // Richieste sequenziali. Una scheda aperta due volte non raddoppia il traffico.
+    // Una richiesta per volta a ciascun sito; siti diversi procedono insieme.
+    // Una scheda aperta due volte non raddoppia il traffico.
     async request(site, url, headers, payload) {
         // Il client codifica il corpo JSON. Qui lo serializziamo solo per distinguere
         // le richieste dirette allo stesso indirizzo con pagine o filtri diversi.
         var key = payload == null ? "GET " + url : "POST " + url + "\n" + JSON.stringify(payload);
         if (this._pending[key]) return this._pending[key];
         var self = this;
-        var task = this._queue.then(function () {
+        var task = (this._queues[site.key] || Promise.resolve()).then(function () {
             return self.read(site, url, headers, payload);
         });
         this._pending[key] = task;
-        this._queue = task.then(function () {}, function () {});
+        this._queues[site.key] = task.then(function () {}, function () {});
         try {
             return await task;
         } finally {
@@ -1068,7 +1069,8 @@ class DefaultExtension extends MProvider {
             // L'indicatore video non compare nei risultati di ricerca o in classifica.
             if (!ranked && !query && !a.select(".is-video").length) return;
             var name = ranked ? self.text(a.selectFirst(".rank-card-content-content-name")) : self.attr(a, "title");
-            if (!name || self.jav(name) || self.banned(name)) return;
+            // «回家的路» e simili sono avvisi con i nuovi indirizzi del sito, non video.
+            if (!name || /回家的路|永久(?:地址|域名)|发布页/.test(name) || self.jav(name) || self.banned(name)) return;
             seen[link] = true;
             if (popular) shown[id] = page;
             var card = { name: name, link: link, imageUrl: logo };
@@ -1267,34 +1269,42 @@ class DefaultExtension extends MProvider {
             // Nessuna verifica del server, apertura di un torrent o altra richiesta.
             if (this.serverState().url) sites.push(FORUM);
         }
-        var groups = [], failed = [], more = false;
-        for (var site of sites) {
-            if (selected && selected !== site.key) continue;
-            if (popular && !site.popular) continue;
-            var key = site.key + ":" + (section ? section.value : popular ? "pop" : "new") + ":" + query;
-            if (page === 1) delete this._ends[key];
-            if (page > (this._ends[key] || Infinity)) continue;
+        var groups = [], failed = [], more = false, self = this;
+        var keyOf = function (site) {
+            return site.key + ":" + (section ? section.value : popular ? "pop" : "new") + ":" + query;
+        };
+        // I siti si leggono insieme: il più lento decide l'attesa, non la somma.
+        var loaded = await Promise.all(sites.filter(function (site) {
+            if (selected && selected !== site.key || popular && !site.popular) return false;
+            // I post nuovi di Korean BJ hanno un lettore che qui non si apre: nei Recenti
+            // misti sarebbero solo schede mute. Restano in Popolari, ricerca e filtro Fonte.
+            if (site.key === "kbj" && !selected && !popular && !query) return false;
+            if (page === 1) delete self._ends[keyOf(site)];
+            return page <= (self._ends[keyOf(site)] || Infinity);
+        }).map(async function (site) {
             try {
-                var rows;
-                if (site === FORUM) {
-                    rows = await this.forumList(page, query);
-                } else if (site === KORZ) {
-                    rows = await this.korzList(page, query, popular, section);
-                } else if (site === SIFANG) {
-                    rows = await this.sifangList(page, query, popular, !selected);
-                } else {
-                    rows = await this.directList(site, page, query, popular);
-                }
-                groups.push({ site: site, items: rows.list });
-                more = more || rows.hasNextPage;
-                if (!rows.hasNextPage) this._ends[key] = page;
+                return { site: site, rows: await (
+                    site === FORUM ? self.forumList(page, query)
+                        : site === KORZ ? self.korzList(page, query, popular, section)
+                            : site === SIFANG ? self.sifangList(page, query, popular, !selected)
+                                : self.directList(site, page, query, popular)) };
             } catch (e) {
+                return { site: site, error: e };
+            }
+        }));
+        for (var result of loaded) {
+            var error = result.error;
+            if (error) {
                 // Niente nuovi tentativi sulle pagine successive se l'accesso è negato.
                 // Un aggiornamento dalla prima pagina consente una nuova verifica.
-                if (e && (e.status === 401 || e.status === 403)) this._ends[key] = page;
-                if (selected) throw e;
-                failed.push(e);
+                if (error.status === 401 || error.status === 403) this._ends[keyOf(result.site)] = page;
+                if (selected) throw error;
+                failed.push(error);
+                continue;
             }
+            groups.push({ site: result.site, items: result.rows.list });
+            more = more || result.rows.hasNextPage;
+            if (!result.rows.hasNextPage) this._ends[keyOf(result.site)] = page;
         }
         await this.italianNames(groups);
         // Alterna le fonti rispettando la classifica o l'ordine di ciascun sito.

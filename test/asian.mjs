@@ -140,13 +140,21 @@ test("Popolari: soltanto classifiche vere. Recenti: alternanza, fine pagina e ni
     assert.deepEqual(lette, ["kbj", "korz"]);
     lette.length = 0;
     esito = await est.getLatestUpdates(1);
-    assert.deepEqual(lette, ["kbj", "cams", "kpm", "korz", "sifang", "98t"]);
-    assert.equal(esito.list.length, 12);
+    // I post nuovi di Korean BJ non si aprono: nei Recenti misti non entrano.
+    assert.deepEqual(lette, ["cams", "kpm", "korz", "sifang", "98t"]);
+    assert.equal(esito.list.length, 10);
+    for (const [query, filtri, attesi] of [
+        ["prova", [], ["kbj", "cams", "kpm", "korz", "sifang", "98t"]], ["", filtro(est, "kbj"), ["kbj"]],
+    ]) {
+        lette.length = 0;
+        await est.search(query, 1, filtri);
+        assert.deepEqual(lette, attesi);
+    }
     // Senza un server i torrent di 98T partono di rado: restano nel loro filtro.
     memoria.clear();
     lette.length = 0;
     await est.getLatestUpdates(1);
-    assert.deepEqual(lette, ["kbj", "cams", "kpm", "korz", "sifang"]);
+    assert.deepEqual(lette, ["cams", "kpm", "korz", "sifang"]);
 });
 
 test("98T: ricerca cinese paginata, esclusa la sezione mista, nessuna richiesta per episodio", async () => {
@@ -505,7 +513,7 @@ test("Asian: la fonte all'apertura si può cambiare dai filtri e non cambia mai 
         assert.deepEqual(chiamate, ["popular", "all"]);
         chiamate.length = 0;
         await est.search("", 1, filtro(est, ""));
-        assert.deepEqual(chiamate, ["kbj", "cams", "kpm", "korz", "sifang"]);
+        assert.deepEqual(chiamate, ["cams", "kpm", "korz", "sifang"]);
         memoria.set(preferenza.key, "valore sconosciuto");
         assert.equal(est.homeSource(), "");
         assert.equal(meta.typeSource, "single");
@@ -568,9 +576,9 @@ test("Catalogo: un accesso negato non blocca le altre fonti e non provoca tentat
         est.client.get = est.client.post;
         const prima = await est.getLatestUpdates(1);
         assert.equal(prima.hasNextPage, true);
-        assert.equal(prima.list.length, 3);
+        assert.equal(prima.list.length, 2);
         const seconda = await est.getLatestUpdates(2);
-        assert.equal(seconda.list.length, 3);
+        assert.equal(seconda.list.length, 2);
         assert.equal(chiamate, 2);
         for (const fonte of ["korz", "sifang"]) {
             await assert.rejects(est.search("", 1, filtro(est, fonte)), errore => errore.status === stato);
@@ -1035,11 +1043,11 @@ test("Asian: titoli di tutte le fonti in italiano, una POST per lingua, autori e
         const ambiente = avvia(tv, memoria);
         const { est } = ambiente;
         const elenchi = {
-            kbj: ["바다 산책"], cams: ["utente_7 — January 1, 2026"], kpm: ["A Walk by the Sea (2026)"], "98t": ["海边散步 4K"],
+            cams: ["utente_7 — January 1, 2026"], kpm: ["A Walk by the Sea (2026)", "바다 산책"], "98t": ["海边散步 4K"],
         };
         // Le voci in memoria sono condivise con gli altri filtri: non vanno modificate.
         const elenco = chiave => ({
-            list: elenchi[chiave].map(name => Object.freeze({ name, link: chiave, imageUrl: "" })), hasNextPage: false,
+            list: elenchi[chiave].map((name, n) => Object.freeze({ name, link: chiave + n, imageUrl: "" })), hasNextPage: false,
         });
         est.serverSetting = () => "http://127.0.0.1:11470";
         est.directList = async sito => elenco(sito.key);
@@ -1054,8 +1062,8 @@ test("Asian: titoli di tutte le fonti in italiano, una POST per lingua, autori e
         });
         const nomi = Array.from((await est.getLatestUpdates(1)).list, v => v.name);
         assert.deepEqual(nomi.map(n => n.replace(/ · \d\d\/\d\d\/\d{4}$/, "")), [
-            "[Korean BJ] Passeggiata coreana", "[Asian Cams] utente_7 — January 1, 2026",
-            "[Film coreani] Una passeggiata sul mare (2026)", "[Korz] 海边 · Passeggiata al mare", "[98T] Passeggiata al mare 4K", "[Korz] 海边",
+            "[Asian Cams] utente_7 — January 1, 2026", "[Film coreani] Una passeggiata sul mare (2026)",
+            "[Korz] 海边 · Passeggiata al mare", "[98T] Passeggiata al mare 4K", "[Film coreani] Passeggiata coreana", "[Korz] 海边",
         ]);
         const inviati = Object.fromEntries(chiamate.map(c => [c.modulo.get("sl"), c.modulo.get("q")]));
         assert.deepEqual(inviati, {
@@ -1181,6 +1189,13 @@ test("Asian: titoli che richiamano minori o riprese senza consenso restano fuori
     ]) {
         assert.equal(est.banned(testo), atteso, testo);
     }
+});
+
+test("SifangKTV: l’avviso con i nuovi indirizzi del sito non entra fra i video in classifica", async () => {
+    const ambiente = avvia();
+    testoSifang(ambiente, ["回家的路", "Titolo di prova"]);
+    const elenco = await ambiente.est.browse(1, "", "sifang", true);
+    assert.deepEqual(Array.from(elenco.list, v => v.link), [baseSifang + "/archives/2/"]);
 });
 
 test("SifangKTV: classifica unica, aggiornamenti e ricerca negli articoli con pagine distinte", async () => {
@@ -1413,13 +1428,13 @@ test("Elenchi misti: nomi delle sei fonti, cache invariata e titoli puliti col f
         const nomi = esito => Array.from(esito.list, item => item.name);
         const completi = ["Korean BJ", "Asian Cams", "Film coreani", "Korz", "SifangKTV", "98T"];
         const titoli = elenco => elenco.map(sito => "[" + sito + "] Titolo");
-        assert.deepEqual(nomi(await est.getLatestUpdates(1)), titoli(completi));
+        assert.deepEqual(nomi(await est.getLatestUpdates(1)), titoli(completi.slice(1)));
         assert.deepEqual(nomi(await est.getPopular(1)), titoli(["Korean BJ", "Asian Cams", "Korz", "SifangKTV"]));
         assert.deepEqual(nomi(await est.search("", 1, filtro(est, "sifang"))), ["Titolo"]);
         assert.deepEqual(nomi(await est.search("", 1, filtro(est, "korz"))), ["Titolo"]);
         assert.deepEqual(nomi(await est.search("", 1, filtro(est, "98t"))), ["98T · Titolo"]);
         assert.deepEqual(nomi(await est.search("prova", 1, [])), titoli(completi));
-        assert.deepEqual(nomi(await est.getLatestUpdates(1)), titoli(completi));
+        assert.deepEqual(nomi(await est.getLatestUpdates(1)), titoli(completi.slice(1)));
     }
 });
 

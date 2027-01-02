@@ -8,7 +8,7 @@ const mangayomiSources = [
         "typeSource": "single",
         "isNsfw": true,
         "itemType": 1,
-        "version": "1.8.3",
+        "version": "1.8.4",
         "dateFormat": "",
         "dateFormatLocale": "",
         "pkgPath": "anime/src/it/pmvhaven.js",
@@ -25,6 +25,9 @@ const PREF_QUALITY = "pmvhaven_quality";
 const LOGIN_HINT = "Per il profilo e i preferiti premi «Accedi» nelle impostazioni dell’estensione PMVHaven.";
 const PREF_RELATED = "pmvhaven_related";
 const PREF_FAV_TAGS = "pmvhaven_fav_tags";
+const PREF_CJK = "pmvhaven_asiatiche";
+const PREF_CJK_SEED = "pmvhaven_asiatiche_seme";
+const CJK_TTL = 2 * 3600000;
 const FAV_TAG = /^[☆★] (?:Aggiungi ai|Togli dai) preferiti: (.+)$/;
 const UA =
     "Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.0 Mobile/15E148 Safari/604.1";
@@ -212,12 +215,14 @@ for (var _j = 0; _j < FRONT_TAGS.length; _j++) rememberTag(FRONT_TAGS[_j]);
 var CJK_HAN = /[\u3400-\u4DBF\u4E00-\u9FFF\uF900-\uFAFF]/;
 var CJK_HANGUL = /[\u1100-\u11FF\u3130-\u318F\uAC00-\uD7AF]/;
 var CJK_KANA = /[\u3041-\u3096\u30A1-\u30FA\u31F0-\u31FF\uFF66-\uFF6F\uFF71-\uFF9D]/;
+// Prima quelle che trovano più video e quelle coreane, che ne trovano pochi: se il
+// sito chiede di rallentare, ogni lingua ha già qualcosa.
 var CJK_QUERIES = [
-    "的", "女", "小", "日", "丝", "美", "情", "み", "子", "な",
-    "り", "娘", "多", "の", "本", "乳", "一", "出", "し", "交",
-    "き", "不", "国", "射", "黑", "教", "수", "白", "和", "人",
-    "无", "る", "나", "口", "夜", "한", "이", "더", "快", "了",
-    "中", "服", "生", "겨울", "밤", "다", "한국",
+    "的", "女", "日", "小", "丝", "美", "情", "子", "み",
+    "한", "수", "이", "나", "더", "다", "한국", "な", "り", "の",
+    "娘", "多", "一", "乳", "本", "出", "き", "し", "不", "交",
+    "国", "人", "射", "教", "无", "黑", "白", "和", "る", "口",
+    "夜", "快", "了", "中", "服", "生", "겨울", "밤",
 ];
 // Come Gofile: solo età e minorenne. Vale solo per Asiatiche.
 var CJK_BLOCK = new RegExp([
@@ -337,7 +342,7 @@ class DefaultExtension extends MProvider {
     }
 
     savePopular(pick) {
-        try { new SharedPreferences().setString(PREF_POPULAR_PICK, pick); } catch (e) {}
+        return this.writePref(PREF_POPULAR_PICK, pick);
     }
 
     // Ordini peso 5, categorie in cima al filtro peso 1.
@@ -405,6 +410,11 @@ class DefaultExtension extends MProvider {
     // Archivio interno dell'estensione (getString/setString), separato dalle impostazioni.
     readPref(key) {
         try { return String(new SharedPreferences().getString(key, "") || "").trim(); } catch (e) { return ""; }
+    }
+
+    // L'app scrive in coda: chi deve rileggere il valore alla pagina dopo lo aspetta.
+    async writePref(key, value) {
+        try { await new SharedPreferences().setString(key, value); } catch (e) {}
     }
 
     // Tutti i nome=valore di Set-Cookie (Mangayomi li unisce con ", ").
@@ -619,59 +629,54 @@ class DefaultExtension extends MProvider {
 
     // Preset «uno o l'altro»: gruppi separati da «|», ognuno con tutti i suoi tag
     // (es. poppers+blacked | poppers+bbc | poppers+bnwo). Il sito non fa l'OR fra
-    // tag, quindi si leggono tutti i gruppi (fino a 12 pagine ciascuno), si tolgono
-    // i doppioni e si ordinano qui. Tenuti 10 minuti per scorrere le pagine.
+    // tag: si leggono i gruppi, si tolgono i doppioni e si ordinano qui. Ogni gruppo
+    // arriva già ordinato, quindi per la pagina N bastano le sue prime N pagine.
     async anyOfGroups(groups, extraTags, spec, minSec, page, extreme) {
-        var self = this;
-        var key = groups.join("|") + "#" + extraTags.join(",") + "#" + spec.sort + "#" + (spec.random ? "r" : "") + "#" + (extreme ? "x" : "");
-        this._anyOf = this._anyOf || {};
-        var hit = this._anyOf[key];
-        if (!hit || Date.now() - hit.at > 600000 || page === 1 && spec.random) {
-            var sort = spec.random ? "-releaseDate" : spec.sort;
-            var lists = await Promise.all(groups.map(async function (g) {
-                var tags = extraTags.concat(g.split(","));
-                var path = "/api/videos?tags=" + encodeURIComponent(tags.join(",")) + "&tagMode=AND&expandTags=false&sort=" + encodeURIComponent(sort);
-                if (extreme) path += "&includeExtreme=true";
-                var rows = [];
-                for (var p = 1; p <= 12; p++) {
-                    var json;
-                    try { json = await self.api(path + "&page=" + p); } catch (e) { break; }
-                    var part = json.data || json.videos || [];
-                    rows = rows.concat(part);
-                    if (!part.length || !(json.pagination && json.pagination.hasNext)) break;
-                }
-                return rows;
-            }));
-            var seen = {}, all = [];
-            lists.forEach(function (rows) {
-                rows.forEach(function (v) {
-                    if (!v || !v._id || seen[v._id]) return;
-                    seen[v._id] = 1;
-                    all.push(v);
-                });
-            });
-            if (spec.random) {
-                for (var i = all.length - 1; i > 0; i--) {
-                    var j = Math.floor(Math.random() * (i + 1));
-                    var t = all[i]; all[i] = all[j]; all[j] = t;
-                }
-            } else {
-                var desc = sort.charAt(0) === "-";
-                var field = sort.replace(/^-/, "");
-                if (field === "duration") field = "durationSeconds";
-                var val = function (v) {
-                    var x = v[field];
-                    if (typeof x === "string" && /date/i.test(field)) return Date.parse(x) || 0;
-                    return Number(x) || 0;
-                };
-                all.sort(function (a, b) { return desc ? val(b) - val(a) : val(a) - val(b); });
-            }
-            hit = { at: Date.now(), rows: all };
-            this._anyOf[key] = hit;
+        var self = this, per = 32, failure = null;
+        var sort = spec.random ? "-releaseDate" : spec.sort;
+        var read = async function (job) {
+            var tags = extraTags.concat(job.group.split(","));
+            var path = "/api/videos?tags=" + encodeURIComponent(tags.join(",")) + "&tagMode=AND&expandTags=false&sort=" + encodeURIComponent(sort);
+            if (extreme) path += "&includeExtreme=true";
+            try { return await self.api(path + "&page=" + job.page); } catch (e) { failure = e; return null; }
+        };
+        var jobs = [];
+        for (var n = 1; n <= (spec.random ? 1 : page); n++) {
+            groups.forEach(function (group) { jobs.push({ group: group, page: n }); });
         }
-        var per = 32;
-        var slice = hit.rows.slice((page - 1) * per, page * per);
-        return this.toList({ data: slice, pagination: { hasNext: hit.rows.length > page * per } }, minSec);
+        var pages = await this.mapPool(jobs, 4, read);
+        if (spec.random) {
+            // Una pagina a caso di ogni gruppo, fra quelle che il sito dichiara.
+            pages = await this.mapPool(jobs.map(function (job, i) {
+                return { group: job.group, page: 1 + Math.floor(Math.random() * (pages[i] ? self.totalPages(pages[i]) : 1)), first: pages[i] };
+            }), 4, async function (job) { return job.page === 1 ? job.first : await read(job); });
+        }
+        if (!pages.some(Boolean)) throw failure || new Error("PMVHaven: elenco non disponibile. Riprova più tardi.");
+        var seen = {}, all = [];
+        pages.forEach(function (json) {
+            ((json && (json.data || json.videos)) || []).forEach(function (v) {
+                if (!v || !v._id || seen[v._id]) return;
+                seen[v._id] = 1;
+                all.push(v);
+            });
+        });
+        if (spec.random) {
+            all = this.cjkShuffle(all);
+            return this.toList({ data: all.slice(0, per), pagination: { hasNext: all.length > 0 } }, minSec);
+        }
+        var desc = sort.charAt(0) === "-";
+        var field = sort.replace(/^-/, "");
+        if (field === "duration") field = "durationSeconds";
+        var val = function (v) {
+            var x = v[field];
+            if (typeof x === "string" && /date/i.test(field)) return Date.parse(x) || 0;
+            return Number(x) || 0;
+        };
+        all.sort(function (a, b) { return desc ? val(b) - val(a) : val(a) - val(b); });
+        var more = all.length > page * per || pages.slice(-groups.length).some(function (json) {
+            return !!(json && json.pagination && json.pagination.hasNext);
+        });
+        return this.toList({ data: all.slice((page - 1) * per, page * per), pagination: { hasNext: more } }, minSec);
     }
 
     async loadQuery(path, page, random, maxRandom) {
@@ -698,7 +703,7 @@ class DefaultExtension extends MProvider {
         var prev = this.savedPopular();
         if (prev === "o:-releaseDate") prev = "";
         var pick = page > 1 && prev ? prev : this.rollPopular(prev);
-        if (page <= 1 || !prev) this.savePopular(pick);
+        if (page <= 1 || !prev) await this.savePopular(pick);
         return this.toList(await this.loadPopular(pick, page));
     }
 
@@ -915,10 +920,13 @@ class DefaultExtension extends MProvider {
         return false;
     }
 
-    cjkShuffle(rows) {
-        var arr = rows.slice();
+    // Con lo stesso seme l'ordine casuale è sempre lo stesso: serve a non ripetere
+    // i video quando si passa alla pagina dopo.
+    cjkShuffle(rows, seed) {
+        var arr = rows.slice(), state = seed || 1 + Math.floor(Math.random() * 2147483646);
         for (var i = arr.length - 1; i > 0; i--) {
-            var j = Math.floor(Math.random() * (i + 1));
+            state = (state * 48271) % 2147483647;
+            var j = state % (i + 1);
             var t = arr[i];
             arr[i] = arr[j];
             arr[j] = t;
@@ -959,6 +967,7 @@ class DefaultExtension extends MProvider {
         return out;
     }
 
+    // null = il sito non ha risposto a questa ricerca: va rifatta.
     async fetchCjkQuery(q) {
         var rows = [];
         for (var p = 1; p <= 4; p++) {
@@ -966,6 +975,7 @@ class DefaultExtension extends MProvider {
             try {
                 json = await this.api("/api/videos/search?q=" + encodeURIComponent(q) + "&sort=-uploadDate&limit=100&page=" + p);
             } catch (e) {
+                if (p === 1) return null;
                 break;
             }
             var part = (json && (json.data || json.videos)) || [];
@@ -989,7 +999,6 @@ class DefaultExtension extends MProvider {
         }
         var up = this.cleanLine(v.uploader || v.uploaderUsername);
         var desc = this.cleanBlock(v.description || "");
-        if (desc.length > 2000) desc = desc.slice(0, 2000);
         return {
             _id: v._id,
             name: name,
@@ -1001,37 +1010,51 @@ class DefaultExtension extends MProvider {
             bayesianRating: Number(v.bayesianRating) || 0,
             durationSeconds: v.durationSeconds != null ? Number(v.durationSeconds) : null,
             hasExtremeContent: !!v.hasExtremeContent,
-            text: (name + "\n" + up + "\n" + tags.join(" ") + "\n" + desc).toLowerCase(),
+            more: (up + " " + desc).slice(0, 300).trim(),
         };
     }
 
-    // Elenco unico, tenuto 10 minuti: le pagine dopo non rifanno le ricerche.
-    async cjkCorpus() {
-        var now = Date.now();
-        if (this._cjk && this._cjk.rows && this._cjk.rows.length && now - this._cjk.at < 600000) return this._cjk.rows;
-        var self = this;
-        var lists = await this.mapPool(CJK_QUERIES, 6, function (q) { return self.fetchCjkQuery(q); });
-        var seen = {};
-        var rows = [];
-        for (var i = 0; i < lists.length; i++) {
-            var part = lists[i] || [];
-            for (var j = 0; j < part.length; j++) {
-                var v = part[j];
-                if (!v || !v._id || seen[v._id]) continue;
-                var name = this.cleanLine(v.title);
-                if (!name || !this.cjkScriptOf(name)) continue;
-                if (this.cjkBlocked(v, name)) continue;
-                seen[v._id] = 1;
-                rows.push(this.cjkSlim(v, name));
-            }
+    // Il sito accetta 60 richieste al minuto e questo elenco ne vuole una cinquantina:
+    // si conserva fra un'apertura e l'altra. La prima volta si leggono tutte le
+    // ricerche; dopo due ore, aprendo la prima pagina, se ne rinnovano dodici per
+    // volta. Quelle che il sito respinge restano in coda per l'apertura seguente.
+    async cjkCorpus(page) {
+        var now = Date.now(), today = Math.floor(now / 86400000), saved = null;
+        try { saved = JSON.parse(this.readPref(PREF_CJK) || "null"); } catch (e) {}
+        if (!saved || saved.v !== mangayomiSources[0].version || !Array.isArray(saved.rows) || !Array.isArray(saved.todo)) {
+            saved = { at: 0, todo: [], rows: [] };
         }
-        if (!rows.length) throw new Error("PMVHaven: elenco Asiatiche non disponibile.");
-        this._cjk = { at: now, rows: rows };
-        return rows;
+        var todo = saved.todo.length ? saved.todo : now - saved.at > CJK_TTL ? CJK_QUERIES.slice() : [];
+        if (todo.length && (!saved.rows.length || page <= 1 && now - saved.at > 60000)) {
+            var self = this, refused = false, byId = {};
+            saved.rows.forEach(function (row) { byId[row._id] = row; });
+            var batch = todo.slice(0, saved.rows.length ? 12 : todo.length);
+            var left = todo.slice(batch.length);
+            var lists = await this.mapPool(batch, 6, async function (q) {
+                var got = refused ? null : await self.fetchCjkQuery(q);
+                if (!got) refused = true;
+                return got;
+            });
+            for (var i = 0; i < lists.length; i++) {
+                if (!lists[i]) left.push(batch[i]);
+                for (var v of lists[i] || []) {
+                    var name = this.cleanLine(v && v.title);
+                    if (!v || !v._id || !name || !this.cjkScriptOf(name) || this.cjkBlocked(v, name)) continue;
+                    byId[v._id] = this.cjkSlim(v, name);
+                    byId[v._id].day = today;
+                }
+            }
+            // Un video che il sito non mostra più da dieci giorni è stato tolto.
+            saved.rows = Object.keys(byId).map(function (id) { return byId[id]; })
+                .filter(function (row) { return today - row.day <= 10; });
+            await this.writePref(PREF_CJK, JSON.stringify({ v: mangayomiSources[0].version, at: now, todo: left, rows: saved.rows }));
+        }
+        if (!saved.rows.length) throw new Error("PMVHaven: elenco Asiatiche non disponibile. Riprova tra un minuto.");
+        return saved.rows;
     }
 
     async cjkVideos(script, tags, groups, kind, minSec, page, extreme, text) {
-        var all = await this.cjkCorpus();
+        var all = await this.cjkCorpus(page);
         var needle = text ? String(text).toLowerCase() : "";
         var rows = [];
         for (var i = 0; i < all.length; i++) {
@@ -1039,19 +1062,19 @@ class DefaultExtension extends MProvider {
             if (!this.cjkScriptOk(v.name, script)) continue;
             if (extreme && !v.hasExtremeContent) continue;
             if (minSec && v.durationSeconds != null && v.durationSeconds < minSec) continue;
-            if (needle && v.text.indexOf(needle) === -1) continue;
+            if (needle && (v.name + "\n" + v.more + "\n" + v.tags.join(" ")).toLowerCase().indexOf(needle) === -1) continue;
             if (!this.cjkHasTags(v, tags)) continue;
             if (groups && !this.cjkAnyGroup(v, groups)) continue;
             rows.push(v);
         }
-        var sig = [script, (tags || []).join(","), (groups || []).join("|"), kind || "", minSec, extreme ? "1" : "0", needle].join("#");
         if (kind === "random") {
-            if (page <= 1 || !this._cjkRand || this._cjkRand.sig !== sig) {
-                rows = this.cjkShuffle(rows);
-                this._cjkRand = { sig: sig, rows: rows };
-            } else {
-                rows = this._cjkRand.rows;
+            // Ogni pagina è un avvio nuovo dell'estensione: l'ordine si ritrova dal seme.
+            var seed = page > 1 ? parseInt(this.readPref(PREF_CJK_SEED), 10) || 0 : 0;
+            if (!seed) {
+                seed = 1 + Math.floor(Math.random() * 2147483646);
+                await this.writePref(PREF_CJK_SEED, String(seed));
             }
+            rows = this.cjkShuffle(rows, seed);
         } else {
             rows = this.sortCjk(rows, kind || "recent");
         }

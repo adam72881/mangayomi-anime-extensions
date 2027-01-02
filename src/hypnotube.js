@@ -8,7 +8,7 @@ const mangayomiSources = [
         "typeSource": "single",
         "isNsfw": true,
         "itemType": 1,
-        "version": "1.5.2",
+        "version": "1.5.3",
         "dateFormat": "",
         "dateFormatLocale": "",
         "pkgPath": "anime/src/it/hypnotube.js",
@@ -127,8 +127,6 @@ const CHANNELS = [
     ["29/tgirls", "TGirls"],
     ["30/toys", "Toys"],
     ["31/movies", "Movies"],
-    ["32/gifs", "Gifs"],
-    ["33/images", "Images"],
     ["34/gloryhole", "Gloryhole"],
     ["35/bdsm", "BDSM"],
     ["36/girl-mode", "Girl Mode"],
@@ -261,7 +259,7 @@ class DefaultExtension extends MProvider {
     }
 
     savePopular(pick) {
-        try { new SharedPreferences().setString(PREF_POPULAR_PICK, pick); } catch (e) {}
+        return this.writePref(PREF_POPULAR_PICK, pick);
     }
 
     popularPool() {
@@ -356,8 +354,9 @@ class DefaultExtension extends MProvider {
         try { return String(new SharedPreferences().getString(key, "") || "").trim(); } catch (e) { return ""; }
     }
 
-    writePref(key, value) {
-        try { new SharedPreferences().setString(key, value); } catch (e) {}
+    // L'app scrive in coda: chi rilegge il valore alla pagina dopo deve aspettarlo.
+    async writePref(key, value) {
+        try { await new SharedPreferences().setString(key, value); } catch (e) {}
     }
 
     supportsLogin() {
@@ -575,8 +574,13 @@ class DefaultExtension extends MProvider {
                 _duration: timeEl && this.hasApi("episodes") ? String(timeEl.text || "").trim() : "",
             });
         }
-        var next = doc.selectFirst('a[href*="page"]');
-        return { list: list, hasNextPage: !!next && list.length > 0 };
+        return { list: list, hasNextPage: list.length > 0 && this.found(doc, 'a[rel="next"]') };
+    }
+
+    // Nell'app selectFirst restituisce sempre un oggetto, anche quando l'elemento non
+    // c'è: per sapere se c'è davvero si contano i risultati di select.
+    found(root, selector) {
+        return root.select(selector).length > 0;
     }
 
     parsePlaylists(doc) {
@@ -586,15 +590,15 @@ class DefaultExtension extends MProvider {
             if (!a) continue;
             var link = a.getHref;
             if (!link) continue;
-            var titleEl = item.selectFirst("h4.title");
-            var name = titleEl ? titleEl.text.trim() : (a.attr("title") || "");
+            // Il titolo stava in h4.title; ora è nel link e in span.title.
+            var titleEl = item.selectFirst("span.title");
+            var name = (a.attr("title") || "").trim() || (titleEl ? titleEl.text.trim() : "");
             if (!name || name === "Favorite") continue;
             var img = item.selectFirst("img");
             var imageUrl = img ? img.attr("src") || "" : "";
             list.push({ name: name, imageUrl: imageUrl, link: link });
         }
-        var next = doc.selectFirst('a[href*="page"]');
-        return { list: list, hasNextPage: !!next && list.length > 0 };
+        return { list: list, hasNextPage: list.length > 0 && this.found(doc, 'a[rel="next"]') };
     }
 
     applyDuration(parsed, minMinutes) {
@@ -632,7 +636,7 @@ class DefaultExtension extends MProvider {
             var first = await this.doc(base);
             var max = this.maxPage(first);
             start = 1 + Math.floor(Math.random() * Math.max(1, max - 5));
-            this.writePref(PREF_LIST_RANDOM, base + "|" + start);
+            await this.writePref(PREF_LIST_RANDOM, base + "|" + start);
             if (start === 1) return this.parseList(first);
         }
         return this.parseList(await this.doc(this.paged(base, start + page - 1)));
@@ -702,13 +706,20 @@ class DefaultExtension extends MProvider {
         });
     }
 
-    // 10 secondi solo tra due ricerche: il POST a /search e la pagina N.
-    // Liste, schede, playlist e getVideoList non passano di qui.
-    async paceSearch() {
-        var last = this._lastSearchAt || 0;
-        var wait = last ? 10000 - (Date.now() - last) : 0;
-        if (wait > 0) await this.sleep(wait);
-        this._lastSearchAt = Date.now();
+    // Il sito vuole due secondi fra le pagine di una ricerca (prima risponde 404) e
+    // tre fra una ricerca e l'altra. Liste, schede e playlist non passano di qui.
+    async paceSearch(pause) {
+        var last = Math.max(this._lastSearchAt || 0, Number(this.memory("search-at")) || 0);
+        var wait = last ? pause - (Date.now() - last) : 0;
+        if (wait > 0) await this.sleep(Math.min(wait, pause));
+    }
+
+    // «Please wait 2 second(s) before your next search» e «Search error» arrivano con
+    // HTTP 200 e senza video: la ricerca non è stata accolta e va inviata di nuovo.
+    searchPause(html) {
+        var asked = /Please wait\s+(\d+)\s*second/i.exec(String(html || ""));
+        if (asked) return Math.min(20, Number(asked[1]) + 1) * 1000;
+        return /Search error/i.test(String(html || "")) ? 3000 : 0;
     }
 
     async passGate(path) {
@@ -792,12 +803,10 @@ class DefaultExtension extends MProvider {
         return String(results.body || "");
     }
 
-    // POST e GET condividono la gestione degli errori e l'unico tentativo
-    // aggiuntivo dopo 10 secondi se il sito risponde «Search error».
+    // POST e GET condividono la gestione degli errori.
     async searchRequest(path, referer, form) {
         var url = this.urlFor(path);
-        var renewed = false;
-        for (var attempt = 0; attempt < 2; attempt++) {
+        for (var renewed = false; ;) {
             var headers = this.headers(referer);
             if (form) {
                 headers["Content-Type"] = "application/x-www-form-urlencoded";
@@ -819,17 +828,70 @@ class DefaultExtension extends MProvider {
                 renewed = true;
                 this.rememberCookies(res);
                 this._sessionReady = false;
-                if (await this.passGate(path)) { attempt--; continue; }
+                if (await this.passGate(path)) continue;
             }
-            if (status >= 400) throw new Error("HypnoTube: ricerca non riuscita (HTTP " + status + "). Riprova più tardi.");
+            this._lastSearchAt = Date.now();
+            this.memory("search-at", String(this._lastSearchAt));
+            if (status >= 400) {
+                var error = new Error("HypnoTube: ricerca non riuscita (HTTP " + status + "). Riprova più tardi.");
+                error.status = status;
+                throw error;
+            }
             this.rememberCookies(res);
-            if (!/Search error/i.test(String(res.body || ""))) return res;
-            if (!attempt) {
-                await this.sleep(10000);
-                this._lastSearchAt = Date.now();
-            }
+            return res;
         }
-        throw new Error("HypnoTube: ricerca temporaneamente non disponibile. Riprova più tardi.");
+    }
+
+    // La pagina N della ricerca, con l'ordine scelto.
+    async searchPage(path, sort, number, type) {
+        var base = (path.charAt(path.length - 1) === "/" ? path : path + "/") + (sort || "");
+        var pagePath = number > 1 ? base + "page" + number + ".html" : base;
+        await this.paceSearch(2300);
+        var res = await this.searchRequest(pagePath, this.urlFor(base));
+        var html = String(res.body || "");
+        if (this.isGate(html)) html = await this.openGated(pagePath);
+        return this.searchResults(html, type);
+    }
+
+    // Memoria dell'app per dieci minuti, mai scritta su disco. Senza value legge.
+    memory(key, value) {
+        if (!this.hasApi("cache")) return "";
+        try {
+            if (value == null) return String(mangayomi.cache.get(key) || "");
+            mangayomi.cache.set(key, value, 600000);
+        } catch (e) {}
+        return "";
+    }
+
+    // Le pagine dopo la prima continuano la ricerca già accolta dal sito, che la
+    // ricorda nella sessione.
+    searchKey(query, type) {
+        return "search:" + type + "|" + String(query || "").trim().toLowerCase();
+    }
+
+    rememberSearch(query, type, path) {
+        this.memory(this.searchKey(query, type), JSON.stringify({
+            path: path, session: this._cookie && this._cookie.PHPSESSID || "",
+        }));
+    }
+
+    async continueSearch(query, type, sort, number) {
+        var saved = null;
+        try { saved = JSON.parse(this.memory(this.searchKey(query, type)) || "null"); } catch (e) {}
+        if (!saved || !/^\/search\/[^/]/.test(saved.path || "")) return null;
+        // Di norma la sessione la tiene già l'app fra i cookie del sito.
+        if (saved.session) this._cookie = { PHPSESSID: saved.session };
+        this._sessionReady = true;
+        try {
+            var doc = await this.searchPage(saved.path, sort, number, type);
+            this.rememberSearch(query, type, saved.path);
+            return doc;
+        } catch (e) {
+            // Sessione scaduta: si rifà la ricerca da capo.
+            this._cookie = null;
+            this._sessionReady = false;
+            return null;
+        }
     }
 
     searchResults(html, type) {
@@ -838,7 +900,7 @@ class DefaultExtension extends MProvider {
         var selector = type === "members" ? 'a[href*="/user/"]' :
             type === "playlists" ? 'div.playlist-item a[href*="/playlist/"]' : 'div.item-col a[href*="/video/"]';
         // La scritta «No results found» compare anche nel modulo delle pagine piene.
-        if (!doc.selectFirst(selector) && !doc.selectFirst(".notification.empty")) {
+        if (!this.found(doc, selector) && !this.found(doc, ".notification.empty")) {
             throw new Error("HypnoTube: pagina dei risultati non riconosciuta. Riprova la ricerca.");
         }
         return doc;
@@ -846,10 +908,44 @@ class DefaultExtension extends MProvider {
 
     async loadSearch(query, type, page, random, sort) {
         var endpoint = this.getBaseUrl() + "/search";
+        if (page > 1 && !random) {
+            var following = await this.continueSearch(query, type, sort, page);
+            if (following) return following;
+        }
         // Il modulo di ricerca vuole una sessione che ha già passato il controllo
         // di accesso, altrimenti risponde 403 «Access check».
         await this.ensureSession();
-        await this.paceSearch();
+        var accepted = null;
+        for (var attempt = 0; attempt < 3 && !accepted; attempt++) {
+            accepted = await this.sendSearch(query, type, endpoint);
+            var pause = this.searchPause(accepted.html);
+            if (!pause) break;
+            accepted = null;
+            if (attempt < 2) await this.sleep(pause);
+        }
+        if (!accepted) throw new Error("HypnoTube: il sito chiede di aspettare prima di un'altra ricerca. Riprova tra poco.");
+        var path = accepted.path;
+        var doc = this.searchResults(accepted.html, type);
+        var want = page > 1 ? page : 0;
+        if (random) {
+            // Pagina di partenza a caso a pagina 1, poi avanti in ordine.
+            var saved = this.readPref(PREF_SEARCH_RANDOM).split("|");
+            var start = saved[0] === path ? parseInt(saved[1], 10) || 0 : 0;
+            if (page <= 1 || !start) {
+                var max = this.maxPage(doc);
+                start = 1 + Math.floor(Math.random() * Math.max(1, max - 5));
+                await this.writePref(PREF_SEARCH_RANDOM, path + "|" + start);
+            }
+            want = start + (page > 1 ? page - 1 : 0);
+        }
+        if (want > 1 || sort) doc = await this.searchPage(path, sort, want, type);
+        this.rememberSearch(query, type, path);
+        return doc;
+    }
+
+    // Invia il modulo e legge la pagina dei risultati a cui il sito rimanda.
+    async sendSearch(query, type, endpoint) {
+        await this.paceSearch(3100);
         var posted = await this.searchRequest("/search", endpoint, this.formBody(query, type));
         var html = String(posted.body || "");
         // Alcuni client seguono già il 303: in quel caso usa la pagina ricevuta.
@@ -870,30 +966,7 @@ class DefaultExtension extends MProvider {
             html = String(results.body || "");
         }
         if (this.isGate(html)) html = await this.openGated(path);
-        var doc = this.searchResults(html, type);
-        var want = page > 1 ? page : 0;
-        if (random) {
-            // Pagina di partenza a caso a pagina 1, poi avanti in ordine.
-            var saved = this.readPref(PREF_SEARCH_RANDOM).split("|");
-            var start = saved[0] === path ? parseInt(saved[1], 10) || 0 : 0;
-            if (page <= 1 || !start) {
-                var max = this.maxPage(doc);
-                start = 1 + Math.floor(Math.random() * Math.max(1, max - 5));
-                this.writePref(PREF_SEARCH_RANDOM, path + "|" + start);
-            }
-            want = start + (page > 1 ? page - 1 : 0);
-        }
-        if (want > 1 || sort) {
-            var base = path.charAt(path.length - 1) === "/" ? path : path + "/";
-            if (sort) base += sort;
-            var pagePath = want > 1 ? base + "page" + want + ".html" : base;
-            await this.paceSearch();
-            var next = await this.searchRequest(pagePath, this.urlFor(base));
-            var pageHtml = String(next.body || "");
-            if (this.isGate(pageHtml)) pageHtml = await this.openGated(pagePath);
-            doc = this.searchResults(pageHtml, type);
-        }
-        return doc;
+        return { path: path, html: html };
     }
 
     async getPopular(page, filters) {
@@ -903,7 +976,7 @@ class DefaultExtension extends MProvider {
         // Una scelta salvata da una versione precedente può essere "Recenti": si scarta.
         if (prev === "o:most-recent") prev = "";
         var pick = page > 1 && prev ? prev : this.rollPopular(prev);
-        if (page <= 1 || !prev) this.savePopular(pick);
+        if (page <= 1 || !prev) await this.savePopular(pick);
         var spec = this.popularPath(pick, page);
         return this.applyDuration(await this.listing(spec.base, spec.page, false), 0);
     }
@@ -926,7 +999,7 @@ class DefaultExtension extends MProvider {
     // @nome nella barra: ricerca account (type=members), poi la pagina /user/<slug>/.
     async uploaderListing(name, page) {
         var key = String(name || "").trim().toLowerCase();
-        var path = this._uploaderKey === key ? this._uploaderPath : "";
+        var path = this.memory("user:" + key);
         if (!path) {
             var found = await this.loadSearch(name, "members", 1, false);
             var links = found.select('a[href*="/user/"]');
@@ -942,8 +1015,7 @@ class DefaultExtension extends MProvider {
                 }
             }
             if (!path) path = fallback;
-            this._uploaderKey = key;
-            this._uploaderPath = path;
+            if (path) this.memory("user:" + key, path);
         }
         if (!path) return { list: [], hasNextPage: false };
         var base = path.charAt(path.length - 1) === "/" ? path : path + "/";
@@ -960,7 +1032,7 @@ class DefaultExtension extends MProvider {
             var first = await this.doc(base);
             var max = this.maxPage(first);
             start = 1 + Math.floor(Math.random() * Math.max(1, max - 5));
-            this.writePref(PREF_PL_RANDOM, base + "|" + start);
+            await this.writePref(PREF_PL_RANDOM, base + "|" + start);
             if (start === 1) return this.parsePlaylists(first);
         }
         var n = start + page - 1;
@@ -971,7 +1043,7 @@ class DefaultExtension extends MProvider {
 
     // Le playlist già mostrate in questa lista non si ripetono: il sito aggiunge
     // playlist nuove mentre scorri e quelle viste scivolano alla pagina dopo.
-    unseenPlaylists(key, page, parsed) {
+    async unseenPlaylists(key, page, parsed) {
         var raw = this.readPref(PREF_PL_SEEN);
         var cut = raw.indexOf("\n");
         var ids = page > 1 && cut > 0 && raw.slice(0, cut) === key ? raw.slice(cut + 1).split(" ") : [];
@@ -986,7 +1058,7 @@ class DefaultExtension extends MProvider {
             ids.push(id);
             list.push(item);
         }
-        this.writePref(PREF_PL_SEEN, key + "\n" + ids.slice(-600).join(" "));
+        await this.writePref(PREF_PL_SEEN, key + "\n" + ids.slice(-600).join(" "));
         return { list: list, hasNextPage: parsed.hasNextPage };
     }
 
@@ -1101,7 +1173,7 @@ class DefaultExtension extends MProvider {
         }
 
         var description = "";
-        var d = doc.selectFirst("div.main-description") || doc.selectFirst(".video-description");
+        var d = doc.selectFirst(this.found(doc, "div.main-description") ? "div.main-description" : ".video-description");
         if (d) description = d.text.trim();
         if (!description) {
             var meta = doc.selectFirst('meta[name="description"]');

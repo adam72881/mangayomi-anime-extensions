@@ -8,7 +8,7 @@ const mangayomiSources = [
         "typeSource": "single",
         "isNsfw": true,
         "itemType": 1,
-        "version": "1.4.5",
+        "version": "1.4.6",
         "dateFormat": "",
         "dateFormatLocale": "",
         "pkgPath": "anime/src/it/livecamrips.js",
@@ -79,9 +79,10 @@ class DefaultExtension extends MProvider {
         }
     }
 
-    writeStore(key, value) {
+    // L'app scrive in coda: chi rilegge il valore alla pagina dopo deve aspettarlo.
+    async writeStore(key, value) {
         try {
-            new SharedPreferences().setString(key, value);
+            await new SharedPreferences().setString(key, value);
         } catch (e) {}
     }
 
@@ -282,7 +283,8 @@ class DefaultExtension extends MProvider {
             }
             var html = await self.request(BASE + path, self.pageHeaders(), "LiveCamRips");
             var doc = new Document(html);
-            if (!doc.selectFirst("h1")) throw new Error("LiveCamRips non ha restituito la pagina richiesta.");
+            // Nell'app selectFirst dà sempre un oggetto: se l'elemento c'è davvero lo dice select.
+            if (!doc.select("h1").length) throw new Error("LiveCamRips non ha restituito la pagina richiesta.");
             return doc;
         });
         this._pending[path] = task;
@@ -402,7 +404,7 @@ class DefaultExtension extends MProvider {
         }
         var rows = this.rows(doc);
         if (rows.some(function (r) { return !!r.coverId; })) this.covers(rows);
-        if (!rows.length && doc.selectFirst("div.jc-caption")) {
+        if (!rows.length && doc.select("div.jc-caption").length) {
             throw new Error("Non riesco a leggere le schede di LiveCamRips.");
         }
         var next = this.nextPage(doc);
@@ -429,7 +431,7 @@ class DefaultExtension extends MProvider {
 
     saveShown(path, pages) {
         var others = this.shownLists().filter(function (l) { return l[0] !== path; });
-        this.writeStore(SHOWN_KEY, JSON.stringify([[path, pages]].concat(others.slice(0, 2))));
+        return this.writeStore(SHOWN_KEY, JSON.stringify([[path, pages]].concat(others.slice(0, 2))));
     }
 
     // Una sola copertina per profilo, anche se la pagina contiene i suoi video.
@@ -469,7 +471,7 @@ class DefaultExtension extends MProvider {
         // I nomi cercati non vengono salvati.
         if (grouped && path.indexOf("/search/") !== 0) {
             while (before.length < page - 1) before.push([before.length + 1]);
-            this.saveShown(path, before.concat([[number - 1].concat(added)]));
+            await this.saveShown(path, before.concat([[number - 1].concat(added)]));
         }
         return { list: list, hasNextPage: more && list.length > 0 };
     }
@@ -945,7 +947,16 @@ class DefaultExtension extends MProvider {
         } catch (e) {
             throw new Error("Vidara: risposta JSON non valida.");
         }
-        return this.preferredSource([data && data.streaming_url, data && data.file], player);
+        var files = [data && data.streaming_url, data && data.file];
+        // Vidara cambia spesso il dominio dei file (virelios.live dal 2027): vale quello
+        // che dichiara la sua risposta, e le qualità devono restare sullo stesso.
+        for (var file of files) {
+            var host = (/^https:\/\/((?:[a-z0-9-]+\.)+[a-z]{2,})\/[^\s\\]*\.(?:m3u8|mp4)(?:[?#]|$)/i.exec(file || "") || [])[1];
+            if (!host || /\.(?:local|internal|lan|home)$/i.test(host)) continue;
+            player.cdn = new RegExp("(?:^|\\.)" + host.split(".").slice(-2).join("\\.") + "$", "i");
+            break;
+        }
+        return this.preferredSource(files, player);
     }
 
     player(frame) {

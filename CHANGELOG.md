@@ -1,5 +1,23 @@
 # Novità
 
+## 2 gennaio 2027 — 13 estensioni
+
+Provate con il motore dell'app su computer, non sull'iPhone.
+
+- **Stripchat 1.3.31** — Le dirette di Recenti, categorie, Paesi e ricerca si aprono: l'indirizzo preso dalla home del sito portava a un annuncio, ora si usa quello del servizio partner. Le stanze che non si aprirebbero restano fuori dagli elenchi. Nella ricerca compare la foto del profilo di chi non è in diretta.
+- **HypnoTube 1.5.3** — Tornano le playlist. Ricerca e preset non risultano più vuoti quando il sito chiede di aspettare qualche secondo; la pagina 2 arriva in 2-3 secondi invece di 10 con errore 404. Tolte le categorie Gifs e Images, che non hanno video.
+- **HentaiWorld 2.9.5** — La ricerca non ripete più all'infinito gli stessi risultati. La raccolta Estremi si apre in circa 12 secondi la prima volta (erano 40) e subito nelle pagine dopo.
+- **PMVHaven 1.8.4** — L'elenco Asiatiche si conserva tra un'apertura e l'altra invece di rifare una cinquantina di ricerche a ogni pagina, che il sito poi rifiutava. Il preset Poppers + Blacked / BBC / BNWO passa da 28 a 2 secondi.
+- **Link universale 1.4.28 — ricerca** — Se la prima ricerca su Pornhub non trovava nulla, da lì in poi usciva sempre la home: ora no. PornMZ, AnalVids, Sexu e HellPorno cercano; PornHat, OK.xxx, PerfectGirls e MegaTube accettano due parole. Le pagine dopo la prima ci sono anche su PornTrex, Xozilla, 3movs, SunPorno, Ah-Me, PornGem, MegaTube, AnyPorn, YesPorn, ThisVid, FPO.xxx, JavBangers e TubeV, e non ripetono le schede già viste. Senza risultati l'elenco è vuoto, non video a caso. In media 0,7 secondi invece di 1,4.
+- **Link universale 1.4.28 — video** — Su 64 siti, 60 aprono tutti i video provati (erano 40). Tornano YesPorn, SunPorno, 3movs, Ah-Me, PornTrex, PornMZ, PornGem, xFreeHD, TokyoMotion, HentaiStream e HentaiFreak. Su xVideos una scheda su quattro in home dava 404 e non aveva la copertina: ora no. Fra le qualità non compaiono più file di altri video (Pornhub) né pagine di accesso. I canali si aprono sui loro video e non si mescolano più ai video in home. xnxx e TubeV mostrano i più visti.
+- **JAV Guru 1.1.13** — Il server Maxstream non risponde più 403. Un server lento non tiene fermo il video già pronto, e un indirizzo morto non fa più scartare il server buono.
+- **Asian 1.9.3** — I siti si leggono insieme: elenchi e ricerche in 1-2 secondi invece di 3-6. Fuori dagli elenchi le schede che non si aprivano mai: l'avviso con i nuovi indirizzi di SifangKTV e, nei Recenti misti, i post nuovi di Korean BJ.
+- **LiveCamRips 1.4.6** — Si aprono i video di Vidara sul nuovo dominio. Una ricerca senza risultati è un elenco vuoto, non un errore.
+- **Rule34Video 1.0.4** — Torna l'elenco degli utenti, con la loro foto; i personaggi in testa alla classifica hanno un'immagine.
+- **NoodleMagazine 1.0.8 e Pervertium 1.0.6** — Una ricerca senza risultati non mostra più video a caso. La scheda riporta durata, visualizzazioni e tag.
+- **PandaTV 1.0.5** — Aprendo la diretta non si richiedono di nuovo i dati del canale.
+- **Rule34TV 1.0.5** — La pagina 2 dei Recenti non ripete più quasi tutta la prima.
+
 ## JAV Guru 1.1.9
 
 - **Sulla TV arriva solo un flusso che si apre.** Se un master risponde 403 o non risponde, non viene più passato al lettore. Prima, quando nessun server risultava leggibile, l'estensione consegnava lo stesso quel link e hls.js mostrava `manifestLoadError HTTP 403`. Un server fermo viene abbandonato dopo 8 secondi, così non blocca gli altri. Su SAME-027 il master Maxstream risponde 200 allo User-Agent della TV, con video e audio nella stessa playlist.

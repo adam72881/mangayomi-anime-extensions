@@ -8,7 +8,7 @@ const mangayomiSources = [
         "typeSource": "single",
         "isNsfw": true,
         "itemType": 1,
-        "version": "1.0.7",
+        "version": "1.0.8",
         "dateFormat": "",
         "dateFormatLocale": "",
         "pkgPath": "anime/src/it/noodlemagazine.js",
@@ -129,6 +129,8 @@ class DefaultExtension extends MProvider {
     }
 
     cards(html) {
+        // Senza risultati il sito mostra «Watching now»: non sono la ricerca.
+        if (/data-i18n="nothing_found"/.test(String(html || ""))) return { list: [], hasNextPage: false };
         var parts = String(html || "").split('class="item"');
         var list = [];
         var raw = 0;
@@ -222,10 +224,25 @@ class DefaultExtension extends MProvider {
         } else {
             chapter.dateUpload = String(Date.now());
         }
+        var seconds = parseInt((html.match(/property="video:duration"\s+content="(\d+)"/) || [])[1], 10) || 0;
+        var two = function (n) { return (n < 10 ? "0" : "") + n; };
+        var duration = !seconds ? "" : (seconds >= 3600 ? Math.floor(seconds / 3600) + ":" + two(Math.floor(seconds / 60) % 60)
+            : String(Math.floor(seconds / 60))) + ":" + two(seconds % 60);
+        var views = this.decode((html.match(/<span>\s*([^<]{1,12}?)\s*<span data-i18n="views">/) || [])[1] || "").trim();
+        if (duration && this.hasApi("episodes")) chapter.duration = duration;
+        var facts = [];
+        if (duration && !chapter.duration) facts.push("Durata " + duration);
+        if (views) facts.push(views + " visualizzazioni");
+        var genre = [];
+        this.decode((html.match(/property="video:tag"\s+content="([^"]*)"/) || [])[1] || "").split(",").forEach(function (tag) {
+            tag = tag.trim();
+            if (tag && genre.length < 15 && genre.indexOf(tag) < 0) genre.push(tag);
+        });
         return {
             name: title || id,
             imageUrl: this.abs(img),
-            description: "",
+            description: facts.join(" · "),
+            genre: genre,
             status: 1,
             chapters: [chapter],
         };

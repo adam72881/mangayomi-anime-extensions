@@ -8,7 +8,7 @@ const mangayomiSources = [
         "typeSource": "single",
         "isNsfw": true,
         "itemType": 1,
-        "version": "1.0.4",
+        "version": "1.0.5",
         "dateFormat": "",
         "dateFormatLocale": "",
         "pkgPath": "anime/src/it/rule34tv.js",
@@ -422,7 +422,23 @@ class DefaultExtension extends MProvider {
         if (this.filteredList(filters)) return this.search("", page, filters);
         var self = this;
         var n = page || 1;
-        return this.videoListingFilled(function (p) { return self.latestUrl(p); }, n, false, n === 1);
+        return this.onlyNew(n, await this.videoListingFilled(function (p) { return self.latestUrl(p); }, n, false, n === 1));
+    }
+
+    // Sul sito la pagina 2 dei recenti ripete quasi tutta la prima (28 video su 36):
+    // ogni pagina porta solo i video che le precedenti non avevano.
+    onlyNew(page, rows) {
+        var shared = this.hasApi("cache") && mangayomi.cache, shown = {};
+        if (page > 1) {
+            try { shown = (shared ? JSON.parse(shared.get("recenti") || "null") : this._shown) || {}; } catch (e) {}
+        }
+        rows.list = rows.list.filter(function (item) { return !(shown[item.link] < page); });
+        rows.list.forEach(function (item) { shown[item.link] = page; });
+        this._shown = shown;
+        if (shared) {
+            try { shared.set("recenti", JSON.stringify(shown), 1800000); } catch (e) {}
+        }
+        return rows;
     }
 
     directoryItem(card) {

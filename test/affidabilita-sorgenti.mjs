@@ -3631,3 +3631,718 @@ for (const forum of ['socialmediagirls', 'simpcity']) {
         await assert.rejects(est.getVideoList(home), /playlist/);
     });
 }
+
+// Nell'app selectFirst restituisce sempre un oggetto: se l'elemento non c'è, testo e
+// attributi sono vuoti. Un documento finto che desse null nasconderebbe l'errore.
+const elementoAssente = {
+    text: "", outerHtml: "", innerHtml: "", getHref: "", getSrc: "",
+    attr: () => "", hasAttr: () => false, select: () => [], selectFirst: () => elementoAssente,
+};
+
+function elementoApp(attributi = {}, testo = "", figli = {}) {
+    return {
+        text: testo, outerHtml: "<a>", getHref: attributi.href || "", getSrc: attributi.src || "",
+        attr: nome => attributi[nome] || "", hasAttr: nome => nome in attributi,
+        select: s => figli[s] || [], selectFirst: s => (figli[s] || [])[0] || elementoAssente,
+    };
+}
+
+const documentoApp = figli => elementoApp({}, "", figli);
+
+test("HentaiWorld: senza collegamento alla pagina dopo la ricerca finisce lì", () => {
+    const est = caricaApi4("hentaiworld");
+    const scheda = elementoApp({ href: "/hentai/prova-uno" }, "", {
+        ".ar-title": [elementoApp({}, "Prova Uno")], img: [elementoApp({ src: "https://example.org/1.jpg" })],
+    });
+    const ultima = est.parseArchive(documentoApp({ "a.ar": [scheda] }));
+    assert.equal(ultima.list.length, 1);
+    assert.equal(ultima.hasNextPage, false);
+    const altra = elementoApp({ href: "/archive?page=2" });
+    assert.equal(est.parseArchive(documentoApp({ "a.ar": [scheda], 'a[rel="next"]': [altra] })).hasNextPage, true);
+    assert.equal(est.parseArchive(documentoApp({ 'a[rel="next"]': [altra] })).hasNextPage, false);
+});
+
+test("HentaiWorld: la classifica Estremi si ferma all'ultima pagina e la pagina 2 usa il salvataggio", async () => {
+    const memoria = new Map();
+    const richieste = [];
+    const avvia = () => {
+        const motore = carica("hentaiworld", false, memoria);
+        motore.mangayomi = ambienteApi4();
+        // L'app scrive dopo un istante: chi non aspetta ritrova il valore vecchio.
+        motore.SharedPreferences = class {
+            get(k) { return memoria.get(k); }
+            getString(k, d) { return memoria.get(k) ?? d; }
+            async setString(k, v) {
+                await new Promise(risolvi => setTimeout(risolvi, 5));
+                memoria.set(k, v);
+            }
+        };
+        motore.est.archive = async (params, pagina) => {
+            richieste.push(params + "|" + pagina);
+            const genere = params.match(/genre%5B%5D=([a-z-]+)/)[1];
+            const list = Array.from({ length: 20 }, (_, i) => ({
+                name: `${genere} ${pagina}-${i}`, imageUrl: "", link: `/hentai/${genere}-${pagina}-${i}`,
+            }));
+            return { list, hasNextPage: pagina < 2 };
+        };
+        return motore.est;
+    };
+    const prima = await avvia().extremeListing(1, "");
+    assert.equal(prima.list.length, 20);
+    assert.equal(richieste.length, 20, "10 generi da 2 pagine");
+    const seconda = await avvia().extremeListing(2, "");
+    assert.equal(seconda.list.length, 20);
+    assert.equal(richieste.length, 20, "La pagina 2 non rilegge il sito");
+});
+
+test("HypnoTube: playlist con il titolo nel collegamento e fine elenco riconosciuta", () => {
+    const est = caricaApi4("hypnotube");
+    const playlist = elementoApp({}, "", {
+        'a[href*="/playlist/"]': [elementoApp({ href: "https://hypnotube.com/playlist/7/prova/", title: "Prova" })],
+        img: [elementoApp({ src: "https://example.org/7.jpg" })],
+    });
+    const video = elementoApp({}, "", {
+        'a[href*="/video/"]': [elementoApp({ href: "https://hypnotube.com/video/prova-1.html", title: "Video" })],
+        "span.time": [elementoApp({}, "12:30")],
+    });
+    // Le altre pagine compaiono anche sull'ultima: conta solo «Next».
+    const numeri = { 'a[href*="page"]': [elementoApp({ href: "/playlists/page1.html" })] };
+    const raccolte = est.parsePlaylists(documentoApp({ "div.playlist-item": [playlist], ...numeri }));
+    assert.deepEqual(Array.from(raccolte.list, v => v.name), ["Prova"]);
+    assert.equal(raccolte.hasNextPage, false);
+    assert.equal(est.parseList(documentoApp({ "div.item-col": [video], ...numeri })).hasNextPage, false);
+    const avanti = { 'a[rel="next"]': [elementoApp({ href: "/most-viewed/page2.html" })] };
+    assert.equal(est.parseList(documentoApp({ "div.item-col": [video], ...avanti })).hasNextPage, true);
+    assert.equal(est.parsePlaylists(documentoApp({ "div.playlist-item": [playlist], ...avanti })).hasNextPage, true);
+});
+
+test("HypnoTube: la ricerca respinta si ripete e le pagine dopo continuano la stessa", async () => {
+    const api = ambienteApi4();
+    const richieste = [];
+    let rifiuti = 1;
+    const avvia = () => {
+        const motore = carica("hypnotube");
+        motore.mangayomi = api;
+        motore.Document = class {
+            constructor(html) { Object.assign(this, documentoApp(JSON.parse(html.slice(html.indexOf("{"))))); }
+        };
+        const pagina = numero => "pagina" + JSON.stringify({}) + numero;
+        const est = motore.est;
+        est.sleep = async ms => { richieste.push("attesa"); assert.ok(ms > 0 && ms <= 21000); };
+        est.ensureSession = async () => {};
+        est.searchResults = html => ({ html });
+        est.client.post = async url => {
+            richieste.push("POST " + new URL(url).pathname);
+            return { statusCode: 303, headers: { location: "https://hypnotube.com/search/videos/prova/" }, body: "" };
+        };
+        est.client.get = async url => {
+            richieste.push("GET " + new URL(url).pathname);
+            if (rifiuti-- > 0) return { statusCode: 200, body: "Please wait 2 second(s) before your next search." };
+            return { statusCode: 200, body: pagina(url) };
+        };
+        return est;
+    };
+    await avvia().loadSearch("prova", "videos", 1, false, "");
+    assert.equal(richieste.filter(r => r === "POST /search").length, 2, "La ricerca rifiutata va inviata di nuovo");
+    richieste.length = 0;
+    const seconda = await avvia().loadSearch("prova", "videos", 2, false, "");
+    assert.match(seconda.html, /page2\.html/);
+    assert.deepEqual(richieste.filter(r => r !== "attesa"), ["GET /search/videos/prova/page2.html"]);
+});
+
+test("HypnoTube: con la sessione scaduta la pagina 2 rifà la ricerca", async () => {
+    const api = ambienteApi4();
+    const richieste = [];
+    const est = caricaApi4("hypnotube", api);
+    est.memory("search:videos|prova", JSON.stringify({ path: "/search/videos/prova/", session: "vecchia" }));
+    est.sleep = async () => {};
+    est.ensureSession = async () => {};
+    est.searchResults = html => ({ html });
+    est.client.post = async () => {
+        richieste.push("POST");
+        return { statusCode: 303, headers: { location: "/search/videos/prova/" }, body: "" };
+    };
+    est.client.get = async url => {
+        richieste.push(new URL(url).pathname);
+        if (richieste.length === 1) return { statusCode: 404, body: "" };
+        return { statusCode: 200, body: "elenco" };
+    };
+    const pagina = await est.loadSearch("prova", "videos", 2, false, "");
+    assert.equal(pagina.html, "elenco");
+    assert.deepEqual(richieste, [
+        "/search/videos/prova/page2.html", "POST", "/search/videos/prova/", "/search/videos/prova/page2.html",
+    ]);
+});
+
+test("LiveCamRips: una ricerca senza profili è un elenco vuoto, non un errore", async () => {
+    const est = caricaApi4("livecamrips");
+    est.page = async () => documentoApp({ h1: [elementoApp({}, "Search")] });
+    const esito = await est.search("nessuno", 1, []);
+    assert.equal(esito.list.length, 0);
+    assert.equal(esito.hasNextPage, false);
+});
+
+test("Stripchat: la diretta usa il servizio partner, non l'annuncio indicato dalla home", async () => {
+    const annuncio = "https://edge-hls.example.net/hls/12345/master/12345_240p.m3u8";
+    const diretta = "https://edge-hls.example.org/hls/12345/master/12345_480p.m3u8";
+    const stanza = () => ({ id: 12345, username: "Prova", status: "public", isLive: true, hlsPlaylist: annuncio });
+    let partner = [{ id: 12345, username: "Prova", status: "public", stream: { url: diretta, urls: { "480p": diretta, original: diretta } } }];
+    const richieste = [];
+    const avvia = () => {
+        const est = caricaApi4("stripchat");
+        est.model = async () => stanza();
+        est.presetInfo = async () => [];
+        est.client.get = async url => {
+            richieste.push(url);
+            if (url.startsWith("https://go.stripchat.com/")) {
+                const query = new URL(url).searchParams;
+                assert.equal(query.get("modelsList"), "Prova");
+                assert.equal(query.get("strict"), "1");
+                return { statusCode: 200, body: JSON.stringify({ models: partner }) };
+            }
+            if (url === annuncio) return { statusCode: 200, url: "https://edge.example.net/cpa/v4/stream.m3u8", body: "#EXTM3U\n#EXTINF:3,\nspot.ts" };
+            return { statusCode: 200, body: "#EXTM3U\n#EXTINF:3,\n12345_01.ts" };
+        };
+        return est;
+    };
+    const video = await avvia().getVideoList("/Prova#id=12345");
+    assert.deepEqual(Array.from(video, v => v.url), [diretta]);
+    assert.ok(!richieste.includes(annuncio));
+    // Una stanza diversa con lo stesso nome non va mai usata.
+    partner = [{ ...partner[0], id: 99999 }];
+    await assert.rejects(avvia().getVideoList("/Prova#id=12345"), /annuncio/);
+});
+
+test("Stripchat: negli elenchi della home restano le stanze che si aprono", async () => {
+    const est = caricaApi4("stripchat");
+    const nomi = ["Uno", "Due", "Tre"];
+    const home = () => nomi.map((username, i) => ({
+        id: 101 + i, username, status: "public", isLive: true, gender: "female",
+        hlsPlaylist: `https://edge.example.net/${101 + i}.m3u8`,
+    }));
+    let risposta = { models: [101, 103].map((id, i) => ({
+        id, username: nomi[i * 2], status: "public", stream: { url: `https://edge.example.org/${id}.m3u8` },
+    })) };
+    est.client.get = async url => {
+        assert.equal(new URL(url).searchParams.get("modelsList"), "Uno,Due,Tre");
+        return { statusCode: risposta ? 200 : 500, body: JSON.stringify(risposta) };
+    };
+    const aperte = await est.openable(home());
+    assert.deepEqual(Array.from(aperte, m => m.id), [101, 103]);
+    assert.equal(aperte[0].stream.url, "https://edge.example.org/101.m3u8");
+    // Se il servizio non risponde l'elenco resta quello della home.
+    risposta = null;
+    assert.equal((await est.openable(home())).length, 3);
+    const foto = "https://static.example.org/avatar.jpg";
+    assert.equal(est.thumb({ id: 5, avatarUrl: foto }), foto);
+    assert.match(est.thumb({ id: 5, avatarUrl: foto, snapshotTimestamp: 1700000000 }), /\/thumbs\/1700000000\/5$/);
+});
+
+test("PMVHaven: il preset con più gruppi legge solo le pagine che servono", async () => {
+    const est = caricaApi4("pmvhaven");
+    const richieste = [];
+    est.api = async path => {
+        const query = new URL("https://pmvhaven.com" + path).searchParams;
+        const gruppo = query.get("tags"), pagina = Number(query.get("page"));
+        richieste.push(gruppo + "|" + pagina);
+        const data = Array.from({ length: 32 }, (_, i) => ({
+            // Ogni gruppo arriva già ordinato; il primo video è in tutti i gruppi.
+            _id: i || pagina > 1 ? `${gruppo}-${pagina}-${i}` : "comune", title: `${gruppo} ${pagina} ${i}`,
+            views: 10000 - ((pagina - 1) * 32 + i) * 10 - gruppo.length,
+        }));
+        return { data, pagination: { hasNext: pagina < 9, totalPages: 9 } };
+    };
+    const gruppi = ["a,b", "a,c", "a,d"], ordine = { sort: "-views", random: false };
+    const prima = await est.anyOfGroups(gruppi, [], ordine, 0, 1, false);
+    assert.equal(prima.list.length, 32);
+    assert.equal(richieste.length, 3);
+    richieste.length = 0;
+    const seconda = await est.anyOfGroups(gruppi, [], ordine, 0, 2, false);
+    assert.equal(richieste.length, 6);
+    const viste = new Set(Array.from(prima.list, v => v.link));
+    assert.ok(seconda.list.every(v => !viste.has(v.link)), "La pagina 2 non ripete la 1");
+    assert.equal(viste.size, 32);
+    est.api = async () => { throw new Error("PMVHaven: troppe richieste (HTTP 429). Riprova più tardi."); };
+    await assert.rejects(est.anyOfGroups(gruppi, [], ordine, 0, 1, false), /429/);
+});
+
+test("PMVHaven: l'elenco Asiatiche si conserva e riprende le ricerche respinte", async () => {
+    const memoria = new Map();
+    let limite = 20;
+    const richieste = [];
+    const avvia = () => {
+        const est = caricaApi4("pmvhaven", ambienteApi4(), memoria);
+        est.api = async path => {
+            const parola = new URL("https://pmvhaven.com" + path).searchParams.get("q");
+            richieste.push(parola);
+            if (richieste.length > limite) {
+                const errore = new Error("PMVHaven: troppe richieste (HTTP 429).");
+                errore.status = 429;
+                throw errore;
+            }
+            return { data: [{ _id: "v" + parola, title: "美 " + parola, thumbnailUrl: "https://example.org/a.jpg" }], pagination: {} };
+        };
+        return est;
+    };
+    const prima = await avvia().cjkVideos("all", [], null, "recent", 0, 1, false, "");
+    assert.equal(prima.list.length, 20);
+    const fatte = richieste.length;
+    await avvia().cjkVideos("zh", [], null, "recent", 0, 2, false, "");
+    await avvia().cjkVideos("ja", [], null, "recent", 0, 1, false, "");
+    assert.equal(richieste.length, fatte, "Le altre viste usano l'elenco salvato");
+    // Dopo un minuto riprende da dove il sito si era fermato, dodici per volta.
+    const salvato = JSON.parse(memoria.get("pmvhaven_asiatiche"));
+    memoria.set("pmvhaven_asiatiche", JSON.stringify({ ...salvato, at: salvato.at - 61000 }));
+    limite = 1000;
+    await avvia().cjkVideos("all", [], null, "recent", 0, 1, false, "");
+    assert.equal(richieste.length, fatte + 12);
+    assert.equal(JSON.parse(memoria.get("pmvhaven_asiatiche")).rows.length, 32);
+    // L'ordine casuale è lo stesso per tutte le pagine della stessa apertura.
+    const uno = await avvia().cjkVideos("all", [], null, "random", 0, 1, false, "");
+    const due = await avvia().cjkVideos("all", [], null, "random", 0, 1, false, "");
+    assert.equal(uno.list.length, 32);
+    assert.equal(new Set(Array.from(due.list, v => v.link)).size, 32);
+    const est = avvia();
+    const righe = [1, 2, 3, 4, 5, 6, 7, 8];
+    assert.deepEqual(est.cjkShuffle(righe, 77), est.cjkShuffle(righe, 77));
+});
+
+test("Link universale: più siti letti insieme non si cancellano le pagine successive", async () => {
+    const memoria = new Map();
+    const avvia = () => {
+        const motore = carica("linkuniversale", false, memoria);
+        motore.mangayomi = ambienteApi4();
+        const lento = class {
+            get(k) { return memoria.get(k); }
+            getString(k, d) { return memoria.get(k) ?? d; }
+            async setString(k, v) {
+                await new Promise(risolvi => setTimeout(risolvi, 5));
+                memoria.set(k, v);
+            }
+        };
+        motore.est.prefs = new lento();
+        return motore.est;
+    };
+    const est = avvia();
+    await Promise.all(["a", "b", "c"].map(async sito => {
+        await new Promise(risolvi => setTimeout(risolvi, 1));
+        await est.rememberNext(`https://${sito}.example/#2`, `https://${sito}.example/2`);
+    }));
+    const dopo = avvia();
+    for (const sito of ["a", "b", "c"]) assert.equal(dopo.nextPages()[`https://${sito}.example/#2`], `https://${sito}.example/2`);
+});
+
+test("Link universale: le qualità non comprendono le anteprime di altri video", () => {
+    const est = caricaApi4("linkuniversale");
+    const base = "https://cdn.example.com/videos/202612/";
+    const mio = base + "18/73209375/1080P_73209375.mp4/master.m3u8";
+    const url = [mio, base + "18/73209375/240P_73209375.mp4", base + "11/72423085/360P_72423085_fb.mp4",
+        "https://altro.example.org/videos/11/72423085/360P.mp4", "https://cdn.example.com/diretto.mp4"];
+    const tenuti = est.onlyThisVideo(url.map(u => ({ url: u })));
+    assert.deepEqual(Array.from(tenuti, v => v.url), [url[0], url[1], url[3], url[4]]);
+    const senzaNumero = [{ url: "https://cdn.example.com/a.mp4" }, { url: url[2] }];
+    assert.equal(est.onlyThisVideo(senzaNumero).length, 2);
+    assert.equal(est.onlyThisVideo([]).length, 0);
+});
+
+test("JAV Guru: pagina e lettore dichiarano la stessa lingua e un server lento non blocca gli altri", async () => {
+    const est = caricaApi4("javguru");
+    assert.equal(est.headers("https://jav.guru/")["Accept-Language"], est.playerHeaders("https://maxstream.org/")["Accept-Language"]);
+    const attesa = (valore, ms) => new Promise(risolvi => setTimeout(() => risolvi(valore), ms));
+    const motore = carica("javguru");
+    motore.setTimeout = setTimeout;
+    motore.clearTimeout = clearTimeout;
+    const inizio = Date.now();
+    const esito = await motore.est.firstReady([attesa([], 1), attesa(["pronto"], 10), attesa(["lento"], 4000), Promise.reject(new Error("502"))], 60);
+    assert.ok(Date.now() - inizio < 1500);
+    assert.deepEqual(Array.from(esito.flat()), ["pronto"]);
+    assert.equal((await motore.est.firstReady([], 10)).length, 0);
+    assert.equal((await motore.est.firstReady([Promise.reject(new Error("502"))], 10)).flat().length, 0);
+});
+
+test("Rule34Video: elenco degli utenti con foto e personaggi con immagine", async () => {
+    const motore = carica("rule34video");
+    const { est } = motore;
+    const utente = (id, nome) => `<div class="cp-pr"><span class="cp-av"><img src="https://rule34video.com/contents/avatars/1/${id}.png" alt=""></span>` +
+        `<div class="cp-pr__b"><a class="cp-pr__n" href="/members/${id}/">${nome}</a></div></div>`;
+    const richieste = [];
+    est.getHtml = async url => {
+        richieste.push(url);
+        return { body: utente(7, "Autore") + utente(8, "Altra") + '<a href="/members/?view=all&amp;page=3">3</a>' };
+    };
+    const pagina = await est.directory("member", 2);
+    assert.match(richieste[0], /\/members\/\?view=all&sort=subscribers&page=2$/);
+    assert.deepEqual(Array.from(pagina.list, v => v.name), ["Autore", "Altra"]);
+    assert.equal(pagina.list[0].imageUrl, "https://rule34video.com/contents/avatars/1/7.png");
+    assert.equal(pagina.hasNextPage, true);
+    const righe = motore.parseCharacters(
+        '<a href="/tags/prima-serie/" class="cs-top"><img src="https://rule34video.com/foto.jpg"><b class="cs-top__n">Prima</b><span>7.6M views</span></a>' +
+        '<ol><li><a href="/tags/seconda-serie/" class="cs-nm">Seconda</a></li></ol>');
+    assert.deepEqual(Array.from(righe, v => [v.name, v.img]), [["Prima", "https://rule34video.com/foto.jpg"], ["Seconda", ""]]);
+});
+
+test("NoodleMagazine e Pervertium: una ricerca vuota non mostra consigli, la scheda ha durata e tag", async () => {
+    const noodle = caricaApi4("noodlemagazine");
+    const voce = '<div class="item"><a href="/watch/-1_2"><img data-src="https://example.org/a.jpg" alt="Consigliato"></a></div>';
+    assert.equal(noodle.cards('<span data-i18n="nothing_found">Nothing Found</span>' + voce).list.length, 0);
+    assert.equal(noodle.cards(voce).list.length, 1);
+    noodle.fetchText = async () => '<meta property="og:title" content="Prova"><meta property="video:duration" content="3737"/>' +
+        '<meta property="video:tag" content="uno, due, uno"><div class="meta"><span>6.05M <span data-i18n="views">views</span></span></div>';
+    const scheda = await noodle.getDetail("/watch/-1_2");
+    assert.equal(scheda.chapters[0].duration, "1:02:17");
+    assert.equal(scheda.description, "6.05M visualizzazioni");
+    assert.deepEqual(Array.from(scheda.genre), ["uno", "due"]);
+    const perv = caricaApi4("pervertium");
+    const riga = '<div class="item  "><a href="https://www.pervertium.com/videos/5/prova/" title="Prova"><img data-original="https://example.org/a.jpg"></a></div>';
+    const vuoto = '<div id="list_videos_videos_list_search_result_items"> <div class="empty-content">There is no data in this list.</div></div>';
+    assert.equal(perv.cards(vuoto + riga).list.length, 0);
+    assert.equal(perv.cards(riga).list.length, 1);
+    perv.fetchText = async () => "<h1>Prova</h1> video_categories: 'Uno', video_tags: 'due, tre'" +
+        '<i class="icon-time"></i> <em>2:01:51</em> <i class="icon-view"></i> <em>1.4M</em> <span class="voters" data-x="">81%</span>';
+    const altra = await perv.getDetail("https://www.pervertium.com/videos/5/prova/");
+    assert.equal(altra.chapters[0].duration, "2:01:51");
+    assert.equal(altra.description, "Voto 81% · 1.4M visualizzazioni");
+    assert.deepEqual(Array.from(altra.genre), ["Uno", "due", "tre"]);
+});
+
+test("Asian: i siti si leggono insieme e restano nello stesso ordine", async () => {
+    const est = caricaApi4("asian");
+    let attivi = 0, massimo = 0;
+    const riga = nome => ({ list: [{ name: nome, link: "https://example.org/" + nome, imageUrl: "" }], hasNextPage: false });
+    const lento = (nome, ms) => async () => {
+        massimo = Math.max(massimo, ++attivi);
+        await new Promise(risolvi => setTimeout(risolvi, ms));
+        attivi--;
+        if (nome === "korz") throw new Error("Korz: prova");
+        return riga(nome);
+    };
+    est.directList = async site => lento(site.key, site.key === "kbj" ? 30 : 5)();
+    est.korzList = lento("korz", 1);
+    est.sifangList = lento("sifang", 1);
+    est.italianNames = async () => {};
+    est.catalogCard = (site, item) => ({ ...item });
+    const pagina = await est.browse(1, "", "", true, "");
+    assert.ok(massimo >= 3, "Le letture devono sovrapporsi");
+    assert.deepEqual(Array.from(pagina.list, v => v.name), ["kbj", "cams", "sifang"]);
+});
+
+test("PandaTV: aprendo il video si riusa il canale già letto, non lo stato della diretta", async () => {
+    const api = ambienteApi4();
+    const richieste = [];
+    const avvia = () => {
+        const est = caricaApi4("pandatv", api);
+        est.apiPost = async path => {
+            richieste.push(path);
+            return path === "/v1/member/bj"
+                ? { result: true, bjInfo: { idx: 42, nick: "Prova", thumbUrl: "https://example.org/a.jpg" } }
+                : { result: true, media: { isLive: true, title: "Prova" } };
+        };
+        return est;
+    };
+    await avvia().loadRoom("prova");
+    const stanza = await avvia().loadRoom("prova");
+    assert.equal(stanza.info.nick, "Prova");
+    assert.deepEqual(richieste, ["/v1/member/bj", "/v1/live/play", "/v1/live/play"]);
+});
+
+test("JAV Guru: un server che dà solo un indirizzo morto non fa scartare quello buono più lento", async () => {
+    const motore = carica("javguru");
+    motore.setTimeout = (funzione, ms) => setTimeout(funzione, ms / 50);
+    motore.clearTimeout = clearTimeout;
+    const { est } = motore;
+    const richieste = [];
+    est.client.get = async url => {
+        richieste.push(url);
+        const pagina = { "https://jav.guru/1/prova/": ["rapido", "lento"].map(n => `<iframe src="https://${n}.example/embed"></iframe>`).join("") };
+        if (pagina[url]) return { statusCode: 200, body: "<h1>Prova</h1>" + pagina[url] };
+        const nome = new URL(url).hostname.split(".")[0];
+        if (url.endsWith("/embed")) {
+            // 120 ms qui valgono sei secondi: oltre la tolleranza di due secondi e mezzo.
+            if (nome === "lento") await new Promise(risolvi => setTimeout(risolvi, 120));
+            return { statusCode: 200, body: `<source src="https://${nome}.example/hls/master.m3u8">` };
+        }
+        return nome === "lento"
+            ? { statusCode: 200, body: "#EXTM3U\n#EXT-X-STREAM-INF:RESOLUTION=1280x720\n720.m3u8" }
+            : { statusCode: 502, body: "" };
+    };
+    const video = await est.getVideoList("/1/prova/");
+    assert.equal(video[0].url, "https://lento.example/hls/720.m3u8");
+    assert.equal(richieste.filter(url => url.endsWith("master.m3u8")).length, 2);
+});
+
+test("LiveCamRips: Vidara può cambiare dominio dei file, ma le qualità restano sullo stesso", async () => {
+    const est = caricaApi4("livecamrips");
+    const player = est.vidaraPlayer("https://vidara.to/abc123");
+    assert.equal(player.filecode, "abc123");
+    const nuovo = "https://89x.cdn-nuovo.live/hls2/abc123/master.m3u8?token=1";
+    let risposta = { streaming_url: nuovo };
+    est.request = async () => JSON.stringify(risposta);
+    assert.equal(await est.vidaraSource("https://vidara.to/abc123", player), nuovo);
+    assert.equal(est.mediaUrl("720/index.m3u8", player, nuovo), "https://89x.cdn-nuovo.live/hls2/abc123/720/index.m3u8");
+    assert.equal(est.mediaUrl("https://12y.cdn-nuovo.live/a.m3u8", player, nuovo), "https://12y.cdn-nuovo.live/a.m3u8");
+    assert.equal(est.mediaUrl("https://altrove.example/a.m3u8", player, nuovo), "");
+    for (const streaming_url of ["http://89x.cdn-nuovo.live/master.m3u8", "https://router.local/master.m3u8", "https://192.168.1.1/master.m3u8", "https://cdn.example/pagina.html", null]) {
+        risposta = { streaming_url };
+        assert.equal(await est.vidaraSource("https://vidara.to/abc123", est.vidaraPlayer("https://vidara.to/abc123")), "", String(streaming_url));
+    }
+});
+
+test("Link universale: indirizzi KVS riordinati, pagine di accesso e riquadri pubblicitari ignorati", async () => {
+    const motore = carica("linkuniversale");
+    const { est, kvsFile } = motore;
+    const mescolato = "function/0/https://video.example/get_file/7/0123456789abcdefghijklmnopqrstuv9f8e7d6c5b/12000/12345/12345_720p.mp4/?br=900";
+    const vero = "https://video.example/get_file/7/9hj4il73stuvb06mokp1a82rdfgqc5en9f8e7d6c5b/12000/12345/12345_720p.mp4/?br=900";
+    assert.equal(kvsFile(mescolato, "$518203746912853"), vero);
+    // Senza il codice della pagina, o se l'indirizzo è già in chiaro, resta com'è.
+    assert.equal(kvsFile(mescolato, ""), mescolato.replace("function/0/", ""));
+    assert.equal(kvsFile(vero, "$518203746912853"), vero);
+
+    const pagina = "https://tubo.example/video/12345/prova/";
+    const html = `<script>var flashvars = { license_code: '$518203746912853', video_url: '${mescolato}', video_url_text: '720p',
+        video_alt_url: 'https://tubo.example/?login', video_alt_url_text: '1080p' };</script>
+        <iframe src="https://tubo.example/get_file/1/anteprima.mp4/"></iframe><iframe src="https://annunci.example/riquadro?zone=12"></iframe>
+        <iframe src="https://lettore.example/embed/5"></iframe>`;
+    assert.deepEqual(Array.from(est.directCandidates(html, pagina), v => [v.url, v.quality]).filter(v => v[0] !== "https://tubo.example/get_file/1/anteprima.mp4/"), [[vero, 720]]);
+    const aperti = [];
+    est.videosFromFrame = async indirizzo => {
+        aperti.push(indirizzo);
+        return [];
+    };
+    const video = await est.videosFromHtml(html, pagina, 0);
+    assert.ok(video.some(v => v.url === vero) && !video.some(v => /login/.test(v.url)));
+    assert.deepEqual(aperti, ["https://lettore.example/embed/5"]);
+});
+
+test("Link universale: le intestazioni restano leggibili dai server", () => {
+    const { est } = carica("linkuniversale");
+    assert.equal(est.headers("https://example.org/città/動画/").Referer, "https://example.org/citt%C3%A0/%E5%8B%95%E7%94%BB/");
+    assert.equal(est.headers("https://example.org/gi%C3%A0/?a=1").Referer, "https://example.org/gi%C3%A0/?a=1");
+    const x = est.video("https://video.twimg.com/ext_tw_video/1/pu/vid/720x1280/a.mp4", "X", 720, "https://example.org/post");
+    assert.equal(x.headers.Referer, undefined);
+    assert.equal(est.video("https://cdn.example.org/a.mp4", "Sito", 720, "https://example.org/post").headers.Referer, "https://example.org/post");
+});
+
+test("Link universale: una home di sole categorie apre i più visti e le pagine dopo non ripetono le schede", async () => {
+    const memoria = new Map();
+    for (const condivisa of [false, true]) {
+        const motore = carica("linkuniversale");
+        if (condivisa) motore.mangayomi = {
+            has: nome => nome === "cache",
+            cache: { get: k => memoria.get(k) ?? null, set: (k, v) => { memoria.set(k, String(v)); } },
+        };
+        const { est } = motore;
+        const sito = "https://tubo.example";
+        est.siteFromFilters = () => sito;
+        const scheda = link => ({ name: "Scheda", imageUrl: "", link: sito + link });
+        est.listing = async indirizzo => ({
+            list: indirizzo === sito + "/" ? [scheda("/categories/amatoriali/")] : [scheda("/video/1/uno")], hasNextPage: false,
+        });
+        est.siteSection = async (s, tipo) => est.listing(s + "/" + tipo);
+        assert.deepEqual(Array.from((await est.search("", 1, [])).list, v => v.link.split("#")[0]), [sito + "/video/1/uno"]);
+
+        const pagine = { 1: ["/video/1/a", "/video/2/b"], 2: ["/video/1/a", "/video/3/c"], 3: ["/video/1/a", "/video/3/c", "/video/4/d"] };
+        const leggi = (elenco, pagina) => Array.from(est.onlyNew(elenco, pagina, pagine[pagina].map(scheda)), v => v.link.split("/")[4]);
+        assert.deepEqual([1, 2, 3].map(n => leggi("recenti", n)), [["1", "2"], ["3"], ["4"]]);
+        // Una pagina richiesta di nuovo non si svuota, un altro elenco riparte da zero, la prima pagina azzera.
+        assert.deepEqual(leggi("recenti", 2), ["3"]);
+        assert.deepEqual(leggi("altro", 2), ["1", "3"]);
+        assert.deepEqual(leggi("recenti", 1), ["1", "2"]);
+    }
+});
+
+test("Rule34TV: la pagina 2 dei recenti non ripete i video della prima", async () => {
+    const scheda = n => `<article class="post-card"><a href="https://rule34tv.com/video/video-${n}"><img class="post-card__image" src="https://cdn.example/${n}.jpg"></a>
+        <h3 class="post-card__title"><a href="https://rule34tv.com/video/video-${n}">Video ${n}</a></h3></article>`;
+    const pagina = (da, a) => Array.from({ length: a - da + 1 }, (_, i) => scheda(da + i)).join("") + `<a class="pagination-next" href="?page=9">`;
+    const { est } = carica("rule34tv");
+    est.client.get = async url => ({ statusCode: 200, body: /page=2/.test(url) ? pagina(3, 7) : pagina(1, 5) });
+    const numeri = async n => Array.from((await est.getLatestUpdates(n)).list, v => Number(v.link.split("-").pop()));
+    assert.deepEqual(await numeri(1), [1, 2, 3, 4, 5]);
+    assert.deepEqual(await numeri(2), [6, 7]);
+    assert.deepEqual(await numeri(2), [6, 7]);
+    assert.deepEqual(await numeri(1), [1, 2, 3, 4, 5]);
+});
+
+test("Link universale: la prima ricerca senza risultati non guasta le successive", async () => {
+    const memoria = new Map();
+    const sito = "https://tubo.example";
+    const schede = (titolo, da) => Array.from({ length: 12 }, (_, i) => {
+        const nome = `${titolo} ${da + i}`;
+        return `<a href="/video/${da + i}/${nome.replace(/ /g, "-")}" title="${nome}"><img src="https://cdn.example/${da + i}.jpg"></a>`;
+    }).join("");
+    let aperture = 0, ricerca = "/video/search?search=";
+    const richieste = [];
+    const avvia = () => {
+        const { est } = carica("linkuniversale", false, memoria);
+        est.siteFromFilters = () => sito;
+        est.client.get = async url => {
+            const percorso = url.slice(sito.length);
+            richieste.push(percorso);
+            // Come Pornhub: il modulo riporta alla home, che cambia a ogni apertura.
+            if (/^\/(?:\?(?:search_text|s|search|k)=.*)?$/.test(percorso)) return {
+                statusCode: 200,
+                body: `<title>Tubo</title><form action="/"><input name="search_text"></form>` + schede("consigliato", 1000 * ++aperture),
+            };
+            const parola = percorso.startsWith(ricerca) ? percorso.slice(ricerca.length) : "";
+            if (!parola || parola === "zqxjkvwzq") return { statusCode: 404, body: "" };
+            return { statusCode: 200, body: `<title>${parola}</title>` + schede(parola, 500000) };
+        };
+        return est;
+    };
+    const nomi = async parola => Array.from((await avvia().search(parola, 1, [])).list, v => v.name);
+    assert.deepEqual(await nomi("zqxjkvwzq"), []);
+    for (const parola of ["milf", "blonde"]) {
+        const trovati = await nomi(parola);
+        assert.equal(trovati.length, 12);
+        assert.ok(trovati.every(nome => nome.startsWith(parola)));
+    }
+    richieste.length = 0;
+    await nomi("blonde");
+    assert.deepEqual(richieste.sort(), ["/", ricerca + "blonde"]);
+    assert.deepEqual(await nomi("zqxjkvwzq"), []);
+    // Il sito cambia indirizzo: lo si cerca di nuovo, non si risponde «niente» per sempre.
+    ricerca = "/search?q=";
+    assert.equal((await nomi("blonde")).length, 12);
+    richieste.length = 0;
+    await nomi("milf");
+    assert.deepEqual(richieste.sort(), ["/", ricerca + "milf"]);
+});
+
+test("Link universale: i siti pronti conoscono già la loro ricerca", async () => {
+    const motore = carica("linkuniversale");
+    const { est, searchAddress } = motore;
+    const siti = Array.from(est.getFilterList()).filter(f => /^Sito/.test(f.name)).flatMap(f => Array.from(f.values, v => v.value)).filter(v => /^http/.test(v));
+    assert.ok(siti.length > 60);
+    // Eporner chiede la verifica dell'età: la sua ricerca non si è potuta provare.
+    assert.deepEqual(siti.filter(sito => !est.searchPattern(sito)), ["https://www.eporner.com"]);
+    for (const sito of siti) {
+        const indirizzo = searchAddress(est.searchPattern(sito) || "/{dash}", sito, "due parole");
+        assert.match(indirizzo, /^https:\/\/[^\s{}]+$/);
+        assert.match(indirizzo, /due(?:\+|%20|-)parole/);
+    }
+    // HentaiFreak compone la home solo nel browser: si parte da un suo elenco.
+    assert.equal(await est.sectionUrl("https://hentaifreak.org", "latest"), "https://hentaifreak.org/search/hentai");
+    assert.equal(est.startOf("https://www.pornmz.com"), "https://www.pornmz.com/");
+    est.siteFromFilters = () => "https://www.pornmz.com";
+    const richieste = [];
+    est.client.get = async url => {
+        richieste.push(url);
+        return { statusCode: 200, body: "<title>Prova</title>" };
+    };
+    await est.search("prova", 1, []);
+    assert.ok(richieste.length === 2 && richieste.includes("https://pornmz.com/?s=prova") && richieste.includes("https://www.pornmz.com/"));
+});
+
+test("Link universale: «nessun risultato» non diventa un elenco di video consigliati", () => {
+    const { foundNothing } = carica("linkuniversale");
+    const consigliati = [{ name: "Altro video" }, { name: "Uno qualsiasi" }];
+    const pagina = testo => `<html><head><title>zqx: no results</title></head><body><script>var t = "no results";</script>${testo}</body></html>`;
+    for (const testo of [
+        "<h1>zqx Porn Videos</h1><p>No results found for this criteria.</p><b>10:01</b> Altro video",
+        "<h1>Videos for: ZQX</h1><ul><li>Most Viewed</li></ul> There is no data in this list. <b>13:44</b> Altro video",
+        "Nessun risultato trovato per &quot;zqx&quot;. Cercavi zqx? Nessun risultato",
+        "zqx : Video Search Results 0 video found Sorry, but nothing matched your search terms.",
+        "No results found. We couldn't find any videos matching your search.",
+        "<h1>zqx</h1> Filtri, voto 2:10, in ordine. Con la parola “zqx” non c'&egrave; nulla! Scopri di più",
+    ]) assert.equal(foundNothing("zqx", pagina(testo), consigliati), true, testo);
+    // Ci sono video prima dell'avviso (qui riguarda le foto), o un titolo contiene la parola, o l'avviso non c'è.
+    const conVideo = pagina("<h1>Videos for: zqx</h1>" + "<b>10:01</b> Altro video ".repeat(4) + "<h2>Galleries for: zqx</h2> There is no data in this list.");
+    assert.equal(foundNothing("zqx", conVideo, consigliati), false);
+    assert.equal(foundNothing("zqx", pagina("zqx: no results"), [{ name: "Un ZQX vero" }]), false);
+    assert.equal(foundNothing("zqx", pagina("<h1>zqx</h1><b>10:01</b> Altro video"), consigliati), false);
+    assert.equal(foundNothing("zqx", pagina("Altro video"), consigliati), false);
+});
+
+test("Link universale: pagina successiva dei siti KVS, anche dopo un rinvio e oltre la seconda", () => {
+    const { est } = carica("linkuniversale");
+    const pulsante = (blocco, valori) => `<a href="#search" data-action="ajax" data-container-id="x" data-block-id="${blocco}" data-parameters="${valori}">02</a>`;
+    const coda = blocco => "?mode=async&function=get_block&block_id=" + blocco;
+    const cerca = "list_videos_videos_list_search_result";
+    const prima = "https://tubo.example/search_videos/?q=due%20parole";
+    const html = pulsante("list_comments_comments", "from:02") + pulsante(cerca, "q:due parole;category_ids:;sort_by:;from_videos+from_albums:02");
+    const seconda = "https://tubo.example/search_videos/" + coda(cerca) + "&q=due%20parole&category_ids=&sort_by=&from_videos=02&from_albums=02";
+    assert.equal(est.nextPageOf(html, prima, 1), seconda);
+    assert.equal(est.nextPageOf(pulsante(cerca, "q:due parole;from_videos+from_albums:3"), seconda, 2),
+        "https://tubo.example/search_videos/" + coda(cerca) + "&q=due%20parole&from_videos=3&from_albums=3");
+    const rinvio = indirizzo => `<link rel="canonical" href="${indirizzo}">` + pulsante("list_videos_common", "sort_by:;from:2");
+    assert.equal(est.nextPageOf(rinvio("https://tubo.example/tags/milf/"), "https://tubo.example/s/milf/", 1),
+        "https://tubo.example/tags/milf/" + coda("list_videos_common") + "&sort_by=&from=2");
+    // Un indirizzo dichiarato male o di un altro sito non vale.
+    for (const sbagliato of ["https://tubo.example/search//", "https://altro.example/search/milf/"]) {
+        assert.equal(est.nextPageOf(rinvio(sbagliato), "https://tubo.example/search/milf/", 1),
+            "https://tubo.example/search/milf/" + coda("list_videos_common") + "&sort_by=&from=2");
+    }
+    assert.equal(est.nextPageOf(pulsante(cerca, "q:x;from_videos:12"), prima, 1), "");
+    // PornWhite: rel=next anche sui numeri già passati. Uno solo senza numero resta valido.
+    const numeri = `<a rel="next" href="/c/milf/">1</a><a rel="next" href="/c/milf/4/">4</a><a rel="next" href="/c/milf/3/">Next</a>`;
+    assert.equal(est.nextPageOf(numeri, "https://tubo.example/c/milf/2/", 2), "https://tubo.example/c/milf/3/");
+    assert.equal(est.nextPageOf(`<link rel="next" href="/c/milf/?dopo=abc">`, "https://tubo.example/c/milf/", 1), "https://tubo.example/c/milf/?dopo=abc");
+    // ThisVid: il numero sta nel percorso; TubeV: pulsanti senza indirizzo.
+    assert.equal(est.nextPageOf(`<a class="selective" href="/search/2/?q=milf" >2</a>`, "https://tubo.example/search/?q=milf", 1), "https://tubo.example/search/2/?q=milf");
+    const tubev = `<div id='paginator_block' data-pgjs='1' data-s='/find?q=milf&amp;x=1'><a class='pgjs' data-p='2'>2</a></div>`;
+    assert.equal(est.nextPageOf(tubev, "https://tubo.example/find?q=milf", 1), "https://tubo.example/find?q=milf&x=1&p=2");
+    assert.equal(est.nextPageOf(tubev, "https://tubo.example/find?q=milf", 2), "");
+    // Dove il pulsante ha già un indirizzo resta quello.
+    assert.equal(est.nextPageOf(`<a class="next" href="/search/milf/2/">Next</a>` + html, "https://tubo.example/search/milf/", 1), "https://tubo.example/search/milf/2/");
+});
+
+test("Link universale: le pagine dopo continuano l'elenco della prima, anche se le categorie note cambiano", async () => {
+    const memoria = new Map();
+    const sito = "https://tubo.example";
+    const scheda = n => ({ name: "Voce " + n, imageUrl: "", link: `${sito}/video/${n}` });
+    let categoria = "";
+    const lette = [];
+    const avvia = () => {
+        const { est } = carica("linkuniversale", false, memoria);
+        est.siteFromFilters = () => sito;
+        est.categoryMatch = () => categoria;
+        est.searchPattern = () => "/search?q={q}";
+        est.homeLinks = async () => ({});
+        est.fetchHtml = async url => {
+            lette.push(url.slice(sito.length));
+            return url;
+        };
+        est.cardsOf = html => [1, 2, 3, 4, 5, 6].map(n => scheda(html.length * 100 + n));
+        est.nextPageOf = (html, url, pagina) => url.replace(/&p=\d+$/, "") + "&p=" + (pagina + 1);
+        return est;
+    };
+    // Alla prima pagina la categoria non è ancora nota, poi il sito la mostra.
+    await avvia().search("milf", 1, []);
+    categoria = sito + "/categorie/milf?x=1";
+    await avvia().search("milf", 2, []);
+    await avvia().search("milf", 3, []);
+    assert.deepEqual(lette, ["/search?q=milf", "/search?q=milf&p=2", "/search?q=milf&p=3"]);
+    lette.length = 0;
+    await avvia().search("milf", 1, []);
+    categoria = "";
+    await avvia().search("milf", 2, []);
+    assert.deepEqual(lette, ["/categorie/milf?x=1", "/categorie/milf?x=1&p=2"]);
+});
+
+test("Link universale: gli apostrofi scritti in esadecimale non restano nei titoli", () => {
+    const { decodeEntities } = carica("linkuniversale");
+    assert.equal(decodeEntities("My Girlfriend&#x27;s Friend &#x1F600; &#39;ok&#039; &#8217;"), "My Girlfriend's Friend \u{1f600} 'ok' ’");
+});
+
+test("Link universale: link di xVideos completi, canali e pagine legali fuori dai video, episodi solo dove ci sono", async () => {
+    const { est, isContentPath, dropSideCards } = carica("linkuniversale");
+    const sito = "https://tubo.example";
+    const scheda = (link, titolo, immagine) => `<a href="${link}" title="${titolo}"><img data-src="https://cdn.example/${immagine}"></a>`;
+    const video = Array.from({ length: 6 }, (_, n) => scheda(`/video.abc${n}/618586${n}/THUMBNUM/un_titolo_lungo_${n}`, "Titolo " + n, `xv_THUMBNUM_${n}.jpg`)).join("");
+    const canali = scheda("/sites/mylf/", "Mylf", "a.jpg") + scheda("/label/familyswap/", "Family", "b.jpg") + scheda("/paysite/familyswap/", "Family", "d.jpg") + scheda("/doggystyle.porn", "Doggystyle", "c.jpg");
+    const schede = Array.from(dropSideCards(est.cardsOf(video + canali, sito + "/")));
+    assert.equal(schede.length, 6);
+    assert.ok(schede.every(c => /^https:\/\/tubo\.example\/video\.abc\d\/618586\d\/1\/un_titolo_lungo_\d$/.test(c.link) && /\/xv_1_\d\.jpg$/.test(c.imageUrl)));
+    for (const pagina of ["/it/privacy-policy/", "/it/terms-and-conditions/", "/safety-compliance/", "/terms-of-service", "/it/complaints-content-removal/"]) assert.equal(isContentPath(pagina), false);
+    for (const pagina of ["/it/private-lesson-episode-1/", "/video/terminal"]) assert.equal(isContentPath(pagina), true);
+
+    const numeri = base => [2, 3, 4].map(n => `<a href="${base}${n}/">${n}</a>`).join("");
+    assert.equal(est.episodesOf(numeri(sito + "/sites/mylf/"), sito + "/sites/mylf/").length, 0);
+    assert.equal(est.episodesOf(numeri(sito + "/anime/prova/"), sito + "/anime/prova/").length, 3);
+    // Una pagina «…-episode-02» è il video: i link del menu con un'icona non sono episodi.
+    const menu = ["hentai-news", "porn-games", "porn-news"].map(nome => scheda("/" + nome, nome, nome + ".png")).join("");
+    est.fetchPage = async () => `<title>Prova Episode 2</title>${menu}<iframe src="/frames/prova.html"></iframe>`;
+    est.startPrefetch = () => {};
+    const dettaglio = await est.getDetail(sito + "/prova-episode-02");
+    assert.deepEqual(Array.from(dettaglio.chapters, c => c.url.split("#")[0]), [sito + "/prova-episode-02"]);
+});

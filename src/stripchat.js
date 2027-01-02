@@ -8,7 +8,7 @@ const mangayomiSources = [
         "typeSource": "single",
         "isNsfw": true,
         "itemType": 1,
-        "version": "1.3.30",
+        "version": "1.3.31",
         "dateFormat": "",
         "dateFormatLocale": "",
         "pkgPath": "anime/src/it/stripchat.js",
@@ -307,7 +307,8 @@ class DefaultExtension extends MProvider {
         if (m && m.id && (m.snapshotTimestamp || m.popularSnapshotTimestamp)) {
             return "https://img.doppiocdn.com/thumbs/" + (m.snapshotTimestamp || m.popularSnapshotTimestamp) + "/" + m.id;
         }
-        var list = m ? [m.snapshotUrl, m.popularSnapshotUrl, m.previewUrlThumbBig, m.previewUrl, m.previewUrlThumbSmall] : [];
+        // Chi non è in diretta non ha un'anteprima: resta la foto del profilo.
+        var list = m ? [m.snapshotUrl, m.popularSnapshotUrl, m.previewUrlThumbBig, m.previewUrl, m.previewUrlThumbSmall, m.avatarUrl] : [];
         for (var i = 0; i < list.length; i++) {
             if (list[i] && /^https?:/i.test(String(list[i]))) return list[i];
         }
@@ -350,7 +351,7 @@ class DefaultExtension extends MProvider {
     // memoria solo le playlist pubbliche dell'elenco, mai URL con parametri
     // né lo stato della stanza. Lo stato si verifica prima della lettura.
     rememberStream(m) {
-        if (!m || !m.id || !m.stream || !this.isPublicLive(m) || !this.hasApi("cache")) return;
+        if (!m || !m.id || !m.stream || !this.isPublicLive(m) || !this.hasApi("cache") || this.homeOnly(m)) return;
         function safe(link) {
             return /^https:\/\/[a-z0-9.-]+\/[a-z0-9_./-]+\.m3u8$/i.test(link || "") ? link : "";
         }
@@ -366,8 +367,8 @@ class DefaultExtension extends MProvider {
     async publicStream(m) {
         if (!this.isPublicLive(m)) return {};
         this.withStream(m);
-        if (this.hasStreamUrl(m.stream)) return m.stream;
-        if (!m.id) return {};
+        if (this.hasStreamUrl(m.stream) && !this.homeOnly(m)) return m.stream;
+        if (!m.id) return m.stream || {};
         if (this.hasApi("cache")) {
             try {
                 var cached = mangayomi.cache.get("live:" + m.id);
@@ -375,22 +376,58 @@ class DefaultExtension extends MProvider {
                 if (this.hasStreamUrl(saved)) return saved;
             } catch (e) {}
         }
-        // Un elenco di qualità vuoto non deve oscurare la playlist pubblica
-        // appena ricevuta. Se manca anche in memoria, non aggiungere richieste
-        // al catalogo rispetto a quanto farebbe la versione precedente.
-        if (m.stream && (m.stream.url || m.stream.urls)) return {};
         // Il JSON del profilo per ID dà lo stato, non l'indirizzo del video.
-        // Una sola pagina pubblica. Mai selezionare una stanza diversa.
-        var gender = m.gender === "male" ? "men" : (m.gender === "maleFemale" || m.gender === "females") ? "couples" : m.gender === "tranny" ? "trans" : "girls";
-        var batch = await this.models(1, { gender: gender, sort: "viewersCount" });
-        for (var row of batch.raw) {
-            if (!row || String(row.id) !== String(m.id) || String(row.username).toLowerCase() !== String(m.username).toLowerCase()) continue;
-            if (!this.isPublicLive(row)) throw new Error("Stripchat: la stanza non è più in diretta pubblica.");
-            this.withStream(row);
-            this.rememberStream(row);
-            return row.stream || {};
+        // Una sola stanza, per nome esatto e con lo stesso ID.
+        var rooms = {};
+        try { rooms = await this.partnerRooms([m]); } catch (e) {
+            if (e && e.stripchatStop) throw e;
         }
-        return {};
+        if (rooms[m.id]) {
+            this.rememberStream(rooms[m.id]);
+            return rooms[m.id].stream;
+        }
+        return m.stream || {};
+    }
+
+    // L'indirizzo che dà la home (hlsPlaylist) porta quasi sempre a un annuncio:
+    // vale solo se il servizio partner non ne ha un altro (provato il 2/1/2027).
+    homeOnly(m) {
+        var stream = m && m.stream;
+        return !!stream && !!m.hlsPlaylist && stream.url === m.hlsPlaylist && !Object.keys(stream.urls || {}).length;
+    }
+
+    // Il servizio partner risponde anche per nomi precisi, una pagina intera in
+    // una richiesta. Restituisce solo le stanze pubbliche che hanno un video.
+    async partnerRooms(models) {
+        var names = [], rooms = {}, wanted = {};
+        for (var m of models || []) {
+            var name = String(m && m.username || "");
+            if (!/^[\w-]+$/.test(name) || wanted[name.toLowerCase()]) continue;
+            wanted[name.toLowerCase()] = String(m.id || "");
+            names.push(name);
+        }
+        if (!names.length) return rooms;
+        var data = await this.json(API + "?limit=" + names.length + "&strict=1&modelsList=" + encodeURIComponent(names.join(",")));
+        for (var row of (data && data.models) || []) {
+            if (!row || !row.id || wanted[String(row.username).toLowerCase()] !== String(row.id)) continue;
+            if (this.isPublicLive(row) && this.hasStreamUrl(row.stream)) rooms[row.id] = row;
+        }
+        return rooms;
+    }
+
+    // Una stanza della home che il servizio partner non conosce non si apre:
+    // resta fuori. Se il servizio non risponde, l'elenco resta quello della home.
+    async openable(models) {
+        var rooms = {};
+        try { rooms = await this.partnerRooms(models); } catch (e) {
+            if (e && e.stripchatStop) throw e;
+        }
+        if (!Object.keys(rooms).length) return models;
+        return models.filter(function (m) {
+            var row = m && rooms[m.id];
+            if (row) m.stream = row.stream;
+            return !!row;
+        });
     }
 
     async models(page, opts) {
@@ -550,7 +587,7 @@ class DefaultExtension extends MProvider {
             bucket.items.forEach(function (m) { seen[m.id || m.username] = 1; });
             var self = this;
             var hd = [];
-            batch.raw.forEach(function (m) {
+            (await this.openable(batch.raw)).forEach(function (m) {
                 if (!self.offersHd(m)) return;
                 self.withStream(m);
                 hd.push(m);
@@ -763,7 +800,7 @@ class DefaultExtension extends MProvider {
             var seen = {};
             bucket.items.forEach(function (m) { seen[m.id || m.username] = 1; });
             var self = this;
-            models.forEach(function (m) {
+            (await this.openable(models)).forEach(function (m) {
                 var id = m && (m.id || m.username);
                 if (!id || seen[id] || !self.keepFeatured(m)) return;
                 seen[id] = 1;
@@ -830,7 +867,6 @@ class DefaultExtension extends MProvider {
         }
         if (!res || !res.data) throw new Error(this.diagText(session, "Ricerca") + " La ricerca non ha risposto (" + last + ").");
         var models = res.data.models || [];
-        if (!models.length) throw new Error(this.diagText(session, "Ricerca") + " Nessun risultato per «" + text + "».");
         var self = this;
         var hits = models.map(function (m) {
             if (!m || !m.username) return null;
@@ -844,7 +880,6 @@ class DefaultExtension extends MProvider {
             }
             return c;
         }).filter(function (c) { return !!c; });
-        if (!hits.length) throw new Error(this.diagText(session, "Ricerca") + " Nessun risultato per «" + text + "».");
         return { list: hits, hasNextPage: false };
     }
 

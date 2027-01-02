@@ -8,7 +8,7 @@ const mangayomiSources = [
         "typeSource": "single",
         "isNsfw": true,
         "itemType": 1,
-        "version": "1.0.3",
+        "version": "1.0.4",
         "dateFormat": "",
         "dateFormatLocale": "",
         "pkgPath": "anime/src/it/rule34video.js",
@@ -339,21 +339,49 @@ function parseTagLinks(html) {
     return list;
 }
 
+// Classifica dei personaggi: il primo di ogni serie ha un'immagine, gli altri no.
+function parseCharacters(html) {
+    var list = [], seen = {}, covers = {}, m;
+    var top = /<a\b[^>]*href="([^"]*\/tags\/([^"\/?#]+)\/?)"[^>]*class="cs-top"[^>]*>([\s\S]*?)<\/a>/gi;
+    while ((m = top.exec(html || ""))) {
+        var photo = /<img\b[^>]*\bsrc="(https?:[^"]+)"/i.exec(m[3]);
+        var name = /class="cs-top__n"[^>]*>([\s\S]*?)<\/b>/i.exec(m[3]);
+        covers[m[2]] = { img: photo ? decodeEntities(photo[1]) : "", name: name ? stripTags(name[1]) : "" };
+    }
+    parseTagLinks(html).forEach(function (card) {
+        var slug = (/\/tags\/([^\/?#]+)/.exec(card.href) || [])[1];
+        var known = covers[slug];
+        if (known) {
+            card.img = known.img;
+            if (known.name) card.name = known.name;
+        }
+        seen[slug] = true;
+        list.push(card);
+    });
+    // Il nome del primo è dentro un riquadro lungo, che l'elenco dei tag scarta.
+    Object.keys(covers).reverse().forEach(function (slug) {
+        if (!seen[slug] && covers[slug].name) list.unshift({ name: covers[slug].name, href: "/tags/" + slug + "/", img: covers[slug].img, kind: "tag" });
+    });
+    return list;
+}
+
 function parseMembers(html) {
     var list = [];
     var seen = {};
-    var re = /<a\b[^>]*class="[^"]*cp-pr__n[^"]*"[^>]*href="([^"]*\/members\/(\d+)\/?)"[^>]*>([\s\S]*?)<\/a>/gi;
-    var m;
-    while ((m = re.exec(html || ""))) {
-        var id = m[2];
-        if (seen[id]) continue;
-        seen[id] = true;
+    var re = /<a\b[^>]*class="[^"]*cp-pr__n[^"]*"[^>]*href="([^"]*\/members\/(\d+)\/?)"[^>]*>([\s\S]*?)<\/a>/i;
+    // Ogni utente è un riquadro cp-pr: foto del profilo, poi nome.
+    var blocks = String(html || "").split(/<div class="cp-pr"/);
+    for (var i = 1; i < blocks.length; i++) {
+        var m = re.exec(blocks[i]);
+        if (!m || seen[m[2]]) continue;
+        seen[m[2]] = true;
+        var photo = /<img\b[^>]*\bsrc="([^"]+\/avatars\/[^"]+)"/i.exec(blocks[i]);
         list.push({
             name: stripTags(m[3] || ""),
             href: decodeEntities(m[1]),
-            img: "",
+            img: photo ? decodeEntities(photo[1]) : "",
             kind: "member",
-            id: id,
+            id: m[2],
         });
     }
     return list;
@@ -605,11 +633,13 @@ class DefaultExtension extends MProvider {
         else if (kind === "character") path = "/top-characters/";
         else if (kind === "member") path = "/members/";
         var url = this.listUrl(path, kind === "member" ? 1 : n, null);
-        if (kind === "member" && n > 1) url += (url.indexOf("?") === -1 ? "?" : "&") + "page=" + n;
+        // /members/ da sola ora è una pagina di presentazione: l'elenco è view=all.
+        if (kind === "member") url += "?view=all&sort=subscribers" + (n > 1 ? "&page=" + n : "");
         var res = await this.getHtml(url);
         var cards = [];
         if (kind === "model" || kind === "category") cards = parseModelCards(res.body);
         else if (kind === "member") cards = parseMembers(res.body);
+        else if (kind === "character") cards = parseCharacters(res.body);
         else cards = parseTagLinks(res.body);
         if (kind === "model") {
             var only = [];

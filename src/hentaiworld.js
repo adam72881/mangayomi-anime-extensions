@@ -8,7 +8,7 @@ const mangayomiSources = [
         "typeSource": "single",
         "isNsfw": true,
         "itemType": 1,
-        "version": "2.9.4",
+        "version": "2.9.5",
         "dateFormat": "",
         "dateFormatLocale": "",
         "pkgPath": "anime/src/it/hentaiworld.js",
@@ -155,6 +155,12 @@ class DefaultExtension extends MProvider {
         return parts.length ? parts[parts.length - 1] : "";
     }
 
+    // Nell'app selectFirst restituisce sempre un oggetto, anche quando l'elemento non
+    // c'è: per sapere se c'è davvero si contano i risultati di select.
+    found(root, selector) {
+        return root.select(selector).length > 0;
+    }
+
     // Schede archivio (sito rifatto a novembre 2026): div.ar-item > a.ar[href="/hentai/<slug>"],
     // titolo in b.ar-title. La pagina successiva c'è se esiste a[rel=next].
     parseArchive(doc) {
@@ -171,7 +177,7 @@ class DefaultExtension extends MProvider {
             var imageUrl = img ? img.attr("src") || img.attr("data-src") || "" : "";
             list.push({ name: name, imageUrl: imageUrl, link: "/hentai/" + slug });
         }
-        return { list: list, hasNextPage: !!doc.selectFirst('a[rel="next"]') };
+        return { list: list, hasNextPage: list.length > 0 && this.found(doc, 'a[rel="next"]') };
     }
 
     genreFor(text) {
@@ -222,7 +228,7 @@ class DefaultExtension extends MProvider {
             for (var l in byLink) items.push(byLink[l]);
             items.sort(function (a, b) { return b.score - a.score || a.rank - b.rank; });
             cache = { key: key, at: Date.now(), items: items };
-            this.writeStore(EXTREME_CACHE, JSON.stringify(cache));
+            await this.writeStore(EXTREME_CACHE, JSON.stringify(cache));
         }
         var start = (page - 1) * size;
         var slice = cache.items.slice(start, start + size);
@@ -304,7 +310,7 @@ class DefaultExtension extends MProvider {
                 link: "/hentai/" + slug,
             });
         }
-        this.writeStore(LATEST_SEEN, shown.slice(-400).join(" "));
+        await this.writeStore(LATEST_SEEN, shown.slice(-400).join(" "));
         return { list: list, hasNextPage: !!data.has_more };
     }
 
@@ -312,8 +318,9 @@ class DefaultExtension extends MProvider {
         try { return String(new SharedPreferences().getString(key, "") || ""); } catch (e) { return ""; }
     }
 
-    writeStore(key, value) {
-        try { new SharedPreferences().setString(key, value); } catch (e) {}
+    // L'app scrive in coda: chi rilegge il valore alla pagina dopo deve aspettarlo.
+    async writeStore(key, value) {
+        try { await new SharedPreferences().setString(key, value); } catch (e) {}
     }
 
     decodeHtml(text) {
@@ -359,7 +366,7 @@ class DefaultExtension extends MProvider {
         var slug = this.slugOf(url);
         var doc = await this.doc("/hentai/" + slug);
 
-        var plot = doc.selectFirst(".dt-plot .more-text") || doc.selectFirst(".dt-plot p");
+        var plot = doc.selectFirst(this.found(doc, ".dt-plot .more-text") ? ".dt-plot .more-text" : ".dt-plot p");
         var description = plot ? plot.text.trim() : "";
 
         var genre = [];

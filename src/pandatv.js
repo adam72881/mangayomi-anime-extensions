@@ -8,7 +8,7 @@ const mangayomiSources = [
         "typeSource": "single",
         "isNsfw": true,
         "itemType": 1,
-        "version": "1.0.4",
+        "version": "1.0.5",
         "dateFormat": "",
         "dateFormatLocale": "",
         "pkgPath": "anime/src/it/pandatv.js",
@@ -394,10 +394,26 @@ class DefaultExtension extends MProvider {
         return it;
     }
 
+    // Il sito impiega oltre un secondo: aprendo il video si riusano nome e numero del
+    // canale letti dalla scheda. Lo stato della diretta si chiede sempre di nuovo.
     async bj(userId) {
+        var key = "bj:" + String(userId).toLowerCase(), known = null;
+        if (this.hasApi("cache")) {
+            try { known = JSON.parse(mangayomi.cache.get(key) || "null"); } catch (e) {}
+            if (known && known.idx) return known;
+        }
         var data = await this.apiPost("/v1/member/bj", { userId: userId }, SITE + "/play/" + userId);
         if (!data || data.result === false || !data.bjInfo || !data.bjInfo.idx) return null;
-        return data.bjInfo;
+        var info = data.bjInfo;
+        if (this.hasApi("cache")) {
+            try {
+                mangayomi.cache.set(key, JSON.stringify({
+                    idx: info.idx, nick: info.nick, channelTitle: info.channelTitle,
+                    channelDesc: info.channelDesc, thumbUrl: info.thumbUrl,
+                }), 300000);
+            } catch (e) {}
+        }
+        return info;
     }
 
     // idx è quello che il player del sito manda a /v1/live/play. Se il sito

@@ -8,7 +8,7 @@ const mangayomiSources = [
         "typeSource": "single",
         "isNsfw": true,
         "itemType": 1,
-        "version": "1.1.12",
+        "version": "1.1.13",
         "dateFormat": "",
         "dateFormatLocale": "",
         "pkgPath": "anime/src/it/javguru.js",
@@ -30,6 +30,9 @@ const mangayomiSources = [
 // download del video sì.
 const BASE = "https://jav.guru";
 const UA = "Mozilla/5.0 (iPhone; CPU iPhone OS 17_5 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.5 Mobile/15E148 Safari/604.1";
+// Alcuni lettori (maxstream) firmano l'indirizzo del video anche con la lingua di chi
+// ha aperto la pagina: se il lettore ne manda un'altra, rispondono 403.
+const LANGUAGES = "en-US,en;q=0.9,it;q=0.8";
 const VIDEO_EXT = "m3u8|mp4|webm|mkv|mov|m4v";
 
 const NOT_THE_VIDEO = /\/tmb\/|\/plain\/|rs:fi(?:t|ll)|\/gifs?\/|thumb|preview|sprite|poster|teaser|trailer|\/pics\/|\/vp\/\d+\/|\/p\d{2,4}-\d{2,4}\.(?:mp4|webm)|test-videos\.co\.uk|big[_-]?buck|gtv-videos-bucket|sample-videos\.com/i;
@@ -981,7 +984,7 @@ class DefaultExtension extends MProvider {
         return {
             "User-Agent": UA,
             "Accept": "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
-            "Accept-Language": "en-US,en;q=0.9,it;q=0.8",
+            "Accept-Language": LANGUAGES,
             "Referer": referer || (BASE + "/"),
         };
     }
@@ -990,7 +993,7 @@ class DefaultExtension extends MProvider {
         return {
             "User-Agent": UA,
             "Referer": referer || (BASE + "/"),
-            "Accept-Language": "en-US,en;q=0.9",
+            "Accept-Language": LANGUAGES,
         };
     }
 
@@ -1314,6 +1317,7 @@ class DefaultExtension extends MProvider {
 
         var self = this;
         var list = frames.slice(0, 8);
+        if (!depth) videos = await this.opened(videos);
         if (!list.length) return videos;
         // Si aspettano i server partiti insieme. Il primo indirizzo non basta:
         // alcuni rispondono 403, e il player buono arriva un attimo dopo.
@@ -1328,7 +1332,11 @@ class DefaultExtension extends MProvider {
             };
             if (typeof setTimeout === "function") timer = setTimeout(finish, 20000);
             list.forEach(function (f) {
-                self.videosFromFrame(f, pageUrl, depth).catch(function () { return []; }).then(function (got) {
+                // Un server è pronto solo quando il suo video risponde: contare anche gli
+                // indirizzi morti faceva scartare quello buono, arrivato un po' dopo.
+                self.videosFromFrame(f, pageUrl, depth).then(function (got) {
+                    return depth ? got : self.opened(got);
+                }).catch(function () { return []; }).then(function (got) {
                     if (done) return;
                     if (got && got.length) {
                         results = results.concat(got);
@@ -1342,6 +1350,19 @@ class DefaultExtension extends MProvider {
             });
         });
         return videos.concat(collected);
+    }
+
+    // Tiene solo i flussi che rispondono. Ogni indirizzo si prova una volta sola,
+    // anche se lo danno due server.
+    async opened(videos) {
+        var self = this, tried = this._tried || (this._tried = {});
+        var parts = await this.firstReady((videos || []).filter(function (v) {
+            var key = String(v && v.url || "").split("#")[0];
+            if (!key || tried[key]) return false;
+            tried[key] = true;
+            return true;
+        }).map(function (v) { return self.expandHls(v); }), 2000);
+        return [].concat.apply([], parts);
     }
 
     async videosFromFrame(frameUrl, referer, depth) {
@@ -1487,6 +1508,29 @@ class DefaultExtension extends MProvider {
         return out;
     }
 
+    // Un server fermo non deve far fallire gli altri, né uno lento farli aspettare:
+    // avuto il primo risultato, agli altri resta il tempo indicato in grace.
+    firstReady(jobs, grace) {
+        return new Promise(function (resolve) {
+            var results = jobs.map(function () { return []; }), pending = jobs.length, timer = null, done = false;
+            var finish = function () {
+                if (done) return;
+                done = true;
+                if (timer && typeof clearTimeout === "function") clearTimeout(timer);
+                resolve(results.slice());
+            };
+            if (!pending) finish();
+            jobs.forEach(function (job, i) {
+                job.catch(function () { return []; }).then(function (part) {
+                    results[i] = part || [];
+                    pending--;
+                    if (!pending) finish();
+                    else if (results[i].length && !timer && typeof setTimeout === "function") timer = setTimeout(finish, grace);
+                });
+            });
+        });
+    }
+
     async getVideoList(url) {
         var link = cleanLink(url);
         var detailHtml = await this.fetchHtml(link, BASE + "/");
@@ -1497,30 +1541,14 @@ class DefaultExtension extends MProvider {
         if (blockedTitle(title) || tagSlugs(infoHtml).some(blockedSlug) || tagLabels(infoHtml).some(blockedLabel)) {
             throw new Error("Questo video è in una categoria esclusa (minori o contenuto non consensuale) e non viene aperto.");
         }
-        var videos = await this.videosFromHtml(detailHtml, link, 0);
-        videos.sort(function (a, b) { return (b._score || 0) - (a._score || 0); });
-        var seen = {};
-        videos = videos.filter(function (v) {
-            // La query può distinguere due playlist diverse della stessa pagina.
-            var k = String(v.url || "").split("#")[0];
-            if (!k) return false;
-            if (seen[k]) return false;
-            seen[k] = true;
-            return true;
-        });
-        if (!videos.length) {
+        this._tried = {};
+        var expanded = await this.videosFromHtml(detailHtml, link, 0);
+        if (!Object.keys(this._tried).length) {
             throw new Error(this.onTv()
                 ? "Nessun video in questa pagina. Tocca Riprova."
                 : this.hasApi("webview") ? "Nessun video disponibile in questa pagina."
                 : "Nessun video in questa pagina. Se il sito ha chiesto un controllo, aprilo dalla Webview e tocca Riprova.");
         }
-        // Un singolo server non disponibile non deve far fallire gli altri.
-        var self = this;
-        var parts = await Promise.all(videos.map(function (video) {
-            return self.expandHls(video).catch(function () { return []; });
-        }));
-        var expanded = [];
-        for (var part of parts) expanded = expanded.concat(part);
         var seenUrl = {};
         expanded = expanded.filter(function (v) {
             if (!v || !v.url || NOT_THE_VIDEO.test(v.url) || seenUrl[v.url]) return false;

@@ -8,7 +8,7 @@ const mangayomiSources = [
         "typeSource": "single",
         "isNsfw": true,
         "itemType": 1,
-        "version": "1.0.5",
+        "version": "1.0.6",
         "dateFormat": "",
         "dateFormatLocale": "",
         "pkgPath": "anime/src/it/pervertium.js",
@@ -106,6 +106,8 @@ class DefaultExtension extends MProvider {
 
     cards(html) {
         var whole = String(html || "");
+        // Senza risultati il sito mostra solo consigli: non sono la ricerca.
+        if (/_items"[^>]*>\s*<div class="empty-content"/i.test(whole)) return { list: [], hasNextPage: false };
         var parts = this.mainList(whole).split('class="item');
         var list = [];
         var raw = 0;
@@ -200,10 +202,26 @@ class DefaultExtension extends MProvider {
         } else {
             chapter.dateUpload = String(Date.now());
         }
+        var self = this;
+        var read = function (re) { return self.decode((html.match(re) || [])[1] || "").trim(); };
+        var duration = read(/icon-time"[^>]*><\/i>\s*<em>([\d:]+)<\/em>/);
+        var views = read(/icon-view"[^>]*><\/i>\s*<em>([^<]+)<\/em>/);
+        var votes = read(/class="voters"[^>]*>\s*([\d.]+%)\s*</);
+        if (duration && this.hasApi("episodes")) chapter.duration = duration;
+        var facts = [];
+        if (duration && !chapter.duration) facts.push("Durata " + duration);
+        if (votes) facts.push("Voto " + votes);
+        if (views) facts.push(views + " visualizzazioni");
+        var genre = [];
+        (read(/video_categories:\s*'([^']*)'/) + "," + read(/video_tags:\s*'([^']*)'/)).split(",").forEach(function (tag) {
+            tag = tag.trim();
+            if (tag && genre.length < 15 && genre.indexOf(tag) < 0) genre.push(tag);
+        });
         return {
             name: title || "Video",
             imageUrl: img,
-            description: "",
+            description: facts.join(" · "),
+            genre: genre,
             status: 1,
             chapters: [chapter],
         };

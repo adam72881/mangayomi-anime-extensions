@@ -8,7 +8,7 @@ const mangayomiSources = [
         "typeSource": "single",
         "isNsfw": true,
         "itemType": 1,
-        "version": "1.4.27",
+        "version": "1.4.28",
         "dateFormat": "",
         "dateFormatLocale": "",
         "pkgPath": "anime/src/it/linkuniversale.js",
@@ -44,74 +44,77 @@ const STORE_ADD_NOTE = "linkuni_add_note";
 const STORE_DISMISS = "linkuni_add_dismissed";
 const STORE_RANDOM = "linkuni_random_pick_";
 
-// Siti provati: lista, ricerca e video funzionano senza fare niente.
+// Siti provati: lista, ricerca e video funzionano senza fare niente. Il terzo valore è
+// l'indirizzo della ricerca: {q} con i +, {path} con %20, {dash} con i trattini. Il quarto,
+// dove c'è, è l'elenco da aprire al posto di una home che si compone solo nel browser.
 const READY = [
-    ["https://www.pornhub.com", "Pornhub"],
-    ["https://xhamster.com", "xHamster"],
-    ["https://www.xvideos.com", "xVideos"],
-    ["https://www.xnxx.com", "xnxx"],
+    ["https://www.pornhub.com", "Pornhub", "/video/search?search={q}"],
+    ["https://xhamster.com", "xHamster", "/search/{path}"],
+    ["https://www.xvideos.com", "xVideos", "/?k={q}"],
+    ["https://www.xnxx.com", "xnxx", "/?k={q}"],
     ["https://www.eporner.com", "Eporner"],
-    ["https://www.porntrex.com", "Porntrex"],
-    ["https://hqporner.com", "HQporner"],
-    ["https://www.porndig.com", "PornDig"],
-    ["https://pornone.com", "PornOne"],
-    ["https://www.xozilla.com", "Xozilla"],
-    ["https://it.pornhat.com", "PornHat (italiano)"],
-    ["https://www.tnaflix.com", "TNAFlix"],
-    ["https://www.empflix.com", "EMPFlix"],
-    ["https://www.youjizz.com", "YouJizz"],
-    ["https://www.anysex.com", "AnySex"],
-    ["https://www.3movs.com", "3movs"],
-    ["https://www.sunporno.com", "SunPorno"],
-    ["https://www.sexvid.xxx", "SexVid"],
-    ["https://www.pornid.xxx", "PornID"],
-    ["https://ok.xxx", "OK.xxx"],
-    ["https://www.pornwhite.com", "PornWhite"],
-    ["https://xbabe.com", "xBabe"],
-    ["https://www.porngo.com", "PornGo"],
-    ["https://www.porn300.com", "Porn300"],
-    ["https://www.xxxbunker.com", "XXXBunker"],
-    ["https://www.fetishshrine.com", "FetishShrine (fetish, BDSM)"],
-    ["https://bdsmstreak.com", "Bdsmstreak (BDSM)"],
-    ["https://www.analvids.com", "AnalVids (hardcore)"],
-    ["https://www.ah-me.com", "Ah-Me"],
-    ["https://www.perfectgirls.xxx", "PerfectGirls"],
-    ["https://www.pornmz.com", "PornMZ"],
-    ["https://www.xfreehd.com", "xFreeHD"],
-    ["https://www.alphaporno.com", "AlphaPorno"],
-    ["https://www.porndroids.com", "PornDroids"],
-    ["https://www.porngem.com", "PornGem"],
-    ["https://www.megatube.xxx", "MegaTube"],
-    ["https://hellporno.com", "HellPorno"],
-    ["https://www.trendyporn.com", "TrendyPorn"],
-    ["https://anyporn.com", "AnyPorn"],
-    ["https://yesporn.vip", "YesPorn"],
-    ["https://www.thisvid.com", "ThisVid"],
-    ["https://www.tokyomotion.net", "TokyoMotion"],
-    ["https://jav.guru", "JavGuru"],
-    ["https://www.xxxfiles.com", "XXXFiles"],
-    ["https://www.bravoporn.com", "BravoPorn"],
-    ["https://www.homemoviestube.com", "HomeMovies"],
-    ["https://www.youramateurporn.com", "YourAmateur"],
-    ["https://www.sexu.com", "Sexu (480p)"],
-    ["https://www.pornrewind.com", "PornRewind"],
-    ["https://www.fpo.xxx", "FPO.xxx"],
-    ["https://www.javbangers.com", "JavBangers"],
-    ["https://www.tubev.sex", "TubeV"],
-    ["https://zbporn.com", "ZBporn (360p)"],
-    ["https://www.bravotube.net", "BravoTube (360p)"],
-    ["https://www.youporn.com", "YouPorn (360p)"],
-    ["https://www.redtube.com", "RedTube (360p)"],
-    ["https://www.tube8.com", "Tube8 (360p)"],
-    ["https://www.animesaturn.net", "AnimeSaturn"],
-    ["https://www.animeworld.ac", "AnimeWorld"],
-    ["https://www.hentaiworld.me", "HentaiWorld"],
-    ["https://hentaimama.io", "HentaiMama"],
-    ["https://hentaigasm.com", "Hentaigasm"],
-    ["https://hentaistream.com", "HentaiStream"],
-    ["https://hentaifreak.org", "HentaiFreak"],
+    ["https://www.porntrex.com", "Porntrex", "/search/{path}/"],
+    ["https://hqporner.com", "HQporner", "/?q={q}"],
+    ["https://www.porndig.com", "PornDig", "/videos/s={path}"],
+    ["https://pornone.com", "PornOne", "/search?q={q}"],
+    ["https://www.xozilla.com", "Xozilla", "/search/{path}/"],
+    ["https://it.pornhat.com", "PornHat (italiano)", "/search/{q}/"],
+    ["https://www.tnaflix.com", "TNAFlix", "/search?what={q}"],
+    ["https://www.empflix.com", "EMPFlix", "/search?what={q}"],
+    ["https://www.youjizz.com", "YouJizz", "/search?q={q}"],
+    ["https://www.anysex.com", "AnySex", "https://anysex.com/search/?q={path}"],
+    ["https://www.3movs.com", "3movs", "/search_videos/?q={path}"],
+    ["https://www.sunporno.com", "SunPorno", "/s/{path}/"],
+    ["https://www.sexvid.xxx", "SexVid", "/s/{path}/"],
+    ["https://www.pornid.xxx", "PornID", "/search/{path}/"],
+    ["https://ok.xxx", "OK.xxx", "/search/{q}/"],
+    ["https://www.pornwhite.com", "PornWhite", "/search/?q={q}"],
+    ["https://xbabe.com", "xBabe", "/search/?q={path}"],
+    ["https://www.porngo.com", "PornGo", "/search/{path}/"],
+    ["https://www.porn300.com", "Porn300", "/search/?q={q}&bus=normal"],
+    ["https://www.xxxbunker.com", "XXXBunker", "/?search={q}"],
+    ["https://www.fetishshrine.com", "FetishShrine (fetish, BDSM)", "/search/?q={q}"],
+    ["https://bdsmstreak.com", "Bdsmstreak (BDSM)", "/search?q={q}"],
+    ["https://www.analvids.com", "AnalVids (hardcore)", "/search/{path}"],
+    ["https://www.ah-me.com", "Ah-Me", "/search/{path}/"],
+    ["https://www.perfectgirls.xxx", "PerfectGirls", "/search/{q}/"],
+    ["https://www.pornmz.com", "PornMZ", "https://pornmz.com/?s={q}"],
+    ["https://www.xfreehd.com", "xFreeHD", "https://beta.xfreehd.com/search?search_query={q}&search_type=videos"],
+    ["https://www.alphaporno.com", "AlphaPorno", "https://m.alphaporno.com/search/?q={q}"],
+    ["https://www.porndroids.com", "PornDroids", "/search/?q={q}&bus=normal"],
+    ["https://www.porngem.com", "PornGem", "/search/{path}/"],
+    ["https://www.megatube.xxx", "MegaTube", "/search/{q}/"],
+    ["https://hellporno.com", "HellPorno", "https://m.hellporno.com/search/?q={q}"],
+    ["https://www.trendyporn.com", "TrendyPorn", "/searchgate.php?q={q}&mode=search"],
+    ["https://anyporn.com", "AnyPorn", "/search/{path}/"],
+    ["https://yesporn.vip", "YesPorn", "/search/{path}/"],
+    ["https://www.thisvid.com", "ThisVid", "https://thisvid.com/search/?q={q}"],
+    ["https://www.tokyomotion.net", "TokyoMotion", "/search?search_query={q}&search_type=videos"],
+    ["https://jav.guru", "JavGuru", "/?s={q}"],
+    ["https://www.xxxfiles.com", "XXXFiles", "/search/{path}/"],
+    ["https://www.bravoporn.com", "BravoPorn", "/s/?q={q}"],
+    ["https://www.homemoviestube.com", "HomeMovies", "/search?q={q}&mode=search&type=videos"],
+    ["https://www.youramateurporn.com", "YourAmateur", "/searchgate.php?q={q}"],
+    ["https://www.sexu.com", "Sexu (480p)", "https://sexu.com/search/{path}"],
+    ["https://www.pornrewind.com", "PornRewind", "/search?q={q}"],
+    ["https://www.fpo.xxx", "FPO.xxx", "/search/{path}/"],
+    ["https://www.javbangers.com", "JavBangers", "/search/{path}/"],
+    ["https://www.tubev.sex", "TubeV", "/find?q={q}"],
+    ["https://zbporn.com", "ZBporn (360p)", "/search/{path}/"],
+    ["https://www.bravotube.net", "BravoTube (360p)", "/search/?q={q}"],
+    ["https://www.youporn.com", "YouPorn (360p)", "/search/?query={q}"],
+    ["https://www.redtube.com", "RedTube (360p)", "/?search={q}"],
+    ["https://www.tube8.com", "Tube8 (360p)", "/searches.html?q={q}"],
+    ["https://www.animesaturn.net", "AnimeSaturn", "/filter?key={q}"],
+    ["https://www.animeworld.ac", "AnimeWorld", "/search?keyword={q}"],
+    ["https://www.hentaiworld.me", "HentaiWorld", "/archive?search={q}"],
+    ["https://hentaimama.io", "HentaiMama", "/?s={q}"],
+    ["https://hentaigasm.com", "Hentaigasm", "/?s={q}"],
+    ["https://hentaistream.com", "HentaiStream", "https://tube.hentaistream.com/?s={q}"],
+    ["https://hentaifreak.org", "HentaiFreak", "/search/{path}", "/search/hentai"],
 ];
-const PREF_SEARCH = "linkuni_search_patterns";
+// Chiave nuova: la vecchia poteva tenere la home al posto della ricerca, per sempre.
+const PREF_SEARCH = "linkuni_search_at";
 const PREF_SECTIONS = "linkuni_sections";
 const HISTORY_MAX = 60;
 const VIDEO_EXT = "m3u8|mp4|webm|mkv|mov|m4v";
@@ -146,7 +149,7 @@ const KNOWN_HOSTS = [
 function isContentPath(path) {
     // Cambio lingua: /es/, /pt-br/
     if (/^\/[a-z]{2}(-[a-z]{2})?\/?$/i.test(path.split("?")[0])) return false;
-    return !/\/(login|signup|register|premium|upload|privacy|terms|dmca|contact|logout|account|out|go|redirect|click|ads?|rss|feed|feeds)(\/|\?|$)|[?&]utm_|\/ff\/out/i.test(path);
+    return !/\/(login|signup|register|premium|upload|privacy(?:-policy)?|terms(?:-and-conditions|-of-\w+)?|safety-compliance|complaints-[\w-]+|dmca|contact|logout|account|out|go|redirect|click|ads?|rss|feed|feeds)(\/|\?|$)|[?&]utm_|\/ff\/out/i.test(path);
 }
 
 // Testi che non sono titoli: qualità, durata, «HD», contatori.
@@ -246,7 +249,7 @@ const GOON_SITES = [
 // mettono tra i risultati (consigliati, popolari).
 const GOON_TITLE = /pmv|hmv|goon|hypno|trance|edg(e|ing)|cock ?hero|compil|mix\b|tribute|\bjoi\b|\bcei\b|beat|bambi|sissy|brainwash|mindless/i;
 const GOON_WORDS = ["pmv", "goon", "hypno", "edging"];
-const SIDE_PATH = /\/(c|cat|cats|category|categories|tags?|channels?|pornstars?|models?|studios?|genres?|generi|genere|users?|members?|playlists?|search|albums?|photos?|gallery|galleries|pics)(\/|\?|$)|[?&](genre|tag|category|cat)=/i;
+const SIDE_PATH = /\/(c|cat|cats|category|categories|tags?|channels?|pornstars?|models?|studios?|genres?|generi|genere|users?|members?|playlists?|search|albums?|photos?|gallery|galleries|pics)(\/|\?|$)|[?&](genre|tag|category|cat)=|\/(sites?|paysites?|labels?|networks?)\/[^\/?]+\/?$/i;
 
 // Prima i video/le serie, poi categorie, tag, canali ecc. Tra i video, prima il
 // gruppo di link più numeroso (es. /video-…/ su Eporner, non le /cat/).
@@ -387,7 +390,7 @@ function isJavSite(url) {
 function isSideCard(c) {
     var link = String(c.link).split("#")[0];
     var path = link.replace(/^https?:\/\/[^\/]+/, "");
-    if (SIDE_PATH.test(path) || isCategoryPath(path)) return true;
+    if (SIDE_PATH.test(path) || isCategoryPath(path) || /^\/[a-z0-9-]+\.porn$/i.test(path)) return true;
     return link.indexOf("?") === -1 && /^\/[a-z]+(?:-[a-z]+){0,2}\/?$/i.test(path);
 }
 
@@ -609,6 +612,84 @@ function collectCategories(html, site) {
     return best.length >= 3 ? best.slice(0, 40) : [];
 }
 
+function searchAddress(pattern, site, text) {
+    var q = encodeURIComponent(text);
+    var dash = text.toLowerCase().replace(/[^a-z0-9\u00c0-\u024f]+/g, "-").replace(/^-|-$/g, "");
+    return (pattern.charAt(0) === "/" ? site : "") +
+        pattern.replace("{q}", q.replace(/%20/g, "+")).replace("{dash}", dash).replace("{path}", q);
+}
+
+// Senza risultati molti siti mostrano altri video. La pagina però lo dice subito dopo la
+// parola cercata, prima dell'elenco (le durate), e nessun titolo la contiene.
+const NOTHING_FOUND = /\bno (?:search )?results?\b|\b0 (?:results|videos?)\b|\bno (?:videos|matches)\b|no data in this list|nothing (?:was )?(?:found|matched|to show)|unable to find|(?:cannot|could not|(?:can|couldn)['’]t) (?:be found|find)|nessun risultato|non c['’]è nulla/;
+
+function foundNothing(text, html, cards) {
+    var query = text.toLowerCase();
+    var words = query.split(/\s+/).filter(function (w) { return w.length > 2; });
+    if (!words.length || cards.some(function (c) {
+        var name = String(c.name).toLowerCase();
+        return words.some(function (w) { return name.indexOf(w) !== -1; });
+    })) return false;
+    var body = String(html || "").replace(/^[\s\S]*?<body\b/i, "<body").replace(/<(script|style|template)\b[\s\S]*?<\/\1>/gi, " ");
+    var plain = decodeEntities(body.replace(/<[^>]*>/g, " ")).replace(/\s+/g, " ").toLowerCase();
+    if (/could(?:n['’]t| not) find any \w+ matching your search/.test(plain)) return true;
+    var first = plain.indexOf(query);
+    for (var at = first; at !== -1; at = plain.indexOf(query, at + 1)) {
+        var said = NOTHING_FOUND.exec(plain.slice(at, at + query.length + 300));
+        if (said) return (plain.slice(first, at + said.index).match(/\b\d{1,2}:\d{2}\b/g) || []).length < 3;
+    }
+    return false;
+}
+
+// Sui siti KVS il pulsante della pagina dopo non ha un indirizzo: lo script richiede alla
+// stessa pagina il blocco dei video, con i parametri scritti nel pulsante («q:milf;from:02»).
+function kvsNextPage(html, pageUrl, want) {
+    var re = /<a\b[^>]*\bdata-block-id=["']([\w-]+)["'][^>]*>/gi, a, chosen = null;
+    while ((a = re.exec(html)) !== null) {
+        var values = decodeEntities((a[0].match(/\bdata-parameters=["']([^"']*)["']/i) || ["", ""])[1]);
+        var number = values.match(/(?:^|;)from[\w+]*:0*(\d+)(?:;|$)/);
+        if (!number || Number(number[1]) !== want || /comment|album|model|playlist|member/i.test(a[1])) continue;
+        chosen = { block: a[1], values: values };
+        break;
+    }
+    if (!chosen) return "";
+    // Dopo un rinvio (/s/milf/ → /tags/milf/) vale l'indirizzo dichiarato dalla pagina.
+    var base = pageUrl.split("#")[0].split("?")[0];
+    var last = function (u) { return u.replace(/[?#].*$/, "").replace(/\/+$/, "").split("/").pop(); };
+    var tag = html.match(/<link\b[^>]*\brel=["']canonical["'][^>]*>/i);
+    var canonical = resolveUrl(tag ? (tag[0].match(/\bhref=["']([^"']+)/i) || ["", ""])[1] : "", pageUrl);
+    if (canonical && hostOf(canonical) === hostOf(base) && last(canonical) === last(base)) base = canonical.split("#")[0].split("?")[0];
+    var query = "?mode=async&function=get_block&block_id=" + chosen.block;
+    chosen.values.split(";").forEach(function (pair) {
+        var at = pair.indexOf(":");
+        if (at > 0) pair.slice(0, at).split("+").forEach(function (name) {
+            query += "&" + name + "=" + encodeURIComponent(pair.slice(at + 1));
+        });
+    });
+    return base + query;
+}
+
+// Molti siti KVS scrivono l'indirizzo con i caratteri mescolati («function/0/…») e il
+// loro lettore li riordina con il codice della pagina. Senza questo passo il file dà 404.
+function kvsFile(url, license) {
+    var plain = String(url).replace(/^function\/\d+\//, "");
+    var parts = /^function\/0\/(https?:\/\/[^\/]+\/get_file\/\d+\/)([0-9a-z]{32})(.*)$/i.exec(url);
+    var code = String(license || "").replace(/\D/g, "");
+    if (!parts || code.length < 15) return plain;
+    var half = Math.floor(code.length / 2), ones = code.replace(/0/g, "1");
+    var digits = String(4 * Math.abs(Number(ones.slice(0, half + 1)) - Number(ones.slice(half)))).slice(0, half + 1);
+    if (digits.length * 4 < 32) return plain;
+    var letters = parts[2].split(""), sum = 0;
+    for (var from = 31; from >= 0; from--) {
+        var i = Math.floor(from / 4);
+        sum += (Number(code.charAt(i + from % 4)) + Number(digits.charAt(i))) % 10;
+        var to = (from + sum) % 32, letter = letters[from];
+        letters[from] = letters[to];
+        letters[to] = letter;
+    }
+    return parts[1] + letters.join("") + parts[3];
+}
+
 function cleanLink(url) {
     var raw = String(url || "").trim().replace(/#lu=[^#]*$/, "");
     try { raw = decodeURIComponent(raw); } catch (e) {}
@@ -622,7 +703,10 @@ function decodeEntities(s) {
     return String(s || "")
         .replace(/&quot;/g, '"').replace(/&#0?39;|&apos;/g, "'").replace(/&lt;/g, "<")
         .replace(/&gt;/g, ">").replace(/&#8211;/g, "–").replace(/&#8217;/g, "’")
-        .replace(/&#(\d+);/g, function (_, n) { return String.fromCharCode(parseInt(n, 10)); })
+        .replace(/&#(\d+);|&#x([0-9a-f]+);/gi, function (_, n, hex) {
+            var code = hex ? parseInt(hex, 16) : parseInt(n, 10);
+            return code < 0x110000 ? String.fromCodePoint(code) : "";
+        })
         .replace(/&agrave;/g, "à").replace(/&egrave;/g, "è").replace(/&eacute;/g, "é").replace(/&igrave;/g, "ì")
         .replace(/&ograve;/g, "ò").replace(/&ugrave;/g, "ù").replace(/&nbsp;/g, " ")
         .replace(/&colon;/g, ":").replace(/&lpar;/g, "(").replace(/&rpar;/g, ")").replace(/&comma;/g, ",")
@@ -799,7 +883,9 @@ class DefaultExtension extends MProvider {
 
     headers(referer) {
         var h = { "Accept-Language": "it-IT,it;q=0.9,en;q=0.8" };
-        if (referer) h["Referer"] = referer;
+        // I link arrivano già decodificati, ma un'intestazione non può contenere accenti
+        // o ideogrammi: alcuni server la rifiutano.
+        if (referer) h["Referer"] = String(referer).replace(/[^\x21-\x7E]+/g, encodeURIComponent);
         return h;
     }
 
@@ -1385,6 +1471,7 @@ class DefaultExtension extends MProvider {
         var key = PREF_SECTIONS;
         var cache = this.readJson(key, {});
         var id = site + "#" + kind;
+        if (this.startOf(site) !== site + "/") return this.startOf(site);
         if (cache[id] !== undefined) return cache[id] || site + "/";
         var html = await this.fetchHtml(site + "/", site + "/");
         // In ordine di preferenza: «Più visti» batte «Di tendenza», ecc.
@@ -1472,7 +1559,7 @@ class DefaultExtension extends MProvider {
             try {
                 var res = await this.siteSection(pick, kind, 1);
                 if (res.list.length) {
-                    this.prefs.setString(key, pick);
+                    await this.prefs.setString(key, pick);
                     return res;
                 }
             } catch (e) {
@@ -1526,12 +1613,8 @@ class DefaultExtension extends MProvider {
         var catWords = this.categoryChoice(filters);
         if (catWords && !text) {
             var key = "cat:" + site + "|" + catWords[0];
-            var catUrl = page > 1 ? (this.readJson(PREF_NEXT, {})[key] || "") : await this.categoryUrlFor(site, catWords);
-            if (page === 1) {
-                var np = this.readJson(PREF_NEXT, {});
-                np[key] = catUrl;
-                this.prefs.setString(PREF_NEXT, JSON.stringify(np));
-            }
+            var catUrl = page > 1 ? (this.nextPages()[key] || "") : await this.categoryUrlFor(site, catWords);
+            if (page === 1) await this.rememberNext(key, catUrl);
             if (catUrl) {
                 try {
                     var byCat = await this.listing(catUrl, page, false);
@@ -1547,15 +1630,26 @@ class DefaultExtension extends MProvider {
         if (!text) {
             if (catPick) return this.listing(catPick, page, false);
             if (order) return this.siteSection(site, order, page);
-            return this.listing(site + "/", page, false);
+            var home = await this.listing(this.startOf(site), page, false);
+            if (home.list.some(function (c) { return !isSideCard(c); })) return home;
+            // Alcune home (xnxx, TubeV) mostrano solo le categorie: si aprono i più visti.
+            var popular = await this.siteSection(site, "popular", page);
+            return popular.list.length ? popular : home;
         }
+        // La pagina 2 continua l'elenco aperto alla 1. Le categorie note cambiano a ogni
+        // pagina letta: scegliendo di nuovo si passava dalla categoria alla ricerca.
+        var opened = "cerca:" + [site, order, text].join("|");
+        if (page > 1 && this.nextPages()[opened]) return this.listing(this.nextPages()[opened], page, false);
         if (!order) {
             var cat = this.categoryMatch(site, text);
             if (cat) {
                 // Una categoria rotta (404) non deve far fallire la ricerca.
                 try {
                     var catRes = await this.listing(cat, page, false);
-                    if (catRes.list.length >= 4) return catRes;
+                    if (catRes.list.length >= 4) {
+                        await this.rememberNext(opened, cat);
+                        return catRes;
+                    }
                 } catch (e) {
                     if (/Webview|verifica|anti-bot/i.test(String(e && e.message))) throw e;
                 }
@@ -1573,9 +1667,23 @@ class DefaultExtension extends MProvider {
             }
         }
         if (!first) return { list: [], hasNextPage: false };
-        var res = await this.listing(first, page, false, received);
-        // Molti siti mettono sopra i risultati i video della home («consigliati»).
-        var home = await this.homeLinks(site, received.home);
+        // Molti siti mettono sopra i risultati i video della home («consigliati»): la si
+        // legge intanto, e se è più lenta dei risultati non li trattiene.
+        var recommended = this.homeLinks(site, received.home);
+        var res;
+        try {
+            res = await this.listing(first, page, false, received);
+        } catch (e) {
+            // Tanti siti rispondono 404 quando non trovano nulla: è un elenco vuoto. Se non
+            // trovano più nemmeno una parola comune, è cambiato l'indirizzo della ricerca.
+            if (page > 1 || !/errore 404/.test(String(e && e.message))) throw e;
+            if (await this.searchWorks(site)) return { list: [], hasNextPage: false };
+            first = await this.searchUrl(site, text, received, true);
+            res = await this.listing(first, page, false, received);
+        }
+        await this.rememberNext(opened, first);
+        if (page === 1 && foundNothing(text, received.page, res.list)) return { list: [], hasNextPage: false };
+        var home = await this.soon(recommended, 1200);
         // …ma solo se ne restano abbastanza: su alcuni siti i risultati sono
         // davvero anche in home (YouPorn), e toglierli lascerebbe solo i canali.
         var kept = res.list.filter(function (c) { return !home[c.link]; });
@@ -1611,16 +1719,13 @@ class DefaultExtension extends MProvider {
             var job = (async function () {
                 var received = {};
                 var first = sitePage > 1 ?
-                    (self.readJson(PREF_NEXT, {})["goon:" + site + "|" + word] || "") :
+                    (self.nextPages()["goon:" + site + "|" + word] || "") :
                     await self.searchUrl(site, word, received);
                 if (!first) return [];
-                if (sitePage === 1) {
-                    var np = self.readJson(PREF_NEXT, {});
-                    np["goon:" + site + "|" + word] = first;
-                    self.prefs.setString(PREF_NEXT, JSON.stringify(np));
-                }
+                if (sitePage === 1) await self.rememberNext("goon:" + site + "|" + word, first);
+                var recommended = self.homeLinks(site, received.home);
                 var res = await self.listing(first, sitePage, false, received);
-                var home = await self.homeLinks(site, received.home);
+                var home = await self.soon(recommended, 1200);
                 var name = self.siteName(site);
                 return res.list.filter(function (c) {
                     if (home[c.link] || SIDE_PATH.test(String(c.link).replace(/^https?:\/\/[^\/]+/, ""))) return false;
@@ -1648,39 +1753,88 @@ class DefaultExtension extends MProvider {
             if (!any) break;
         }
         if (!list.length && page === 1) throw new Error("Nessun sito ha risposto per «" + word + "». Tocca Riprova.");
-        return { list: list, hasNextPage: text ? list.length > 0 : true };
+        return { list: this.onlyNew("goon:" + text, page, list), hasNextPage: text ? list.length > 0 : true };
     }
 
     async homeLinks(site, home) {
         this._home = this._home || {};
-        if (!this._home[site]) {
-            var set = {};
+        if (this._home[site]) return this._home[site];
+        var shared = this.hasApi("cache") && mangayomi.cache, set = null;
+        try { set = shared ? JSON.parse(shared.get("home:" + site) || "null") : null; } catch (e) {}
+        if (!set) {
+            set = {};
             try {
                 this.cardsOf(home || await this.fetchHtml(site + "/", site + "/"), site + "/").forEach(function (c) { set[c.link] = true; });
+                if (shared) shared.set("home:" + site, JSON.stringify(set), 600000);
             } catch (e) {}
-            this._home[site] = set;
         }
-        return this._home[site];
+        return this._home[site] = set;
+    }
+
+    // Il risultato se arriva entro il tempo, altrimenti un insieme vuoto.
+    async soon(job, ms) {
+        if (typeof setTimeout !== "function") return job;
+        return Promise.race([job, new Promise(function (resolve) { setTimeout(function () { resolve({}); }, ms); })]);
+    }
+
+    // Più siti letti insieme usano lo stesso oggetto, come per le pagine successive.
+    searchPatterns() {
+        return this._search || (this._search = this.readJson(PREF_SEARCH, {}));
+    }
+
+    startOf(site) {
+        var ready = READY.filter(function (r) { return r[0] === site; })[0];
+        return site + (ready && ready[3] || "/");
+    }
+
+    searchPattern(site) {
+        var ready = READY.filter(function (r) { return r[0] === site; })[0];
+        return this.searchPatterns()[site] || ready && ready[2] || "";
+    }
+
+    async searchUrl(site, text, received, again) {
+        var pattern = again ? "" : this.searchPattern(site);
+        if (pattern) return searchAddress(pattern, site, text);
+        var found = await this.findSearch(site, text, received);
+        // Nessuna scheda parla della parola: forse non c'è nulla da trovare, forse è la home
+        // ripetuta. Salvata, guasterebbe ogni ricerca dopo: si riprova con una parola comune.
+        if (!found || !found.sure) {
+            try {
+                var common = await this.findSearch(site, "milf", received);
+                if (common && common.sure) found = common;
+            } catch (e) {
+                if (!found) throw e;
+            }
+        }
+        if (!found) throw new Error("Non ho trovato come cerca questo sito. Puoi incollare nella ricerca il link della pagina dei risultati.");
+        if (found.sure) {
+            this.searchPatterns()[site] = found.pattern;
+            await this.prefs.setString(PREF_SEARCH, JSON.stringify(this.searchPatterns()));
+        }
+        return searchAddress(found.pattern, site, text);
+    }
+
+    // Una parola che c'è dappertutto dice se l'indirizzo di ricerca vale ancora.
+    async searchWorks(site) {
+        try {
+            var res = await this.client.get(searchAddress(this.searchPattern(site), site, "milf"), this.headers(site + "/"));
+            return res.statusCode < 400;
+        } catch (e) {
+            return true;
+        }
     }
 
     // Come cerca il sito: il modulo di ricerca della home, altrimenti gli
-    // indirizzi più comuni. Quello che funziona resta salvato per il sito.
-    async searchUrl(site, text, received) {
-        var cache = this.readJson(PREF_SEARCH, {});
-        var q = encodeURIComponent(text);
-        var qPlus = q.replace(/%20/g, "+");
-        var qDash = text.toLowerCase().replace(/[^a-z0-9\u00c0-\u024f]+/g, "-").replace(/^-|-$/g, "");
-        var fill = function (pattern) {
-            return pattern.replace("{q}", qPlus).replace("{dash}", qDash).replace("{path}", q);
-        };
-        if (cache[site]) return fill(cache[site]);
-
+    // indirizzi più comuni.
+    async findSearch(site, text, received) {
+        received = received || {};
+        var fill = function (pattern) { return searchAddress(pattern, site, text); };
         var patterns = [];
-        var home = "";
+        var home = received.home || "";
         var formCount = 0;
         try {
-            home = await this.fetchHtml(site + "/", site + "/");
-            if (received) received.home = home;
+            home = home || await this.fetchHtml(site + "/", site + "/");
+            received.home = home;
             var forms = home.match(/<form\b[\s\S]*?<\/form>/gi) || [];
             for (var i = 0; i < forms.length; i++) {
                 var f = forms[i];
@@ -1731,6 +1885,7 @@ class DefaultExtension extends MProvider {
         patterns = patterns.concat([
             site + "/search/{path}",
             site + "/search?q={q}",
+            site + "/search/?q={q}",
             site + "/?s={q}",
             site + "/search?search={q}",
             site + "/search?keyword={q}",
@@ -1763,17 +1918,18 @@ class DefaultExtension extends MProvider {
                 var same = found.filter(function (c) { return homeLinks[c.link]; }).length;
                 if (same >= 6 && same >= found.length / 2) return null;
                 var hits = found.filter(function (c) {
-                    return (c.name + " " + c.link).toLowerCase().indexOf(word) !== -1;
+                    return (c.name + " " + c.link.split("?")[0]).toLowerCase().indexOf(word) !== -1;
                 }).length;
                 // Un modulo del sito può cercare anche nei tag, non solo nei titoli.
                 // Se la pagina conferma la query, non provare altri indirizzi.
                 var form = j < formCount && found.length >= 3;
-                var title = form ? pageTitle(html).toLowerCase() : "";
+                var title = pageTitle(html).toLowerCase(), isHome = title === pageTitle(home).toLowerCase();
+                if (!hits && isHome) return null;
                 var confirmed = form && res.statusCode === 200 && text.length >= 3 &&
-                    title !== pageTitle(home).toLowerCase() && title.indexOf(text.toLowerCase()) !== -1 &&
+                    !isHome && title.indexOf(text.toLowerCase()) !== -1 &&
                     !isGatePage(html) && !self.pageIsAgeWall(html, url);
                 var score = hits / found.length + (form ? 0.3 : 0);
-                return { score: confirmed ? 1 : score, index: j, url: url, response: confirmed ? res : null };
+                return { score: confirmed ? 1 : score, index: j, url: url, response: confirmed ? res : null, sure: confirmed || hits > 0 };
             }).catch(function () { return null; });
         };
         var groups = [];
@@ -1794,18 +1950,14 @@ class DefaultExtension extends MProvider {
             });
             if (good) { best = good; break; }
         }
-        if (best && best.score >= 0.15) {
-            if (received && best.response) {
-                var html = String(best.response.body || "");
-                this.assertReachable(best.response, html, best.url);
-                received.url = best.url;
-                received.html = html;
-            }
-            cache[site] = patterns[best.index];
-            this.prefs.setString(PREF_SEARCH, JSON.stringify(cache));
-            return best.url;
+        if (!best || best.score < 0.15) return null;
+        if (best.response) {
+            var html = String(best.response.body || "");
+            this.assertReachable(best.response, html, best.url);
+            received.url = best.url;
+            received.html = html;
         }
-        throw new Error("Non ho trovato come cerca questo sito. Puoi incollare nella ricerca il link della pagina dei risultati.");
+        return { pattern: patterns[best.index], sure: best.sure };
     }
 
     // Pagine che caricano i video dopo, con una seconda richiesta dello script
@@ -1840,15 +1992,32 @@ class DefaultExtension extends MProvider {
         }
     }
 
+    // Indirizzi delle pagine successive. Più siti letti insieme usano lo stesso
+    // oggetto: rileggendolo dall'archivio ognuno cancellerebbe quello degli altri.
+    nextPages() {
+        return this._next || (this._next = this.readJson(PREF_NEXT, {}));
+    }
+
+    // L'app scrive in coda: senza aspettarla, una pagina 2 chiesta subito non
+    // troverebbe ancora l'indirizzo e l'elenco finirebbe lì.
+    async rememberNext(key, url) {
+        var all = this.nextPages();
+        delete all[key];
+        all[key] = url;
+        var keys = Object.keys(all);
+        for (var k = 0; k < keys.length - 300; k++) delete all[keys[k]];
+        await this.prefs.setString(PREF_NEXT, JSON.stringify(all));
+    }
+
     async listing(start, page, withSelf, received) {
-        var nextPages = this.readJson(PREF_NEXT, {});
-        var url = page > 1 ? nextPages[start + "#" + page] : start;
+        var url = page > 1 ? this.nextPages()[start + "#" + page] : start;
         if (!url) return { list: [], hasNextPage: false };
 
         // La prima risposta appartiene a questa sola ricerca: non riusarla per
         // un ordinamento diverso, una pagina successiva o un nuovo aggiornamento.
         var html = page === 1 && received && received.url === url ? received.html :
             await this.fetchHtml(url, originOf(url) + "/");
+        if (received) received.page = html;
         try { this.noteCategories(originOf(url) || url, html, url); } catch (e) {}
         html = await this.withLazyList(html, url);
         var list = [];
@@ -1872,14 +2041,10 @@ class DefaultExtension extends MProvider {
             seen[cards[i].link] = true;
             list.push(cards[i]);
         }
+        list = this.onlyNew(start, page, list);
 
         var next = this.nextPageOf(html, url, page);
-        if (next) {
-            nextPages[start + "#" + (page + 1)] = next;
-            var keys = Object.keys(nextPages);
-            if (keys.length > 300) for (var k = 0; k < keys.length - 300; k++) delete nextPages[keys[k]];
-            this.prefs.setString(PREF_NEXT, JSON.stringify(nextPages));
-        }
+        if (next) await this.rememberNext(start + "#" + (page + 1), next);
         if (!list.length && page === 1 && withSelf) {
             list.push({ name: pageTitle(html) || url, imageUrl: "", link: url });
         }
@@ -1887,6 +2052,24 @@ class DefaultExtension extends MProvider {
             throw new Error(this.diagnose(html, "nessuna scheda"));
         }
         return { list: list, hasNextPage: !!next && cards.length > 0 };
+    }
+
+    // Molti siti ripetono in ogni pagina gli stessi riquadri («in visione ora») e una
+    // ricerca su più parole ritrova gli stessi video: dalla seconda pagina in poi
+    // restano le schede che le precedenti non avevano.
+    onlyNew(start, page, cards) {
+        var shared = this.hasApi("cache") && mangayomi.cache, key = "viste:" + start, shown = {};
+        var own = this._shown = this._shown || {};
+        if (page > 1) {
+            try { shown = (shared ? JSON.parse(shared.get(key) || "null") : own[key]) || {}; } catch (e) {}
+        }
+        var fresh = cards.filter(function (c) { return !(shown[c.link] < page); });
+        fresh.forEach(function (c) { shown[c.link] = page; });
+        if (!shared) own[key] = shown;
+        else {
+            try { shared.set(key, JSON.stringify(shown), 1800000); } catch (e) {}
+        }
+        return fresh;
     }
 
     looksLikeVideoPage(url, html) {
@@ -1916,6 +2099,9 @@ class DefaultExtension extends MProvider {
 
     // Schede con immagine che portano ad altre pagine dello stesso sito.
     computeCards(html, pageUrl) {
+        // xVideos lascia un segnaposto in un quarto dei link e delle copertine: lo riempie
+        // il suo script con il numero della miniatura. Senza, tutti e due danno 404.
+        html = String(html || "").replace(/THUMBNUM/g, "1");
         var out = [];
         var site = siteOf(pageUrl);
         var re = /<a\b([^>]*)>([\s\S]*?)<\/a>/gi;
@@ -2129,14 +2315,17 @@ class DefaultExtension extends MProvider {
             if (seg) return parseInt(seg[1], 10);
             return 0;
         }
-        var rel = html.match(/<link[^>]+rel=["']next["'][^>]*href=["']([^"']+)/i) ||
-            html.match(/<link[^>]+href=["']([^"']+)["'][^>]*rel=["']next["']/i) ||
-            html.match(/<a[^>]+rel=["']next["'][^>]*href=["']([^"']+)/i) ||
-            html.match(/<a[^>]+href=["']([^"']+)["'][^>]*rel=["']next["']/i);
-        if (rel) {
-            var relUrl = abs(rel[1]);
-            if (relUrl) return relUrl;
+        // PornWhite scrive rel=next su ogni numero, anche sulla prima pagina: vale quello
+        // giusto, oppure l'unico che c'è.
+        var declared = [], relRe = /<(?:link|a)\b[^>]*\brel=["']next["'][^>]*>/gi, tag;
+        while ((tag = relRe.exec(html)) !== null) {
+            var relUrl = abs((tag[0].match(/\bhref=["']([^"']+)/i) || ["", ""])[1]);
+            if (relUrl && declared.indexOf(relUrl) === -1) declared.push(relUrl);
         }
+        var exact = declared.filter(function (u) {
+            return (pageNumber(u) || Number((pathOf(u).split("?")[0].match(/\/(\d+)\/?$/) || [0, 0])[1])) === want;
+        })[0];
+        if (exact || declared.length === 1) return exact || declared[0];
         var prefix = listPrefix(pageUrl);
         var bestNext = "";
         var bestNumber = "";
@@ -2158,11 +2347,20 @@ class DefaultExtension extends MProvider {
             var series = !!(trail && parseInt(trail[2], 10) === want && trail[1].replace(/\/+$/, "") === prefix);
             if (!bestNext && nextControl && (n === want || n === 0 || series)) bestNext = u;
             if (!bestNumber && (pager || nextControl) && (n === want || series)) bestNumber = u;
+            // ThisVid: /search/2/?q=parola, con il solo numero nel link.
+            if (!bestNumber && series && text === String(want)) bestNumber = u;
             if (!bestNumber && n === want && /\/(?:page|pagina|p)\/\d+\/?$/i.test(pathOf(u).split("?")[0])) bestNumber = u;
             if (!bestNumber && n === want && /[?&](?:page|paged|pagina|pg|p)=\d+(?:&|$)/i.test(pathOf(u))) bestNumber = u;
         }
         if (bestNext) return bestNext;
         if (bestNumber) return bestNumber;
+        var block = kvsNextPage(html, pageUrl, want);
+        if (block) return block;
+        // TubeV: i numeri sono pulsanti (data-p) e il percorso sta nel loro riquadro (data-s).
+        var box = html.match(/\bdata-pgjs=[^>]*\bdata-s=["'](\/[^"']*)["']/i);
+        if (box && new RegExp("\\bdata-p=[\"']" + want + "[\"']").test(html)) {
+            return abs(decodeEntities(box[1]) + (box[1].indexOf("?") === -1 ? "?" : "&") + "p=" + want);
+        }
         if (new RegExp('"(?:next|nextPage|next_page)"\\s*:\\s*"?' + want + '\\b').test(html)) {
             var bare = pageUrl.replace(/([?&])page=\d+&?/, "$1").replace(/[?&]$/, "");
             return bare + (bare.indexOf("?") === -1 ? "?" : "&") + "page=" + want;
@@ -2200,7 +2398,7 @@ class DefaultExtension extends MProvider {
         var chapters = this.episodesOf(html, link);
         var pathOnly = link.split("#")[0].replace(/^https?:\/\/[^\/]+/, "");
         var videoish = this.looksLikeVideoPage(link, html) ||
-            /\/(video|videos|watch|v|embed|view_video|movie|play)[\/.?_-]|\d{4,}/i.test(pathOnly) ||
+            /\/(video|videos|watch|v|embed|view_video|movie|play)[\/.?_-]|\d{4,}|[\/_-](episodio|episode|ep)[-_]?\d+/i.test(pathOnly) ||
             /jwplayer|videojs|video-js|flowplayer|plyr|kt_player|html5player|data-embed=|<iframe\b[^>]*(player|embed)/i.test(html);
         if (!chapters.length && !videoish) {
             // Una categoria, un'attrice, una ricerca: niente video da far partire,
@@ -2243,6 +2441,8 @@ class DefaultExtension extends MProvider {
 
     // Link agli episodi nella stessa pagina («Episodio 3», «Ep. 3», /ep-3 …).
     episodesOf(html, pageUrl) {
+        // In un canale o in una categoria i numeri sono le pagine, non gli episodi.
+        if (SIDE_PATH.test(pageUrl.replace(/^https?:\/\/[^\/]+/, ""))) return [];
         var site = siteOf(pageUrl);
         var found = {};
         var list = [];
@@ -2339,12 +2539,26 @@ class DefaultExtension extends MProvider {
             return true;
         });
         videos.sort(function (a, b) { return (b._score || 0) - (a._score || 0); });
+        videos = this.onlyThisVideo(videos);
         videos.forEach(function (v) { delete v._score; });
         videos = this.orderByPreferredQuality(videos);
         if (!videos.length) {
             throw new Error(this.diagnose(html, "nessun video"));
         }
         return videos;
+    }
+
+    // Alcune pagine (Pornhub) contengono anche i file delle anteprime di altri video,
+    // che finivano fra le qualità. Se il file migliore ha il suo numero nel percorso,
+    // quelli dello stesso servizio con un numero diverso non sono di questa scheda.
+    onlyThisVideo(videos) {
+        var numberOf = function (v) { return (String(v.url).split("?")[0].match(/\/(\d{6,})\/[^\/]+(?:\/[^\/]+)?$/) || [])[1] || ""; };
+        var service = function (v) { return hostOf(v.url).split(".").slice(-2).join("."); };
+        var own = videos.length ? numberOf(videos[0]) : "";
+        return !own ? videos : videos.filter(function (v) {
+            var number = numberOf(v);
+            return !number || number === own || service(v) !== service(videos[0]);
+        });
     }
 
     // Intestazioni per il player. Senza User-Agent il player di Mangayomi si
@@ -2358,11 +2572,14 @@ class DefaultExtension extends MProvider {
     video(url, label, quality, referer) {
         var isHls = /\.m3u8(\?|$)/i.test(url);
         var name = label + (quality ? " " + quality + "p" : isHls ? " Auto" : "") + (isHls ? " (HLS)" : "");
+        var headers = this.playerHeaders(referer);
+        // Il server dei video di X risponde 403 a chi dichiara di arrivare da un altro sito.
+        if (hostOf(url) === "video.twimg.com") delete headers["Referer"];
         return {
             url: url,
             originalUrl: url,
             quality: name,
-            headers: this.playerHeaders(referer),
+            headers: headers,
             _score: isHls && !quality ? 100000 : quality * 10 + (isHls ? 1 : 2),
         };
     }
@@ -2376,16 +2593,22 @@ class DefaultExtension extends MProvider {
         while ((m = re.exec(text)) !== null) {
             var u = resolveUrl(m[0].replace(/&amp;/g, "&"), pageUrl);
             if (!u || seen[u] || NOT_THE_VIDEO.test(u)) continue;
+            // Indirizzo KVS ancora mescolato: lo legge il blocco qui sotto.
+            if (/function\/\d+\/$/.test(text.slice(Math.max(0, m.index - 14), m.index))) continue;
             if (NOT_VIDEO_KEY.test(keyBefore(text, m.index))) continue;
             seen[u] = true;
             out.push({ url: u, quality: qualityOf(u, objectAround(text, m.index, m.index + m[0].length)) });
         }
         // Player KVS (molti siti tube): video_url / video_alt_url con l'etichetta della qualità.
-        // «function/0/» è il prefisso del player KVS: il file vero sta dopo.
-        var kvs = /\b(video_url|video_alt_url\d*)\s*:\s*'(?:function\/0\/)?(https?:\/\/[^']+)'/g;
+        var kvs = /\b(video_url|video_alt_url\d*)\s*:\s*'((?:function\/\d+\/)?https?:\/\/[^']+)'/g;
+        var license = (text.match(/\blicense_code\s*:\s*'([^']+)'/) || [])[1];
         while ((m = kvs.exec(text)) !== null) {
+            m[2] = kvsFile(m[2], license);
             if (seen[m[2]]) continue;
             seen[m[2]] = true;
+            // Le qualità riservate agli abbonati puntano a una pagina («/?login»), non a
+            // un file: finivano in cima e il video non partiva.
+            if (!/\/get_file\/|\.(?:m3u8|mp4|webm|mkv|mov|m4v)(?:[\/?#]|$)/i.test(m[2])) continue;
             var lab = text.match(new RegExp(m[1] + "_text\\s*:\\s*'(\\d{3,4})"));
             out.push({ url: m[2], quality: lab ? parseInt(lab[1], 10) : qualityOf(m[2], "") });
         }
@@ -2519,8 +2742,12 @@ class DefaultExtension extends MProvider {
         // Tutti i player insieme. Appena uno dà un video si aspettano gli altri
         // al massimo 1,2 secondi; in ogni caso non oltre 9 secondi in tutto.
         // Prima si aprivano uno dopo l'altro: ~15 s prima che partisse il player.
-        var self = this;
-        var list = frames.slice(0, 8);
+        // Un file video non è una pagina da leggere: aprirlo qui lo scaricherebbe fino
+        // allo scadere del tempo. I riquadri «?zone=12» sono pubblicità.
+        var self = this, file = new RegExp("\\.(" + VIDEO_EXT + ")\\/?(\\?|$)", "i");
+        var list = frames.filter(function (f) {
+            return !file.test(f) && !/[?&](?:zone|idzone|spot)=\d/i.test(f);
+        }).slice(0, 8);
         if (!list.length) return videos;
         var collected = await new Promise(function (resolve) {
             var results = [], pending = list.length, done = false, graceSet = false;
@@ -2530,7 +2757,8 @@ class DefaultExtension extends MProvider {
                 resolve(results);
             };
             var timer = typeof setTimeout === "function" ? setTimeout : null;
-            if (timer) timer(finish, 9000);
+            // Se la pagina ha già un suo video, i riquadri hanno solo un paio di secondi.
+            if (timer) timer(finish, videos.length ? 2500 : 9000);
             list.forEach(function (f) {
                 self.videosFromFrame(f, pageUrl, depth).catch(function () { return []; }).then(function (got) {
                     if (done) return;
