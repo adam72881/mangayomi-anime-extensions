@@ -8,7 +8,7 @@ const mangayomiSources = [
         "typeSource": "single",
         "isNsfw": true,
         "itemType": 1,
-        "version": "1.0.5",
+        "version": "1.0.7",
         "dateFormat": "",
         "dateFormatLocale": "",
         "pkgPath": "anime/src/it/socialmediagirls.js",
@@ -170,10 +170,18 @@ function canonicalBunkr(value) {
     return "https://" + match[1].toLowerCase() + (match[2] || "");
 }
 
+// Le raccolte rimangono riconoscibili anche nelle schede con logo e
+// indirizzo su forme diverse dello stesso host. Solo collegamenti pubblici.
+function collectionAddress(value) {
+    const match = /^https:\/\/(?:www\.)?(gofile\.io|pixeldrain\.com)(?::443)?(\/(?:[dul]\/[a-z0-9_-]{1,128}\/?)?)?$/i.exec(value);
+    if (!match) return "";
+    return "https://" + match[1].toLowerCase() + (match[2] || "");
+}
+
 function publicLink(value) {
     const raw = String(value || "").trim().replace(/^\/\//, "https://");
     const path = localPath(raw);
-    const url = path ? FORUM + path : canonicalBunkr(raw) || raw;
+    const url = path ? FORUM + path : canonicalBunkr(raw) || collectionAddress(raw) || raw;
     if (!/^https:\/\/[a-z0-9.-]+(?:\/[^\s\\]*)?$/i.test(url)) return "";
     if (/[?&](?:_xfToken|tfa|access_token|auth_token)=/i.test(url)) return "";
     if (/^\/(?:login|register|logout|account)(?:[/?]|$)/i.test(path)) return "";
@@ -270,6 +278,7 @@ class DefaultExtension extends MProvider {
         super();
         this.client = new Client({ followRedirects: false, verifyCertificates: true });
         this.pending = new Map();
+        this.threadPending = new Map();
         this.menu = null;
         this._sizes = {};
         this._posters = {};
@@ -439,6 +448,7 @@ class DefaultExtension extends MProvider {
 
     async logout() {
         this.pending.clear();
+        this.threadPending.clear();
         if (this.cache) this.cache.clear();
     }
 
@@ -742,6 +752,18 @@ class DefaultExtension extends MProvider {
     async thread(url, number) {
         const link = threadPath(url);
         if (!link) throw new Error("Indirizzo della discussione non valido.");
+        const key = threadId(link) + ":" + number;
+        if (this.threadPending.has(key)) return this.threadPending.get(key);
+        const task = this.readThread(link, number);
+        this.threadPending.set(key, task);
+        try {
+            return await task;
+        } finally {
+            if (this.threadPending.get(key) === task) this.threadPending.delete(key);
+        }
+    }
+
+    async readThread(link, number) {
         const root = await this.page(link + (number === 1 ? "" : "page-" + number));
         if (root.template !== "thread_view") throw new Error("Discussione non disponibile.");
         const current = Number(label(element(root, ".pageNav-page--current")));
@@ -843,11 +865,11 @@ class DefaultExtension extends MProvider {
         function collection(player, label, preview) {
             const link = player.url;
             const bunkr = player.name === "Bunkr" && player.album;
-            const type = bunkr ? "Album Bunkr" : player.name === "Pixeldrain" ? "Apri Pixeldrain" : "Cartella Gofile";
+            const type = bunkr ? "Album Bunkr" : player.name === "Pixeldrain" ? "Pixeldrain" : "Cartella Gofile";
             const caption = String(label || "").trim();
             const visible = caption && !/[<>]|https?:|gofile|bunkr|pixeldrain|\.\.\.|…/i.test(caption);
             const title = type + " · " + (visible ? caption.slice(0, 60) : link.split("/").pop());
-            // Solo la 141 instrada le cartelle dei due servizi verso Gofile.
+            // Dalla 141 l’app può instradare le raccolte verso Gofile.
             // Sulle altre versioni non presentare l'album come un video.
             if (!native || !provider.hasApi("forumFolders")) {
                 add({ type: "link", title, url: link, thumbnailUrl: preview });
@@ -862,7 +884,10 @@ class DefaultExtension extends MProvider {
                 if (!existing.thumbnailUrl && preview) existing.thumbnailUrl = preview;
                 return;
             }
-            const block = { type: "folder", episodeId: id, url: row.url, title: row.name, thumbnailUrl: row.thumbnailUrl };
+            const block = {
+                type: "folder", episodeId: id, url: row.url,
+                title: row.name, thumbnailUrl: row.thumbnailUrl,
+            };
             seenMedia.set(id, block);
             add(block);
         }
@@ -903,6 +928,22 @@ class DefaultExtension extends MProvider {
             const item = candidate && provider.player(candidate);
             return item && !item.direct ? candidate : "";
         }
+        // Una sorgente dichiarata nel video non coincide sempre con il primo
+        // <source>: usa la prima che il lettore può gestire, in ordine HTML.
+        function videoSource(clip, origin) {
+            const candidates = [clip].concat(clip.select("source[src]"));
+            let link = "";
+            for (const source of candidates) {
+                const target = publicLink(source.attr("src"));
+                if (!target || (origin && !target.toLowerCase().startsWith(origin))) continue;
+                if (!link) link = target;
+                const inlineFile = inlineVideo(target);
+                if (inlineFile && !origin) return { target, inlineFile };
+                const player = origin ? provider.directClip(target) : provider.player(target);
+                if (player && !isCollection(player) && !player.album) return { target, player };
+            }
+            return { target: link };
+        }
         // Un link visibile può racchiudere un vero elemento video. Il nodo
         // padre viene consumato prima del figlio da orderedBlocks: cercare qui
         // solo sorgenti esplicite e pubbliche sullo stesso sito del link.
@@ -913,14 +954,8 @@ class DefaultExtension extends MProvider {
             const clip = element(anchor, "video");
             if (!clip) return null;
             const origin = href.split("/").slice(0, 3).join("/").toLowerCase() + "/";
-            const media = clip.attr("src") ? [clip] : clip.select("source[src]");
-            for (const source of media) {
-                const file = publicLink(source.attr("src"));
-                if (!file.toLowerCase().startsWith(origin)) continue;
-                const player = provider.directClip(file);
-                if (player) return { player, poster: forumImage(clip.attr("poster")) };
-            }
-            return null;
+            const found = videoSource(clip, origin);
+            return found.player ? { player: found.player, poster: forumImage(clip.attr("poster")) } : null;
         }
         function cardAnchor(node) {
             const first = element(node, "a[href]");
@@ -961,10 +996,10 @@ class DefaultExtension extends MProvider {
                 const quote = label(element(node, ".bbCodeBlock-expandContent") || node).replace(/Click to expand(?:\.{3}|…)\s*$/i, "").trim();
                 if (quote) add({ type: "quote", text: quote, author: node.attr("data-quote") || "" });
             } else if (node.localName === "video" || node.localName === "iframe") {
-                const source = element(node, "source");
-                const target = publicLink(node.attr("src") || (source && source.attr("src")));
-                const inlineFile = inlineVideo(target);
-                const player = this.player(target);
+                const media = node.localName === "video" ? videoSource(node) : { target: publicLink(node.attr("src")) };
+                const target = media.target;
+                const inlineFile = media.inlineFile || inlineVideo(target);
+                const player = media.player || this.player(target);
                 const poster = forumImage(node.attr("poster"));
                 if (inlineFile) video(inlineFile, node.attr("title"), poster);
                 else if (isCollection(player)) collection(player, node.attr("title"), poster);
@@ -1049,14 +1084,16 @@ class DefaultExtension extends MProvider {
         const result = await this.thread(link, number);
         // Solo riferimenti stabili ai lettori. Niente testo privato, cookie,
         // parametri temporanei o indirizzi di riproduzione nella coda.
-        if (this.cache && this.progressive && result.episodes.length) {
+        // Anche una pagina senza filmati è già stata esaminata. Conservare
+        // solo il risultato dell'estrazione evita una seconda GET in Video.
+        if (this.cache && this.progressive) {
             const rows = result.episodes.map(row => {
                 const copy = Object.assign({}, row);
                 if (/[?#]/.test(copy.thumbnailUrl || "")) delete copy.thumbnailUrl;
                 return copy;
             });
             const key = "visited:" + threadId(link);
-            const data = JSON.stringify({ number, last: result.last, guest: !result.signedIn, episodes: rows });
+            const data = JSON.stringify({ number: result.number, last: result.last, guest: !result.signedIn, episodes: rows });
             if (data.length < 80000 && rows.every(row => !/[?#]/.test(row.url))) {
                 this.cache.set(key + ":" + number, data, 60000);
                 const previous = (this.cache.get(key) || "").split(",").filter(n => n && n !== String(number));
@@ -1180,6 +1217,7 @@ class DefaultExtension extends MProvider {
         const visited = opening ? null : this.visitedPage(state);
         let accessRequired = false;
         if (visited) {
+            state.last = Math.max(state.last, visited.last);
             pages.push(visited);
         } else if (target) {
             const first = await this.thread(link, target);
@@ -1231,6 +1269,10 @@ class DefaultExtension extends MProvider {
         if (opening && (cursor || !state.guest || accessRequired)) batch.resumeCursor = batch.cursor;
         const info = opening ? this.detailInfo(pages[0], pages.slice().reverse()) : null;
         if (accessRequired) info.description = LOGIN_HELP;
+        if (info && info.description !== LOGIN_HELP && episodes.length &&
+            episodes.every(row => row.kind === "folder")) {
+            info.description = "In Video, apri una raccolta per vedere i suoi filmati. Serve l’estensione Gofile installata e attiva.";
+        }
         // Il primo gruppo di pagine non rappresenta necessariamente l'intera
         // discussione. Non chiedere altre pagine né aprire i link in background.
         if (info && !episodes.length && info.description !== LOGIN_HELP) {
@@ -1394,7 +1436,7 @@ class DefaultExtension extends MProvider {
         if (url.indexOf(FORUM + "https://") === 0) url = url.slice(FORUM.length);
         if (url.indexOf(FORUM + "/https://") === 0) url = url.slice(FORUM.length + 1);
         const bunkr = canonicalBunkr(url);
-        if (bunkr) url = bunkr;
+        url = bunkr || collectionAddress(url) || url;
         var link = url.split("#")[0].split("?")[0].replace(/\/+$/, "");
         var path = link.match(/^https:\/\/([a-z0-9.]+)\/([a-z]+)\/([\w.%-]+)$/i);
         if (!path || /^(?:\.|%2e){1,2}$/i.test(path[3]) || /%2f|%5c/i.test(path[3])) return this.directClip(url);
@@ -1412,10 +1454,12 @@ class DefaultExtension extends MProvider {
             name = "Filester";
             album = kind === "f";
         } else if ((host === "gofile.io" || host === "www.gofile.io") && kind === "d" && /^[a-z0-9][\w-]{0,127}$/i.test(id)) {
+            if (!collectionAddress(url)) return null;
             name = "Gofile";
             host = "gofile.io";
         } else if (host === "pixeldrain.com" && /^[ul]$/.test(kind) && /^[a-z0-9]{1,128}$/i.test(id) &&
                    this.hasApi("forumMedia") && this.hasApi("forumFolders")) {
+            if (!collectionAddress(url)) return null;
             name = "Pixeldrain";
         } else if (host === "turbo.cr" && /^(?:embed|v|d)$/.test(kind) && /^[\w-]+$/.test(id)) {
             name = "Turbo";
