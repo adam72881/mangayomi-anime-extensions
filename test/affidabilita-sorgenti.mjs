@@ -3011,6 +3011,54 @@ test("Stripchat: la scheda usa l'ID anche quando la ricerca per nome ha models n
     await assert.rejects(est.getVideoList(scheda.link), /privata/);
 });
 
+test('Stripchat 146 v2: una playlist principale non cancella le qualità già offerte', () => {
+    const est = caricaApi4('stripchat', ambienteApi4({ build: 146 }));
+    const base = 'https://video.example.org/12345/';
+    const row = {
+        id: 12345, username: 'Prova', status: 'public', isLive: true,
+        hlsPlaylist: base + 'master.m3u8',
+        stream: { urls: { '720p': base + '720.m3u8' } },
+    };
+    const first = est.withStream(row);
+    assert.equal(first.stream.url, base + 'master.m3u8');
+    assert.equal(first.stream.urls['720p'], base + '720.m3u8');
+    assert.equal(est.watchable([first], 'girls').length, 1);
+    assert.equal(est.watchable([{ ...first, status: 'private' }], 'girls').length, 0);
+    assert.equal(est.watchable([{ ...first, isOnline: false }], 'girls').length, 0);
+    assert.equal(est.hasStreamUrl({ urls: { image: base + 'foto.jpg' } }), false);
+    assert.equal(est.hasStreamUrl({ urls: { '720p': 'http://video.example.org/prova.m3u8' } }), false);
+    assert.equal(est.hasStreamUrl({ url: 'https://utente@video.example.org/prova.m3u8' }), false);
+});
+
+test('Stripchat 146 v2: qualità senza master, passaggio scheda-lettore e stato privato', async () => {
+    const api = ambienteApi4({ build: 146 });
+    const lista = caricaApi4('stripchat', api);
+    const url = 'https://video.example.org/12345/720.m3u8';
+    const stanza = {
+        id: 12345, username: 'Prova', status: 'public', isLive: true,
+        stream: { urls: { '720p': url } },
+    };
+    const righe = lista.watchable([stanza], 'girls');
+    assert.equal(righe.length, 1);
+    const scheda = lista.card(righe[0]);
+    const lettore = caricaApi4('stripchat', api);
+    let stato = 'public';
+    lettore.model = async () => ({ ...stanza, status: stato, stream: { urls: {} } });
+    const richieste = [];
+    lettore.client.get = async target => {
+        richieste.push(target);
+        assert.equal(target, url);
+        return { statusCode: 200, body: '#EXTM3U\n#EXTINF:3,\n12345_01.ts' };
+    };
+    const tracks = await lettore.getVideoList(scheda.link);
+    assert.equal(tracks.length, 1);
+    assert.equal(tracks[0].quality, '720p');
+    assert.equal(tracks[0].url, url);
+    stato = 'private';
+    await assert.rejects(lettore.getVideoList(scheda.link), /privata/i);
+    assert.deepEqual(richieste, [url]);
+});
+
 test("Stripchat: seleziona la variante pubblica migliore anche con righe intermedie", async () => {
     const est = caricaApi4("stripchat");
     const root = "https://video.example.invalid/12345/";
@@ -3389,6 +3437,59 @@ test('SocialMediaGirls: i video visibili dopo un’etichetta non diventano testo
         assert.equal(chiamateDom, 0);
         assert.ok(blocchi.some(b => (b.text || '').includes('example.org/pagina')));
     }
+});
+
+test('SocialMediaGirls: file e album Bunkr con www, senza doppioni o lettura di pagine esterne', () => {
+    const est = forumConBuild(146, new Map(), null, null, 'socialmediagirls');
+    const righe = new Map();
+    const messaggio = {
+        innerHtml: 'https://www.bunkr.cr/v/ProvaVideo\n' +
+            'https://bunkr.cr/f/ProvaVideo\n' +
+            'https://www.bunkr.cr:443/a/ProvaAlbum\n' +
+            'https://bunkr.cr/a/ProvaAlbum',
+    };
+    const blocchi = est.blocks(messaggio, righe, '', 1);
+    assert.equal(righe.size, 2);
+    assert.deepEqual(Array.from(righe.values(), row => row.id), [
+        'https://bunkr.cr/f/ProvaVideo', 'folder:Bunkr:a:ProvaAlbum',
+    ]);
+    assert.equal(blocchi.filter(item => item.type === 'video').length, 1);
+    assert.equal(blocchi.filter(item => item.type === 'folder').length, 1);
+    for (const url of [
+        'https://www.bunkr.cr/i/Immagine',
+        'https://www.bunkr.cr/f/Archivio.zip',
+        'https://www.bunkr.cr/f/Foto.jpg',
+        'https://www.bunkr.cr/a/ProvaAlbum?session=demo',
+        'https://www.bunkr.cr:8443/f/ProvaVideo',
+        'https://www.bunkr.cr@media.example.org/f/ProvaVideo',
+        'https://www.bunkr.cr.example.org/f/ProvaVideo',
+        'https://www.bunkr.example/f/ProvaVideo',
+        'https://www.bunkr.cr/f/Prova%2FVideo',
+        'https://www.bunkr.cr/f/%2e%2e',
+    ]) {
+        assert.equal(est.player(url), null, url);
+    }
+});
+
+test('SocialMediaGirls 146 v2: zero righe nelle pagine lette non significa discussione vuota', async () => {
+    const { est, url, richieste } = socialConPagine({ build: 146 });
+    const leggi = est.thread;
+    est.thread = async (link, number) => {
+        const page = await leggi(link, number);
+        if (number === 1 || number === 5) {
+            page.episodes = [];
+            page.posts[0].blocks = [{ type: 'link', url: 'https://example.org/pagina' }];
+        }
+        return page;
+    };
+    const scheda = await est.getDetail(url);
+    assert.equal(scheda.episodePage.episodes.length, 0);
+    assert.equal(scheda.episodePage.hasNextPage, true);
+    assert.match(scheda.description, /pagine lette/i);
+    assert.deepEqual(richieste, [1, 5]);
+    const next = await est.getEpisodes(url, 2, scheda.episodePage.cursor);
+    assert.equal(next.episodes.length, 1);
+    assert.deepEqual(richieste, [1, 5, 4]);
 });
 
 test('SocialMediaGirls: nelle schede distingue il logo dal file e mantiene separata la conferma', () => {

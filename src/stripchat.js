@@ -8,7 +8,7 @@ const mangayomiSources = [
         "typeSource": "single",
         "isNsfw": true,
         "itemType": 1,
-        "version": "1.3.29",
+        "version": "1.3.30",
         "dateFormat": "",
         "dateFormatLocale": "",
         "pkgPath": "anime/src/it/stripchat.js",
@@ -364,14 +364,21 @@ class DefaultExtension extends MProvider {
     }
 
     async publicStream(m) {
-        if (m.stream && (m.stream.url || m.stream.urls)) return m.stream;
-        if (!m.id || !this.isPublicLive(m)) return {};
+        if (!this.isPublicLive(m)) return {};
+        this.withStream(m);
+        if (this.hasStreamUrl(m.stream)) return m.stream;
+        if (!m.id) return {};
         if (this.hasApi("cache")) {
             try {
                 var cached = mangayomi.cache.get("live:" + m.id);
-                if (cached) return JSON.parse(cached);
+                const saved = cached && JSON.parse(cached);
+                if (this.hasStreamUrl(saved)) return saved;
             } catch (e) {}
         }
+        // Un elenco di qualità vuoto non deve oscurare la playlist pubblica
+        // appena ricevuta. Se manca anche in memoria, non aggiungere richieste
+        // al catalogo rispetto a quanto farebbe la versione precedente.
+        if (m.stream && (m.stream.url || m.stream.urls)) return {};
         // Il JSON del profilo per ID dà lo stato, non l'indirizzo del video.
         // Una sola pagina pubblica. Mai selezionare una stanza diversa.
         var gender = m.gender === "male" ? "men" : (m.gender === "maleFemale" || m.gender === "females") ? "couples" : m.gender === "tranny" ? "trans" : "girls";
@@ -379,6 +386,7 @@ class DefaultExtension extends MProvider {
         for (var row of batch.raw) {
             if (!row || String(row.id) !== String(m.id) || String(row.username).toLowerCase() !== String(m.username).toLowerCase()) continue;
             if (!this.isPublicLive(row)) throw new Error("Stripchat: la stanza non è più in diretta pubblica.");
+            this.withStream(row);
             this.rememberStream(row);
             return row.stream || {};
         }
@@ -423,7 +431,9 @@ class DefaultExtension extends MProvider {
 
     watchable(list, gender) {
         var self = this;
-        var ok = list.filter(function (m) { return self.isPublicLive(m) && m.stream && m.stream.url; });
+        var ok = list.filter(function (m) {
+            return self.isPublicLive(m) && self.hasStreamUrl(self.withStream(m).stream);
+        });
         if (gender === "girls") {
             var girls = ok.filter(function (m) { return !m.gender || m.gender === "female"; });
             if (girls.length >= 10) ok = girls;
@@ -443,8 +453,28 @@ class DefaultExtension extends MProvider {
         return best >= 720;
     }
 
+    // L'elenco e il lettore devono capire le stesse forme di playlist.
+    // Considera solo indirizzi HTTPS dichiarati dal servizio, mai la copertina.
+    streamAddress(value) {
+        return typeof value === "string" && /^https:\/\/(?:[a-z0-9-]+\.)+[a-z]{2,}(?::443)?\/[^\s\\#]+$/i.test(value) &&
+            !/^https:\/\/[^/]*\.(?:local|internal|lan|home|localhost|onion|arpa)(?::443)?\//i.test(value);
+    }
+
+    hasStreamUrl(stream) {
+        if (!stream || typeof stream !== "object") return false;
+        if (this.streamAddress(stream.url)) return true;
+        const choices = stream.urls;
+        if (!choices || typeof choices !== "object" || Array.isArray(choices)) return false;
+        return Object.keys(choices).some(key =>
+            /^(?:original|\d+p\d*)$/.test(key) && this.streamAddress(choices[key]));
+    }
+
     withStream(m) {
-        if (m && m.hlsPlaylist && (!m.stream || !m.stream.url)) m.stream = { url: m.hlsPlaylist };
+        // La playlist principale è aggiuntiva: non eliminare 720p, 1080p o
+        // le altre qualità che la risposta ha già fornito in stream.urls.
+        if (m && this.streamAddress(m.hlsPlaylist) && !(m.stream && this.streamAddress(m.stream.url))) {
+            m.stream = Object.assign({}, m.stream || {}, { url: m.hlsPlaylist });
+        }
         return m;
     }
 
@@ -1586,8 +1616,8 @@ class DefaultExtension extends MProvider {
         var headers = this.playerHeaders(m.username);
         var stream = await this.publicStream(m);
         var candidates = [], seen = {};
-        var add = function (href, quality) {
-            if (!/^https:\/\/[^/\s]+\//i.test(href || "") || seen[href]) return;
+        var add = (href, quality) => {
+            if (!this.streamAddress(href) || seen[href]) return;
             seen[href] = true;
             var match = String(quality || "").match(/^(\d+)p(\d+)?$/);
             var score = match ? Number(match[1]) * 1000 + Number(match[2] || 0) : 0;
