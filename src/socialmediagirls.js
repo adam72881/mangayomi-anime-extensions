@@ -8,7 +8,7 @@ const mangayomiSources = [
         "typeSource": "single",
         "isNsfw": true,
         "itemType": 1,
-        "version": "1.0.7",
+        "version": "1.0.8",
         "dateFormat": "",
         "dateFormatLocale": "",
         "pkgPath": "anime/src/it/socialmediagirls.js",
@@ -232,8 +232,83 @@ function shortTitle(url, title) {
     return (host + url.split(/[?#]/)[0].slice(8 + host.length)).slice(0, 72);
 }
 
+const COLLECTION_VIDEO = /\.(mp4|webm|mkv|m4v|mov|avi|ts|m3u8)$/i;
+const GOFILE_EPISODE = /^https:\/\/gofile\.io\/d\/([A-Za-z0-9][\w-]{0,127})#smg-video=([A-Za-z0-9_-]{1,128})&page=([1-9]\d{0,6})$/;
+
+function collectionJob(url) {
+    const link = collectionAddress(url) || canonicalBunkr(url);
+    return /^(?:https:\/\/gofile\.io\/d\/|https:\/\/bunkr\.[a-z]+\/a\/)[A-Za-z0-9][\w-]{0,127}$/.test(link) ? link : "";
+}
+
+// Usa la normale sessione del sito come fa Gofile. La pagina fornisce il
+// proprio token: niente credenziali del forum e nessun tentativo su contenuti riservati.
+function gofileListingScript(code, page, requestedId) {
+    return `(${async function (code, page, requestedId) {
+        const send = data => window.flutter_inappwebview.callHandler('setResponse', JSON.stringify(data));
+        try {
+            if (location.origin !== 'https://gofile.io') return send({ error: 'access' });
+            function session() {
+                try {
+                    const state = JSON.parse(localStorage.getItem('gofile.accounts') || '{}');
+                    const account = state.accounts && state.accounts[state.activeId];
+                    if (account && account.token) return account.token;
+                } catch (_) {}
+                return (document.cookie.match(/(?:^|;\s*)accountToken=([^;]+)/) || [])[1] || '';
+            }
+            let token = session();
+            for (let i = 0; i < 20 && (!token || typeof globalThis.generateWT !== 'function'); i++) {
+                await new Promise(resolve => setTimeout(resolve, 250));
+                token = session();
+            }
+            if (typeof globalThis.generateWT !== 'function') return send({ error: 'access' });
+            if (!token) {
+                // Sessione ospite prevista dall'API di Gofile, non un accesso
+                // ai file privati. Il token resta nella WebView durante l'elenco.
+                const visitor = await fetch('https://api.gofile.io/accounts', { method: 'POST' });
+                if (!visitor.ok) return send({ error: visitor.status });
+                const sessionData = await visitor.json();
+                token = sessionData.data && sessionData.data.token;
+                if (!token) return send({ error: 'access' });
+            }
+            const websiteToken = await globalThis.generateWT(token);
+            const endpoint = 'https://api.gofile.io/contents/' + encodeURIComponent(code) +
+                '?page=' + page + '&pageSize=100&sortField=name&sortDirection=1';
+            const response = await fetch(endpoint, { headers: {
+                Authorization: 'Bearer ' + token, 'X-Website-Token': websiteToken, 'X-BL': navigator.language || '',
+            }});
+            if (!response.ok) return send({ error: response.status });
+            const result = await response.json();
+            if (result.status === 'error-rateLimit') return send({ error: 429 });
+            const data = result.data;
+            if (!data || data.canAccess === false || data.public === false ||
+                (data.type !== 'folder' && data.type !== 'file')) return send({ error: 'access' });
+            const children = data.type === 'file' ? [data] : Object.values(data.children || {});
+            const rows = [];
+            for (const item of children) {
+                if (!item || item.type !== 'file' || item.canAccess === false) continue;
+                const name = String(item.name || '');
+                if (!/\.(mp4|webm|mkv|m4v|mov|avi|ts|m3u8)$/i.test(name)) continue;
+                const file = /^https:\/\/(?:[a-z0-9-]+\.)+gofile\.io\/download\/(?:web|direct)\/([A-Za-z0-9_-]{1,128})\/[^?#\s\\]+(?:\?[^#\s\\]+)?$/.exec(item.link || '');
+                if (!file) continue;
+                if (requestedId) {
+                    if (file[1] === requestedId) return send({ file: file[0], token });
+                } else {
+                    rows.push({ id: file[1], name, preview: item.thumbnail || item.thumbnailUrl || '' });
+                }
+            }
+            const total = Number(data.childrenCount);
+            const meta = result.metadata || {};
+            const more = data.type === 'folder' && children.length > 0 && (meta.hasNextPage === true ||
+                (meta.hasNextPage !== false && (page * 100 < total || (!Number.isFinite(total) && children.length === 100))));
+            return send({ rows, more });
+        } catch (_) {
+            return send({ error: 'network' });
+        }
+    }})(${JSON.stringify(code)}, ${page}, ${JSON.stringify(requestedId || '')});`;
+}
+
 function episodeState(id, cursor) {
-    if (!cursor) return { id, rev: 2, last: 1, ranges: [], guest: false };
+    if (!cursor) return { id, rev: 3, last: 1, ranges: [], guest: false, collections: [], seen: [] };
     const invalid = new Error("Punto di ripresa della discussione non valido.");
     let state;
     try {
@@ -249,9 +324,16 @@ function episodeState(id, cursor) {
             range[0] <= previous || range[0] > range[1] || range[1] > state.last) throw invalid;
         previous = range[1];
     }
-    // La 1.0.0 segnava come complete anche le pagine con soli lettori esterni.
-    // Riesaminarle una volta senza eliminare cronologia o URL già memorizzati.
-    return { id, rev: 2, last: state.last, ranges: state.rev === 2 ? state.ranges : [], guest: state.guest === true };
+    // Riesamina le pagine delle vecchie versioni: potevano contenere raccolte
+    // già segnate come lette, ma non ancora trasformate in filmati.
+    const upgraded = state.rev === 3;
+    const collections = upgraded && Array.isArray(state.collections) ? state.collections : [];
+    const seen = upgraded && Array.isArray(state.seen) ? state.seen : [];
+    if (collections.some(row => !row || collectionJob(row.url) !== row.url ||
+        !/^[1-9]\d{0,6}$/.test(String(row.page)) || !/^\d{0,13}$/.test(row.date || "")) ||
+        seen.some(url => typeof url !== "string" || collectionJob(url) !== url)) throw invalid;
+    return { id, rev: 3, last: state.last, ranges: upgraded ? state.ranges : [],
+        guest: state.guest === true, collections, seen };
 }
 
 function rememberPage(state, number) {
@@ -869,9 +951,8 @@ class DefaultExtension extends MProvider {
             const caption = String(label || "").trim();
             const visible = caption && !/[<>]|https?:|gofile|bunkr|pixeldrain|\.\.\.|…/i.test(caption);
             const title = type + " · " + (visible ? caption.slice(0, 60) : link.split("/").pop());
-            // Dalla 141 l’app può instradare le raccolte verso Gofile.
-            // Sulle altre versioni non presentare l'album come un video.
-            if (!native || !provider.hasApi("forumFolders")) {
+            const expand = !!collectionJob(link);
+            if (!expand && (!native || !provider.hasApi("forumFolders"))) {
                 add({ type: "link", title, url: link, thumbnailUrl: preview });
                 return;
             }
@@ -884,10 +965,11 @@ class DefaultExtension extends MProvider {
                 if (!existing.thumbnailUrl && preview) existing.thumbnailUrl = preview;
                 return;
             }
-            const block = {
-                type: "folder", episodeId: id, url: row.url,
-                title: row.name, thumbnailUrl: row.thumbnailUrl,
-            };
+            // L'app può sincronizzare i blocchi «folder» con Video: per le
+            // raccolte espanse, non consegnarle una riga che apra l'album.
+            const block = expand
+                ? { type: "text", text: title + " · Filmati nella scheda Video" }
+                : { type: "folder", episodeId: id, url: row.url, title: row.name, thumbnailUrl: row.thumbnailUrl };
             seenMedia.set(id, block);
             add(block);
         }
@@ -1212,9 +1294,10 @@ class DefaultExtension extends MProvider {
     async episodeBatch(link, opening, cursor) {
         const oldestFirst = this.oldestFirst();
         const state = episodeState(threadId(link), cursor);
-        const target = opening ? state.last : missingPage(state, oldestFirst);
+        const collectionTurn = !opening && state.collections.length > 0;
+        const target = collectionTurn ? 0 : opening ? state.last : missingPage(state, oldestFirst);
         const pages = [];
-        const visited = opening ? null : this.visitedPage(state);
+        const visited = opening || collectionTurn ? null : this.visitedPage(state);
         let accessRequired = false;
         if (visited) {
             state.last = Math.max(state.last, visited.last);
@@ -1231,6 +1314,8 @@ class DefaultExtension extends MProvider {
                 }
                 state.guest = guest;
                 state.ranges = [];
+                state.seen = [];
+                state.collections = [];
             }
             state.last = Math.max(state.last, first.last);
             pages.push(first);
@@ -1253,29 +1338,38 @@ class DefaultExtension extends MProvider {
         for (const result of pages) {
             rememberPage(state, result.number);
             if (!visited) this.handOff(result);
-            for (const item of result.episodes) unique.set(item.id, item);
+            this.queueCollections(result.episodes, state);
+            for (const item of result.episodes) {
+                if (!collectionJob(item.url)) unique.set(item.id, item);
+            }
+        }
+        if (collectionTurn) {
+            const loaded = await this.collectionPage(state.collections[0]);
+            for (const row of loaded.rows) unique.set(row.id, row);
+            if (loaded.more) state.collections[0].page++;
+            else state.collections.shift();
         }
         const episodes = Array.from(unique.values());
         if (!oldestFirst) episodes.reverse();
         const pagesDone = state.ranges.reduce((done, range) => done + range[1] - range[0] + 1, 0);
-        const more = pagesDone < state.last;
+        const pending = state.collections.length > 0;
+        const more = pagesDone < state.last || pending;
         const batch = {
             episodes, pagesDone, pagesTotal: state.last, hasNextPage: more && !accessRequired, partial: more,
-            // Da ospite le altre pagine si caricano con lo scorrimento, non in massa.
-            autoContinue: !state.guest, oldestFirst,
+            // Le raccolte già visibili continuano anche da ospite, una pagina alla volta.
+            autoContinue: !state.guest || pending, oldestFirst,
             nextDelayMs: visited ? 800 : pagesDone >= 40 ? 5500 : pagesDone >= 12 ? 3000 : episodes.length ? 1650 : 1200,
             cursor: JSON.stringify(state),
         };
         if (opening && (cursor || !state.guest || accessRequired)) batch.resumeCursor = batch.cursor;
         const info = opening ? this.detailInfo(pages[0], pages.slice().reverse()) : null;
         if (accessRequired) info.description = LOGIN_HELP;
-        if (info && info.description !== LOGIN_HELP && episodes.length &&
-            episodes.every(row => row.kind === "folder")) {
-            info.description = "In Video, apri una raccolta per vedere i suoi filmati. Serve l’estensione Gofile installata e attiva.";
+        if (info && pending && info.description !== LOGIN_HELP) {
+            info.description = "I singoli filmati delle raccolte si caricano in Video mentre scorri la discussione.";
         }
         // Il primo gruppo di pagine non rappresenta necessariamente l'intera
         // discussione. Non chiedere altre pagine né aprire i link in background.
-        if (info && !episodes.length && info.description !== LOGIN_HELP) {
+        if (info && !pending && !episodes.length && info.description !== LOGIN_HELP) {
             const links = pages.some(result => result.posts.some(post =>
                 post.blocks.some(block => block.type === "link" || block.type === "embed")));
             if (batch.hasNextPage) {
@@ -1293,7 +1387,16 @@ class DefaultExtension extends MProvider {
         if (!this.progressive) {
             const result = await this.thread(link, 1);
             this.handOff(result);
-            const episodes = this.oldestFirst() ? result.episodes : result.episodes.slice().reverse();
+            const episodes = result.episodes.filter(row => !collectionJob(row.url));
+            const clips = { collections: [], seen: [] };
+            this.queueCollections(result.episodes, clips);
+            // Versioni senza cursore: restituisci la prima pagina di ogni
+            // raccolta visitabile, con un limite per non bloccare la scheda.
+            for (const job of clips.collections.slice(0, 2)) {
+                const batch = await this.collectionPage(job);
+                episodes.push(...batch.rows);
+            }
+            if (!this.oldestFirst()) episodes.reverse();
             return Object.assign(this.detailInfo(result), { episodes });
         }
         const key = "refresh:" + threadId(link);
@@ -1323,6 +1426,91 @@ class DefaultExtension extends MProvider {
         }
         const result = await this.episodeBatch(link, opening, cursor);
         return result.batch;
+    }
+
+    queueCollections(rows, state) {
+        const seen = new Set(state.seen);
+        for (const row of rows) {
+            const url = row.kind === "folder" && collectionJob(row.url);
+            if (!url || seen.has(url)) continue;
+            seen.add(url);
+            state.seen.push(url);
+            state.collections.push({ url, page: 1, date: /^\d{0,13}$/.test(row.dateUpload || "") ? row.dateUpload || "" : "" });
+        }
+    }
+
+    async gofilePage(code, page, requestedId) {
+        if (typeof evaluateJavascriptViaWebview !== "function") {
+            throw new Error("La lettura dei filmati Gofile richiede la WebView delle estensioni.");
+        }
+        const url = "https://gofile.io/d/" + code;
+        let data = await evaluateJavascriptViaWebview(url, {}, [gofileListingScript(code, page, requestedId)], 16);
+        for (let i = 0; i < 2 && typeof data === "string"; i++) {
+            try { data = JSON.parse(data); } catch (_) { data = null; }
+        }
+        if (!data || data.error) {
+            const error = data && data.error;
+            if (error === 429) throw new Error("Gofile ha limitato le richieste. Riprova più tardi.");
+            if (error === "access" || error === 401 || error === 403) throw new Error("Gofile non consente di leggere questa cartella nella sessione corrente.");
+            if (error === 404) throw new Error("La cartella Gofile non è più disponibile.");
+            throw new Error("Gofile non ha restituito i filmati. Riprova.");
+        }
+        return data;
+    }
+
+    async collectionPage(job) {
+        const player = this.player(job.url);
+        if (!player) throw new Error("Indirizzo della raccolta non valido.");
+        if (player.name === "Gofile") {
+            const code = player.url.split("/").pop();
+            const data = await this.gofilePage(code, job.page);
+            if (!Array.isArray(data.rows)) throw new Error("Gofile non ha restituito un elenco di filmati valido.");
+            const rows = new Map();
+            for (const item of data.rows) {
+                const name = item && String(item.name || "");
+                if (!name || !COLLECTION_VIDEO.test(name) || !/^[A-Za-z0-9_-]{1,128}$/.test(item.id)) continue;
+                const url = player.url + "#smg-video=" + item.id + "&page=" + job.page;
+                rows.set(item.id, { id: "smg-gofile:" + item.id, url, name: "Gofile · " + name,
+                    kind: "video", dateUpload: job.date, thumbnailUrl: forumImage(item.preview) || undefined });
+            }
+            return { rows: Array.from(rows.values()), more: data.more === true };
+        }
+        const url = player.url + (job.page === 1 ? "" : "?page=" + job.page);
+        const response = await this.client.get(url, { "User-Agent": UA, Accept: "text/html", Referer: player.url }, 10000, { retry: false });
+        const status = Number(response && response.statusCode);
+        if (status !== 200) throw new Error("Album Bunkr non disponibile" + (status ? " (HTTP " + status + ")" : "") + ".");
+        const html = String(response.body || "");
+        const root = new Document(html).body;
+        const items = root.select(".theItem");
+        // Una verifica o una pagina di errore non sono un album vuoto.
+        if (!items.length) throw new Error("Bunkr non ha mostrato l’elenco dei file dell’album.");
+        const rows = new Map();
+        for (const item of items) {
+            const anchor = element(item, 'a[href^="/f/"]');
+            const file = anchor && this.player(player.origin + anchor.attr("href"));
+            const title = label(element(item, ".theName")) || item.attr("title");
+            if (!file || file.name !== "Bunkr" || file.album || !COLLECTION_VIDEO.test(title)) continue;
+            rows.set(file.key, { id: file.url, url: file.url, name: "Bunkr · " + title,
+                kind: "video", dateUpload: job.date, thumbnailUrl: thumbnail(element(item, ".grid-images_box-img")) || undefined });
+        }
+        const next = job.page + 1;
+        const more = root.select('a[href*="page="]').some(anchor => {
+            const href = anchor.attr("href").replace(/&amp;/g, "&");
+            const query = /^([^?#]*)\?page=([1-9]\d*)(?:&[^#]*)?$/.exec(href);
+            return query && (!query[1] || query[1] === player.url || query[1] === player.url.slice(player.origin.length)) && Number(query[2]) >= next;
+        });
+        return { rows: Array.from(rows.values()), more };
+    }
+
+    async gofileVideo(match) {
+        const code = match[1], id = match[2], start = Number(match[3]);
+        const data = await this.gofilePage(code, start, id);
+        const file = typeof data.file === "string" && /^https:\/\/(?:[a-z0-9-]+\.)+gofile\.io\/download\/(?:web|direct)\/([A-Za-z0-9_-]{1,128})\/[^?#\s\\]+(?:\?[^#\s\\]+)?$/.exec(data.file);
+        if (!file || file[1] !== id || !/^[A-Za-z0-9_.~-]{1,512}$/.test(data.token || "")) {
+            throw new Error("Il filmato non è più in questa pagina di Gofile. Aggiorna la discussione.");
+        }
+        return [{ url: file[0], originalUrl: match[0], quality: "Gofile · Originale",
+            headers: { "User-Agent": UA, Referer: "https://gofile.io/", Cookie: "accountToken=" + data.token } }];
     }
 
     // Stessi lettori di SimpCity, chiamati solo dalla miniatura visibile o al tocco.
@@ -1639,6 +1827,12 @@ class DefaultExtension extends MProvider {
     }
 
     async getVideoList(url) {
+        const address = String(url || "");
+        const withoutPrefix = address.startsWith(FORUM + "/https://")
+            ? address.slice(FORUM.length + 1)
+            : address.startsWith(FORUM + "https://") ? address.slice(FORUM.length) : address;
+        const gofile = GOFILE_EPISODE.exec(withoutPrefix);
+        if (gofile) return this.gofileVideo(gofile);
         const direct = inlineVideo(url);
         if (direct) return [{ url: direct, originalUrl: direct, quality: "Originale", headers: this.getHeaders() }];
         var raw = String(url || "");

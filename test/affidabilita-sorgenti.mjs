@@ -3477,7 +3477,8 @@ test('SocialMediaGirls: file e album Bunkr con www, senza doppioni o lettura di 
         'https://bunkr.cr/f/ProvaVideo', 'folder:Bunkr:a:ProvaAlbum',
     ]);
     assert.equal(blocchi.filter(item => item.type === 'video').length, 1);
-    assert.equal(blocchi.filter(item => item.type === 'folder').length, 1);
+    assert.equal(blocchi.filter(item => item.type === 'folder').length, 0);
+    assert.equal(blocchi.filter(item => item.type === 'text' && /Filmati nella scheda Video/.test(item.text)).length, 1);
     for (const url of [
         'https://www.bunkr.cr/i/Immagine',
         'https://www.bunkr.cr/f/Archivio.zip',
@@ -3580,11 +3581,12 @@ test('SocialMediaGirls: i collegamenti video non sono normali pagine; emoji, con
     const blocks = est.blocks({innerHtml: html, select: () => nodes}, rows, '1710000000000', 3);
     assert.equal(blocks.filter(b => b.type === 'video').length, 2);
     assert.equal(blocks.find(b => b.type === 'video').thumbnailUrl, 'https://img.example.org/g.jpg');
-    assert.equal(blocks.filter(b => b.type === 'folder').length, 2);
+    assert.equal(blocks.filter(b => b.type === 'folder').length, 0);
+    assert.equal(blocks.filter(b => b.type === 'text' && /Filmati nella scheda Video/.test(b.text)).length, 2);
     assert.equal(blocks.filter(b => b.type === 'photo').length, 1);
     assert.equal(blocks.filter(b => b.type === 'link').length, 1);
     assert.match(blocks.find(b => b.type === 'link').title, /conferma/);
-    assert.deepEqual(Array.from(rows.values(), r => r.id), Array.from(blocks.filter(b => b.episodeId), b => b.episodeId));
+    assert.deepEqual(Array.from(rows.values()).filter(r => r.kind === 'video').map(r => r.id), Array.from(blocks.filter(b => b.episodeId), b => b.episodeId));
 });
 
 for (const forum of ['socialmediagirls', 'simpcity']) {
