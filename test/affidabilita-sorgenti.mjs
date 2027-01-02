@@ -2643,6 +2643,54 @@ test("SimpCity: la verifica durante l'accesso apre la home, che porta al captcha
 });
 
 
+test('LiveCamRips 143: apri il catalogo che ha chiesto il controllo, senza inviare ricerche o parametri', async () => {
+    const base = 'https://livecamrips.to';
+    for (const caso of ['risposta', 'client']) {
+        const est = caricaApi4('livecamrips', ambienteApi4({build:143}));
+        const richieste = [];
+        est.client.get = async url => {
+            richieste.push(url);
+            if (caso === 'risposta') return {statusCode:403, headers:{'cf-mitigated':'challenge'}};
+            throw Object.assign(new Error('Verifica Cloudflare richiesta (HTTP 403).'), {response:{statusCode:403}});
+        };
+        const destinazione = path => errore => {
+            assert.equal(errore.status, 403);
+            assert.ok(errore.message.startsWith('NEEDS_USER_VERIFICATION ' + base + path + ' '));
+            assert.doesNotMatch(errore.message, /riservato|parametro|esempio\.test/);
+            return true;
+        };
+        await assert.rejects(est.getPopular(1), destinazione('/models'));
+        await assert.rejects(est.getPopular(2), destinazione('/models/featured/2'));
+        await assert.rejects(est.getLatestUpdates(1), destinazione('/category/All'));
+        assert.deepEqual(richieste, [base + '/models', base + '/models/featured/2', base + '/category/All']);
+        for (const [path, risultato] of [
+            ['/models/A', '/models/A'], ['/models?parametro=riservato', '/models'],
+            ['/search/riservato', '/'], ['/model/23/riservato', '/'],
+            ['/video/42', '/'], ['/models/riservato', '/'], ['/account', '/'],
+        ]) {
+            await assert.rejects(est.request(base + path, {}, 'LiveCamRips'), destinazione(risultato));
+        }
+        await assert.rejects(est.request('https://esempio.test/models', {}, 'Esterno'), errore => {
+            assert.doesNotMatch(errore.message, /NEEDS_USER_VERIFICATION/);
+            return true;
+        });
+    }
+});
+
+test('Cataloghi: il titolo da solo su HTTP 200 non attiva il controllo interattivo', () => {
+    const titolo = '<head><title>Un attimo...</title></head>';
+    for (const nome of ['livecamrips', 'iwara', 'xchina', 'stripchat']) {
+        const { est } = carica(nome);
+        const normale = titolo + '<body><h1>Catalogo</h1></body>';
+        assert.equal(est.browserCheck({body:normale}, 200), false, nome);
+        assert.equal(est.browserCheck({body:titolo}, 200), false, nome);
+        assert.equal(est.browserCheck({body:titolo + '<body>_cf_chl_opt</body>'}, 200), true, nome);
+        assert.equal(est.browserCheck({body:titolo, headers:{'cf-mitigated':'challenge'}}, 200), true, nome);
+        assert.equal(est.browserCheck({body:titolo, headers:{'cf-mitigated':'block'}}, 403), false, nome);
+        assert.equal(est.browserCheck({body:JSON.stringify({name:titolo})}, 200), false, nome);
+    }
+});
+
 test('LiveCamRips 138 e 139: solo la verifica esplicita apre il sito, mai dalla TV', async () => {
     for (const tv of [false, true]) {
         for (const build of [138, 139]) {
@@ -2651,7 +2699,7 @@ test('LiveCamRips 138 e 139: solo la verifica esplicita apre il sito, mai dalla 
             const est = motore.est;
             for (const risposta of [
                 { statusCode: 403, headers: { 'cf-mitigated': 'challenge' } },
-                { statusCode: 200, body: '<title>Just a moment...</title>' },
+                { statusCode: 200, body: '<title>Just a moment...</title><body>_cf_chl_opt</body>' },
                 new Error('Verifica Cloudflare richiesta (HTTP 403).'),
             ]) {
                 let chiamate = 0;
@@ -2661,7 +2709,7 @@ test('LiveCamRips 138 e 139: solo la verifica esplicita apre il sito, mai dalla 
                     return risposta;
                 };
                 await assert.rejects(est.getPopular(1), errore => {
-                    assert.equal(errore.message.startsWith('NEEDS_USER_VERIFICATION https://livecamrips.to/ '), !tv);
+                    assert.equal(errore.message.startsWith('NEEDS_USER_VERIFICATION https://livecamrips.to/models '), !tv);
                     return /verifica/.test(errore.message);
                 });
                 assert.equal(chiamate, 1);
@@ -3080,6 +3128,46 @@ test('SimpCity: le miniature risolte si riusano tra istanze senza memorizzare UR
 });
 
 
+test('145: solo il segnale del server identifica una verifica nei 4 cataloghi', () => {
+    const pagina = '<head><title>Just a moment...</title></head><body>_cf_chl_opt</body>';
+    for (const nome of ['livecamrips', 'iwara', 'stripchat', 'xchina']) {
+        const est = caricaApi4(nome, ambienteApi4({ build: 145 }));
+        for (const status of [200, 403, 503]) {
+            for (const body of ['<title>Just a moment...</title>', pagina]) {
+                const response = { body, headers: { server: 'cloudflare' } };
+                assert.equal(est.browserCheck(response, status, ''), false, nome);
+                assert.equal(est.browserCheck(response, status, 'Verifica Cloudflare richiesta'), false, nome);
+            }
+            const conferma = { body: '', headers: { 'Cf-Mitigated': ' Challenge ' } };
+            assert.equal(est.browserCheck(conferma, status, ''), true, nome);
+            assert.equal(est.browserCheck({ ...conferma, body: '{"results":[]}' }, status, ''), false, nome);
+            assert.equal(est.browserCheck({ body: pagina, headers: { 'cf-mitigated': 'block' } }, status, ''), false, nome);
+        }
+    }
+});
+
+test('145: LiveCamRips conserva il codice HTTP senza richiedere una verifica per il solo HTML', async () => {
+    const est = caricaApi4('livecamrips', ambienteApi4({ build: 145 }));
+    let richieste = 0;
+    for (const statusCode of [403, 503]) {
+        est.client.get = async () => {
+            richieste++;
+            return { statusCode, body: '<title>Un attimo...</title>', headers: { server: 'cloudflare' } };
+        };
+        await assert.rejects(est.getPopular(1), errore => {
+            assert.match(errore.message, new RegExp('HTTP ' + statusCode));
+            assert.doesNotMatch(errore.message, /NEEDS_USER_VERIFICATION|verifica/i);
+            return true;
+        });
+    }
+    est.client.get = async () => {
+        richieste++;
+        return { statusCode: 403, body: '', headers: { 'cf-mitigated': 'challenge' } };
+    };
+    await assert.rejects(est.getPopular(1), /NEEDS_USER_VERIFICATION https:\/\/livecamrips\.to\/models /);
+    assert.equal(richieste, 3);
+});
+
 test('141: i quattro elenchi distinguono dati, blocchi, errori temporanei e conferme', async () => {
     const controllo = { 'Cf-Mitigated': 'challenge' };
     const titolo = '<title>Just a moment...</title>';
@@ -3276,6 +3364,70 @@ test('SocialMediaGirls: se la pagina successiva richiede accesso, non perdere la
     assert.equal(detail.episodePage.partial, true);
     est.client.get = async () => ({ statusCode: 429, headers: { 'Retry-After': '2' } });
     await assert.rejects(est.getDetail(url), /limitato le richieste/);
+});
+
+
+test('SocialMediaGirls: i video visibili dopo un’etichetta non diventano testo, neanche sulla 138', () => {
+    for (const build of [138, 143, 144]) {
+        const est = forumConBuild(build, new Map(), null, null, 'socialmediagirls');
+        const righe = new Map();
+        let chiamateDom = 0;
+        const messaggio = {
+            innerHtml: 'Video:https://turbo.cr/embed/Esempio\nReplica:turbo.cr/v/Esempio\n' +
+                'Secondo：https://filester.me/d/Secondo\nSolo testo: https://example.org/pagina',
+            select() {
+                chiamateDom++;
+                return [];
+            },
+        };
+        const blocchi = est.blocks(messaggio, righe, '', 8);
+        const video = blocchi.filter(b => b.type === 'video');
+        assert.equal(video.length, 2);
+        assert.equal(righe.size, 2);
+        assert.match(video[0].title, /^Video 1 · Pagina 8/);
+        assert.match(video[1].title, /^Video 2 · Pagina 8/);
+        assert.equal(chiamateDom, 0);
+        assert.ok(blocchi.some(b => (b.text || '').includes('example.org/pagina')));
+    }
+});
+
+test('SocialMediaGirls: nelle schede distingue il logo dal file e mantiene separata la conferma', () => {
+    const est = forumConBuild(144, new Map(), null, null, 'socialmediagirls');
+    function collegamento(href, text) {
+        return {
+            localName: 'a', className: '', text,
+            attr: key => key === 'href' ? href : '', hasAttr: key => key === 'href',
+            outerHtml: `<a href="${href}">${text}</a>`, selectFirst: () => null,
+        };
+    }
+    function scheda(links) {
+        const testo = links.map(a => a.outerHtml).join('');
+        return {
+            localName: 'div', className: 'bbCodeBlock--unfurl',
+            hasAttr: () => false, attr: () => '', outerHtml: `<div class="bbCodeBlock--unfurl">${testo}</div>`,
+            selectFirst: s => s === 'a[href]' ? links[0] : null,
+            select: s => s === 'a[href]' ? links : [],
+        };
+    }
+    const link = [collegamento('https://turbo.cr/', 'Logo'), collegamento('https://turbo.cr/embed/Test', 'Primo')];
+    const secondo = collegamento('turbo.cr/v/Successivo', 'Secondo');
+    const conferma = collegamento('/goto/link-confirmation/', 'https://turbo.cr/embed/DaConfermare');
+    const esterno = collegamento('https://example.org/', 'Sito');
+    const nascosto = collegamento('https://turbo.cr/embed/NonScelto', 'Altro');
+    const prima = scheda(link);
+    const altra = scheda([conferma, nascosto]);
+    const terza = scheda([esterno, nascosto]);
+    const dom = {
+        innerHtml: prima.outerHtml + secondo.outerHtml + altra.outerHtml + terza.outerHtml,
+        select: () => [prima, altra, terza, ...link, secondo, conferma, nascosto, esterno, nascosto],
+    };
+    const righe = new Map();
+    const blocchi = est.blocks(dom, righe, '', 4);
+    assert.deepEqual(Array.from(righe.values(), r => r.url), [
+        'https://turbo.cr/embed/Test', 'https://turbo.cr/embed/Successivo',
+    ]);
+    assert.equal(blocchi.filter(b => b.type === 'link').length, 2);
+    assert.ok(blocchi.some(b => b.type === 'link' && /conferma/.test(b.title)));
 });
 
 test('SocialMediaGirls: i collegamenti video non sono normali pagine; emoji, conferme e foto non diventano episodi', () => {

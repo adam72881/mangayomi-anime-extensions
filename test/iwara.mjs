@@ -1,4 +1,4 @@
-// Prove locali di Iwara 1.1.6: via dalla vista web nascosta quando Cloudflare blocca.
+// Prove locali di Iwara 1.1.7: via dalla vista web nascosta quando Cloudflare blocca.
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
@@ -26,10 +26,10 @@ function avvia({ webview, memoria = new Map(), tv = false, os = "ios" } = {}) {
 const risposta = d => ({ statusCode: 200, headers: {}, body: JSON.stringify(d) });
 const daWeb = (status, testo) => JSON.stringify({ ok: status === 200, status, text: testo });
 
-test("versione 1.1.6 nel file e nell'indice", () => {
+test("versione 1.1.7 nel file e nell'indice", () => {
     const a = avvia();
-    assert.equal(a.meta.version, "1.1.6");
-    assert.equal(indice.find(v => v.name === "Iwara").version, "1.1.6");
+    assert.equal(a.meta.version, "1.1.7");
+    assert.equal(indice.find(v => v.name === "Iwara").version, "1.1.7");
 });
 
 test("senza vista web (app vecchie) resta il messaggio di prima e nessuna chiamata extra", async () => {

@@ -8,7 +8,7 @@ const mangayomiSources = [
         "typeSource": "single",
         "isNsfw": true,
         "itemType": 1,
-        "version": "1.4.4",
+        "version": "1.4.5",
         "dateFormat": "",
         "dateFormatLocale": "",
         "pkgPath": "anime/src/it/livecamrips.js",
@@ -122,15 +122,35 @@ class DefaultExtension extends MProvider {
         for (var k of Object.keys(h)) {
             if (k.toLowerCase() === "cf-mitigated") return /(?:^|,)\s*challenge\s*(?:,|$)/i.test(String(h[k]));
         }
+        // Dalla 145 il client conserva il segnale del server nella risposta.
+        // Un titolo o un messaggio di errore non devono aprire il browser.
+        if (this.hasApi("http", 145)) return false;
         if (/cloudflare (?:verification required|browser check)|verifica cloudflare richiesta/i.test(reason || "")) return true;
         if (typeof raw !== "string" || !/^\s*</.test(raw)) return false;
-        var head = raw.slice(0, 32768).split(/<body\b|<\/head\s*>/i)[0];
-        return /<title\b[^>]*>\s*(?:Just a moment|Un attimo|Checking your browser)[.…\s]*<\/title\s*>/i.test(head);
+        // Compatibilità con i client precedenti che potevano omettere
+        // l'intestazione o restituire un errore invece della risposta.
+        var start = raw.slice(0, 32768);
+        var head = start.split(/<body\b|<\/head\s*>/i)[0];
+        var title = /<title\b[^>]*>\s*(?:Just a moment|Un attimo|Checking your browser)[.…\s]*<\/title\s*>/i;
+        return title.test(head) && (status === 403 || status === 503 ||
+            /_cf_chl_opt|cf-browser-verification|challenge-platform\//.test(start));
+    }
+
+    // Apri solo la pagina pubblica che ha risposto, mai URL presi dall'errore,
+    // ricerche, profili, identificativi video o parametri della richiesta.
+    verificationPage(url) {
+        var home = BASE + "/";
+        if (typeof url !== "string" || url.indexOf(home) !== 0) return home;
+        var path = url.slice(BASE.length).split(/[?#]/)[0];
+        if (/^\/models\/(?:featured\/[1-9]\d{0,6}|[A-Z0](?:\/[1-9]\d{0,6})?)$/.test(path)) return BASE + path;
+        var section = path.replace(/\/[1-9]\d{0,6}$/, "");
+        if (SECTIONS.some(function (pair) { return pair[0] === section; })) return BASE + path;
+        return home;
     }
 
     // Il client può rifiutare la richiesta con una stringa, un Error o una
     // risposta annidata. Interpreta la causa, non mostrare URL o intestazioni.
-    requestError(name, err) {
+    requestError(name, err, url) {
         var res = err && err.response || err || {};
         var status = Number(res.statusCode || res.status || (err && (err.statusCode || err.status)));
         var cause = err && err.cause || {};
@@ -148,7 +168,7 @@ class DefaultExtension extends MProvider {
             // e gli host video esterni non offrono il controllo della fonte.
             var interactive = name === "LiveCamRips" && this.hasApi("webview", 138) && !this.onTv() &&
                 !/^(?:tizen|webos)$/i.test(mangayomi.os || "");
-            var marker = interactive ? "NEEDS_USER_VERIFICATION " + BASE + "/ " : "";
+            var marker = interactive ? "NEEDS_USER_VERIFICATION " + this.verificationPage(url) + " " : "";
             var verification = new Error(marker + name + ": il sito richiede una verifica nel browser.");
             verification.status = status;
             return verification;
@@ -213,10 +233,10 @@ class DefaultExtension extends MProvider {
                 res = await this.client.get(url, headers);
             }
         } catch (e) {
-            throw this.requestError(name, e);
+            throw this.requestError(name, e, url);
         }
         if (res == null || res.statusCode === 0 || res.status === 0) {
-            throw this.requestError(name, res);
+            throw this.requestError(name, res, url);
         }
         var code = Number(res && (res.statusCode || res.status)) || 0;
         // Alcuni client restituiscono il 302 di MixDrop, altri lo seguono già.
@@ -230,7 +250,7 @@ class DefaultExtension extends MProvider {
                 return this.request(location, { "User-Agent": UA }, name);
             }
         }
-        if (code >= 300 || this.browserCheck(res, code, "")) throw this.requestError(name, res);
+        if (code >= 300 || this.browserCheck(res, code, "")) throw this.requestError(name, res, url);
         if (postData != null && res && res.body && typeof res.body === "object") {
             return JSON.stringify(res.body);
         }
