@@ -8,7 +8,7 @@ const mangayomiSources = [
         "typeSource": "single",
         "isNsfw": true,
         "itemType": 1,
-        "version": "1.8.4",
+        "version": "1.8.5",
         "dateFormat": "",
         "dateFormatLocale": "",
         "pkgPath": "anime/src/it/pmvhaven.js",
@@ -566,8 +566,38 @@ class DefaultExtension extends MProvider {
             list.push(item);
         }
         if (minSec && !list.length) list = raw;
+        this.noteListed(vids);
         var hasNext = json.pagination ? !!json.pagination.hasNext : list.length > 0;
         return { list: list, hasNextPage: hasNext };
+    }
+
+    // L'elenco dice già i tag di ogni video: aprendo una scheda i simili si chiedono
+    // insieme ai dati del video, invece che dopo.
+    noteListed(rows) {
+        if (!this.hasApi("cache") || !rows.length) return;
+        var slim = rows.filter(function (v) { return v && v._id && v.title; }).map(function (v) {
+            var tags = Array.isArray(v.top5Tags) && v.top5Tags.length ? v.top5Tags : (Array.isArray(v.tags) ? v.tags : []);
+            return { _id: v._id, title: v.title, duration: v.duration, uploadDate: v.uploadDate,
+                thumbnailUrl: v.thumbnailUrl || v.thumbnail, top5Tags: tags.slice(0, 2) };
+        });
+        try { mangayomi.cache.set("listed", JSON.stringify(slim.concat(this.listedRows()).slice(0, 120)), 3600000); } catch (e) {}
+    }
+
+    listedRows() {
+        try {
+            var rows = this.hasApi("cache") && JSON.parse(mangayomi.cache.get("listed") || "[]");
+            return Array.isArray(rows) ? rows : [];
+        } catch (e) { return []; }
+    }
+
+    // Sapere se c'è un accesso serve solo al tag dei preferiti: non si richiede a ogni
+    // scheda. Accesso e uscita svuotano questa memoria.
+    async isLogged() {
+        var known = this.hasApi("cache") ? mangayomi.cache.get("logged") : null;
+        if (known) return known === "1";
+        var logged = !!(await this.currentUser());
+        if (this.hasApi("cache")) mangayomi.cache.set("logged", logged ? "1" : "0", 600000);
+        return logged;
     }
 
     toPlaylists(json) {
@@ -1316,44 +1346,75 @@ class DefaultExtension extends MProvider {
         return this.chapterExtras({ name: "Episodio 1", url: url }, dateValue, thumb);
     }
 
+    relatedTags(v) {
+        return (Array.isArray(v.top5Tags) && v.top5Tags.length ? v.top5Tags : (v.tags || []))
+            .map(function (t) { return this.cleanLine(t); }.bind(this))
+            .filter(function (t) { return t; }).slice(0, 2);
+    }
+
     // Video con gli stessi tag messi dopo «Episodio 1», così a fine video il player
     // passa al successivo. Prima i due tag principali insieme, poi solo il primo.
-    async relatedVideos(v, id) {
+    // Il sito a volte impiega diversi secondi: pick() dà quelli arrivati fin lì.
+    relatedSearch(v, id) {
         var mode = this.getPreference(PREF_RELATED) || "mix";
-        if (mode === "off") return [];
-        var tags = (Array.isArray(v.top5Tags) && v.top5Tags.length ? v.top5Tags : (v.tags || []))
-            .map(function (t) { return this.cleanLine(t); }.bind(this))
-            .filter(function (t) { return t; });
-        if (!tags.length) return [];
+        var tags = mode === "off" ? [] : this.relatedTags(v);
         var self = this;
         var want = 10;
-        var fetchSort = async function (sort) {
-            var out = [];
+        var lists = [[], []];
+        var fetchSort = async function (slot, sort) {
+            var out = lists[slot];
             var groups = tags.length > 1 ? [tags.slice(0, 2), tags.slice(0, 1)] : [tags.slice(0, 1)];
             for (var g = 0; g < groups.length && out.length < want; g++) {
                 try {
                     var json = await self.api("/api/videos?tags=" + encodeURIComponent(groups[g].join(",")) +
                         "&tagMode=AND&expandTags=false&sort=" + sort + "&limit=20&page=1");
-                    out = out.concat(json.data || json.videos || []);
+                    (json.data || json.videos || []).forEach(function (x) { out.push(x); });
                 } catch (e) {}
             }
-            return out;
         };
-        var lists = await Promise.all([
-            mode === "recent" ? [] : fetchSort("-views"),
-            mode === "popular" ? [] : fetchSort("-uploadDate"),
-        ]);
-        var seen = {};
-        seen[id] = 1;
-        var picked = [];
-        for (var i = 0; picked.length < want && (i < lists[0].length || i < lists[1].length); i++) {
-            [lists[0][i], lists[1][i]].forEach(function (x) {
-                if (!x || !x._id || seen[x._id] || picked.length >= want) return;
-                seen[x._id] = 1;
-                picked.push(x);
-            });
-        }
-        return picked;
+        return {
+            tags: tags.join(","),
+            started: Date.now(),
+            done: !tags.length ? Promise.resolve() : Promise.all([
+                mode === "recent" ? null : fetchSort(0, "-views"),
+                mode === "popular" ? null : fetchSort(1, "-uploadDate"),
+            ]),
+            pick: function () {
+                var seen = {};
+                seen[id] = 1;
+                var picked = [];
+                for (var i = 0; picked.length < want && (i < lists[0].length || i < lists[1].length); i++) {
+                    [lists[0][i], lists[1][i]].forEach(function (x) {
+                        if (!x || !x._id || seen[x._id] || picked.length >= want) return;
+                        seen[x._id] = 1;
+                        picked.push(x);
+                    });
+                }
+                return picked;
+            },
+        };
+    }
+
+    // Se i simili non arrivano in tempo, dopo il video si prosegue con quelli che
+    // lo seguono nell'elenco da cui è stato aperto.
+    listedAfter(id) {
+        if ((this.getPreference(PREF_RELATED) || "mix") === "off") return [];
+        var rows = this.listedRows(), seen = {}, at = -1;
+        for (var i = 0; i < rows.length && at < 0; i++) if (rows[i]._id === id) at = i;
+        if (at < 0) return [];
+        seen[id] = true;
+        return rows.slice(at + 1).concat(rows.slice(0, at)).filter(function (x) {
+            return seen[x._id] ? false : (seen[x._id] = true);
+        }).slice(0, 10);
+    }
+
+    // La scheda non aspetta i simili più di un secondo in tutto.
+    async relatedVideos(search, id) {
+        var left = Math.max(250, 1000 - (Date.now() - search.started));
+        var late = typeof setTimeout !== "function" ? null : new Promise(function (resolve) { setTimeout(resolve, left); });
+        await (late ? Promise.race([search.done, late]) : search.done);
+        var found = search.pick();
+        return found.length || !search.tags ? found : this.listedAfter(id);
     }
 
     async getDetail(url) {
@@ -1415,13 +1476,16 @@ class DefaultExtension extends MProvider {
             return detail;
         }
 
+        var listed = this.listedRows().filter(function (x) { return x._id === id; })[0];
+        var search = listed && this.relatedTags(listed).length ? this.relatedSearch(listed, String(id || "")) : null;
         var both = await Promise.all([
             this.api("/api/videos/" + id),
-            this.currentUser(),
+            this.isLogged(),
         ]);
         var json = both[0];
         var v = json.data || json.video || json;
-        var logged = !!both[1];
+        var logged = both[1];
+        if (!search || search.tags !== this.relatedTags(v).join(",")) search = this.relatedSearch(v, String(id || ""));
 
         var genre = [];
         var main = Array.isArray(v.top5Tags) ? v.top5Tags.slice(0, 3) : [];
@@ -1468,7 +1532,7 @@ class DefaultExtension extends MProvider {
             if (duration) detail.chapters[0].duration = duration;
             if (detail.chapters[0].thumbnailUrl) detail.imageUrl = detail.chapters[0].thumbnailUrl;
         }
-        try { related = await this.relatedVideos(v, String(id || "")); } catch (e) {}
+        try { related = await this.relatedVideos(search, String(id || "")); } catch (e) {}
         for (var k = 0; k < related.length; k++) {
             var rv = related[k];
             var next = this.chapterExtras({

@@ -8,7 +8,7 @@ const mangayomiSources = [
         "typeSource": "single",
         "isNsfw": true,
         "itemType": 1,
-        "version": "1.5.3",
+        "version": "1.5.4",
         "dateFormat": "",
         "dateFormatLocale": "",
         "pkgPath": "anime/src/it/hypnotube.js",
@@ -424,6 +424,7 @@ class DefaultExtension extends MProvider {
     }
 
     async logout() {
+        this.memory("session", "");
         this._cookie = null;
         this._sessionReady = false;
         this._gateAttempted = false;
@@ -743,10 +744,15 @@ class DefaultExtension extends MProvider {
         var body = res && res.body ? String(res.body) : "";
         if (/"blocked"\s*:\s*true/.test(body)) return false;
         this._sessionReady = true;
+        this.memory("session", "1");
         return true;
     }
 
+    // Il sito ricorda il controllo con un cookie, che l'app conserva. Rifarlo a ogni passo
+    // costava una richiesta in più per ogni elenco, scheda e video: se la pagina lo chiede
+    // di nuovo, getPage e searchRequest lo ripetono.
     async ensureSession() {
+        if (!this._sessionReady && this.memory("session")) this._sessionReady = true;
         if (this._sessionReady) return;
         if (this._sessionPromise) {
             await this._sessionPromise;
@@ -776,6 +782,7 @@ class DefaultExtension extends MProvider {
         }
         this._gateRetried = true;
         this._sessionReady = false;
+        this.memory("session", "");
         await this.passGate(this.pathOf(url) || "/");
         h = this.headers();
         res = await this.client.get(url, h);

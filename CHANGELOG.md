@@ -1,5 +1,16 @@
 # Novità
 
+## 2 gennaio 2027 — velocità di 7 estensioni
+
+Tempi misurati con il motore dell'app su computer, non sull'iPhone. Filtri invariati.
+
+- **Link universale 1.4.29** — La scheda lascia già pronto il video: si apre in meno di un decimo di secondo invece di 1,8. Scheda da 1,4 a 0,6 secondi, ricerca da 2,6 a 1,1. La raccolta Gooning non aspetta più il sito più lento: 4 secondi invece di 9. Pornhub si apre subito nella versione italiana, senza un rinvio a ogni passo.
+- **JAV Guru 1.1.14** — Il server Dood ora dà il video; prima non lo dava mai, perché la sua pagina veniva riaperta senza Referer. I video si aprono in 2-3 secondi invece di 6-15. Un server che impiega oltre 3 secondi a rispondere non viene più scelto per primo solo perché ha la qualità più alta.
+- **PandaTV 1.0.6** — La prima pagina chiede al sito una sola risposta invece di tre. Dati del BJ e diretta si chiedono insieme: scheda da 1,9 a 0,5 secondi. Scorrendo, l'elenco appena letto si riusa.
+- **PMVHaven 1.8.5** — I video simili si cercano insieme alla scheda e non la trattengono più di un secondo: da 2,4 a 1 secondo. Se il sito è lento, dopo il video si prosegue con quelli che lo seguono nell'elenco da cui è stato aperto.
+- **AnimeWorld 1.5.4 e AnimeSaturn 1.0.5** — Le serie con centinaia di episodi si leggono da 5 a 9 volte più in fretta. Su AnimeWorld le date di AniList non trattengono la scheda oltre 2 secondi e alla riapertura sono già pronte.
+- **HypnoTube 1.5.4** — Il controllo di accesso si fa una volta ogni dieci minuti invece che a ogni passo.
+
 ## 2 gennaio 2027 — 13 estensioni
 
 Provate con il motore dell'app su computer, non sull'iPhone.

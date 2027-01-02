@@ -8,7 +8,7 @@ const mangayomiSources = [
         "typeSource": "single",
         "isNsfw": false,
         "itemType": 1,
-        "version": "1.0.4",
+        "version": "1.0.5",
         "dateFormat": "",
         "dateFormatLocale": "",
         "pkgPath": "anime/src/it/animesaturn.js",
@@ -721,6 +721,35 @@ function checkedOn(state) {
     return state === true || state === 1;
 }
 
+// Valore di un attributo scritto nel tag, con le poche entità usate dal sito.
+var ATTRIBUTES = {};
+
+function tagAttribute(tag, name) {
+    var re = ATTRIBUTES[name] || (ATTRIBUTES[name] = new RegExp("\\s" + name + "\\s*=\\s*(?:\"([^\"]*)\"|'([^']*)')"));
+    var m = tag.match(re);
+    var value = m ? (m[1] != null ? m[1] : m[2]) : "";
+    return value.indexOf("&") === -1 ? value : value.replace(/&quot;/g, '"').replace(/&#0?39;|&apos;/g, "'")
+        .replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&amp;/g, "&");
+}
+
+// Una serie lunga ha più di mille episodi e i loro riquadri sono quasi tutta la
+// pagina. Chiederli uno per uno al documento costava oltre un secondo: si leggono dal
+// testo e si tolgono prima di costruire il documento.
+function splitEpisodes(html) {
+    var tiles = [], rest = [], from = 0, at = 0;
+    while ((at = html.indexOf("ep-tile", at)) !== -1) {
+        var start = html.lastIndexOf("<a", at), open = html.indexOf(">", at);
+        var end = open === -1 ? -1 : html.indexOf("</a>", open);
+        var tag = start >= from && end !== -1 ? html.slice(start, open + 1) : "";
+        if (!/^<a(?=\s)[^>]*\sclass\s*=\s*["'](?:[^"']*\s)?ep-tile(?:\s[^"']*)?["'][^>]*>$/.test(tag)) { at += 7; continue; }
+        tiles.push({ tag: tag, text: html.slice(open + 1, end).replace(/<[^>]*>/g, " ").trim() });
+        rest.push(html.slice(from, start));
+        from = at = end + 4;
+    }
+    rest.push(html.slice(from));
+    return { tiles: tiles, before: rest[0], html: rest.join("") };
+}
+
 class DefaultExtension extends MProvider {
     hasApi(name, minBuild) {
         if (typeof mangayomi === "undefined" || !mangayomi ||
@@ -753,13 +782,18 @@ class DefaultExtension extends MProvider {
         return v && String(v).length ? String(v) : "";
     }
 
-    async doc(path) {
+    async page(path) {
         var url = String(path).indexOf("http") === 0 ? path : this.getBaseUrl() + path;
         var res = await this.client.get(url);
         if (!res || res.statusCode >= 400) {
             throw new Error("Il sito ha risposto con errore " + (res ? res.statusCode : ""));
         }
-        return { doc: new Document(res.body), html: res.body || "" };
+        return String(res.body || "");
+    }
+
+    async doc(path) {
+        var html = await this.page(path);
+        return { doc: new Document(html), html: html };
     }
 
     filterValue(filters, name) {
@@ -1010,7 +1044,12 @@ class DefaultExtension extends MProvider {
     async getDetail(url) {
         var series = this.seriesPath(url);
         if (series.indexOf("/anime/") !== 0) series = this.pathOf(url);
-        var doc = (await this.doc(series)).doc;
+        var split = splitEpisodes(await this.page(series));
+        // Titolo, trama e dati stanno sopra gli episodi: il resto non serve.
+        var above = split.tiles.length > 0 && ["<h1", "ag-story", "ag-meta", "ag-poster"].every(function (mark) {
+            return split.before.indexOf(mark) !== -1;
+        });
+        var doc = new Document(above ? split.before : split.html);
 
         var h1 = doc.selectFirst("h1");
         var name = h1 && h1.text ? h1.text.trim() : "";
@@ -1070,24 +1109,25 @@ class DefaultExtension extends MProvider {
 
         var chapters = [];
         var seen = {};
-        for (var a of doc.select("a.ep-tile")) {
-            var href = a.getHref;
+        var stable = this.hasApi("stableEpisodeIds"), hasCover = /^https?:\/\//.test(imageUrl);
+        for (var i = 0; i < split.tiles.length; i++) {
+            var tile = split.tiles[i], href = tagAttribute(tile.tag, "href");
             if (!href) continue;
             var watch = this.watchPath(href);
             if (!watch) continue;
             var epUrl = "/anime/" + watch;
             if (seen[epUrl]) continue;
             seen[epUrl] = true;
-            var title = (a.attr("title") || "").trim();
+            var title = tagAttribute(tile.tag, "title").trim();
             if (!title) {
-                var num = (href.match(/ep-(\d+(?:\.\d+)?)/i) || [])[1] || (a.text ? a.text.trim() : "");
+                var num = (href.match(/ep-(\d+(?:\.\d+)?)/i) || [])[1] || tile.text;
                 title = num ? "Episodio " + num : "Episodio";
             }
             var chapter = { name: title, url: epUrl };
-            if (this.hasApi("stableEpisodeIds")) chapter.id = "saturn:" + watch.split("/").pop();
+            if (stable) chapter.id = "saturn:" + watch.split("/").pop();
             // Come AnimeWorld: senza miniatura dell'episodio la TV mostra il
             // riquadro vuoto. La locandina è la stessa del dettaglio.
-            if (/^https?:\/\//.test(imageUrl)) chapter.thumbnailUrl = imageUrl;
+            if (hasCover) chapter.thumbnailUrl = imageUrl;
             chapters.push(chapter);
         }
         chapters.reverse();

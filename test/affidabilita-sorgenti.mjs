@@ -4348,3 +4348,287 @@ test("Link universale: link di xVideos completi, canali e pagine legali fuori da
     const dettaglio = await est.getDetail(sito + "/prova-episode-02");
     assert.deepEqual(Array.from(dettaglio.chapters, c => c.url.split("#")[0]), [sito + "/prova-episode-02"]);
 });
+
+// Pagina di una serie: un blocco di testa con i dati e un elenco lungo di episodi.
+function paginaConEpisodi(quanti, episodio) {
+    return Array.from({ length: quanti }, (_, i) => episodio(i + 1)).join("\n");
+}
+
+test("AnimeWorld: gli episodi si leggono dal testo, in ordine, senza doppioni fra i server", async () => {
+    const motore = carica("animeworld");
+    const { splitEpisodes, tagAttribute } = motore;
+    const riga = (n, server) => `<li class="episode"><a data-episode-id="${n}" data-id="c${n}" data-episode-num="${n}"` +
+        ` href="/play/serie.x/${server}${n}" class="active">${n}</a></li>`;
+    const pagina = '<div class="widget info"><div class="desc">Trama</div></div><ul class="episodes">' +
+        paginaConEpisodi(3, n => riga(n, "a")) + "</ul><ul>" + paginaConEpisodi(3, n => riga(n, "b")) +
+        '</ul><li class="episode-note"><a href="/altro">Nota</a></li><p>Coda</p>';
+    const { rows, html } = splitEpisodes(pagina);
+    assert.equal(rows.length, 6);
+    assert.equal(tagAttribute(rows[0].tag, "href"), "/play/serie.x/a1");
+    assert.equal(tagAttribute(rows[5].tag, "data-id"), "c3");
+    assert.equal(rows[2].text, "3");
+    // Il resto della pagina arriva intero al documento, compresi i nomi simili.
+    assert.ok(html.includes("Trama") && html.includes("Coda") && html.includes("episode-note"));
+    assert.ok(!html.includes("data-episode-num"));
+    assert.equal(tagAttribute('<a title="Tom &amp; Jerry&#039;s &quot;Show&quot;" x-title="no">', "title"), 'Tom & Jerry\'s "Show"');
+});
+
+test("AnimeWorld: AniList non trattiene la scheda e alla riapertura è già pronto", async () => {
+    const api = ambienteApi4();
+    let chiamate = 0, rispondi = null;
+    const avvia = () => {
+        const motore = carica("animeworld");
+        motore.mangayomi = api;
+        motore.setTimeout = (funzione, ms) => setTimeout(funzione, ms / 100);
+        motore.est.client.post = () => {
+            chiamate++;
+            return new Promise(risolvi => { rispondi = risolvi; });
+        };
+        return motore.est;
+    };
+    const lenta = avvia().anilistEpisodes("21");
+    assert.deepEqual(Object.keys(await lenta), [], "Dopo due secondi si prosegue senza date");
+    rispondi({ statusCode: 200, body: JSON.stringify({ data: { Page: { airingSchedules: [{ episode: 5, airingAt: 1700000000 }] } } }) });
+    await new Promise(risolvi => setTimeout(risolvi, 5));
+    const pronta = await avvia().anilistEpisodes("21");
+    assert.equal(pronta[5].date, "1700000000000");
+    assert.equal(chiamate, 1);
+});
+
+test("AnimeSaturn: i riquadri degli episodi non pesano sul documento", () => {
+    const { splitEpisodes, tagAttribute } = carica("animesaturn");
+    const pagina = '<h1>Serie</h1><a class="ep-tile-all" href="/tutti">Tutti</a>' + paginaConEpisodi(4, n =>
+        `<a href="/episode/serie-x/ep-${n}" class="grid ep-tile" title="Episodio ${n}"> ${n} <span><svg></svg></span></a>`) +
+        '<a class="ep-tile" href="/episode/serie-x/ep-5">5</a><footer>Coda</footer>';
+    const { tiles, before, html } = splitEpisodes(pagina);
+    assert.deepEqual(Array.from(tiles, t => tagAttribute(t.tag, "href")), [1, 2, 3, 4, 5].map(n => `/episode/serie-x/ep-${n}`));
+    assert.equal(tagAttribute(tiles[0].tag, "title"), "Episodio 1");
+    assert.equal(tagAttribute(tiles[4].tag, "title"), "");
+    assert.equal(tiles[4].text, "5");
+    assert.ok(before.startsWith("<h1>Serie</h1>") && !before.includes("ep-1"));
+    assert.ok(html.includes("/tutti") && html.includes("Coda") && !html.includes("/ep-"));
+});
+
+test("Link universale: i collegamenti letti dal testo sono gli stessi dell'espressione regolare", () => {
+    const { anchorsOf, shortAnchors, matchAnchors, fileAddresses, metaTags, metaContent } = carica("linkuniversale");
+    const pagine = [
+        '<article><a href="/1" title="Uno"><img src="/1.jpg"></a><a\nhref="/2">Due <b>x</b></a></article><abbr>no</abbr><a href="/3">aperto',
+        '<A HREF="/1">Maiuscolo</A><a href="/2">misto</A>',
+        '<a href="/aperto"><div>mai chiuso</div><a href="/3">Tre</a><address>via</address>',
+        "nessun collegamento",
+    ];
+    for (const pagina of pagine) {
+        assert.deepEqual(JSON.parse(JSON.stringify(anchorsOf(pagina))), JSON.parse(JSON.stringify(matchAnchors(pagina))));
+    }
+    // Un collegamento lasciato aperto non nasconde il pulsante che segue.
+    const lunga = '<a href="/aperto">' + "x".repeat(400) + '<a class="next" href="/pagina/2">Avanti</a>';
+    const brevi = shortAnchors(lunga, 240);
+    assert.equal(brevi.length, 1);
+    assert.match(brevi[0].attrs, /\/pagina\/2/);
+    assert.equal(brevi[0].inner, "Avanti");
+
+    const testo = 'x="https://a.test/v/1.mp4?t=1&amp;b=2" //b.test/2.m3u8 https://c.test/3.mp4.jpg \'/relativo/4.mp4\' https://d.test/5.MP4) https://e.test/mp4';
+    const attesi = testo.match(/(?:https?:)?\/\/[^\s"'<>\\()]+?\.(?:m3u8|mp4|webm|mkv|mov|m4v)(?:\?[^\s"'<>\\()]*)?(?=[\s"'<>\\()]|$)/gi);
+    assert.deepEqual(Array.from(fileAddresses(testo), f => f[0]), attesi);
+
+    const grande = "<head>" + " ".repeat(30000) + '<meta property="og:title" content="Titolo > vero"></head>' + "<p>testo</p>".repeat(2000) +
+        '<meta itemprop="thumbnailUrl" content="/a.jpg">';
+    assert.ok(metaTags(grande).length < 9000);
+    assert.equal(metaContent(grande, ["og:title"]), "Titolo > vero");
+    assert.equal(metaContent(grande, ["og:image", "thumbnailUrl"]), "/a.jpg");
+});
+
+test("Link universale: il video si apre con quello che la scheda ha già letto", async () => {
+    const api = ambienteApi4();
+    const richieste = [];
+    const pagina = '<html><head><meta property="og:title" content="Prova"><meta property="og:type" content="video.other"></head>' +
+        '<script>var media={"videoUrl":"https:\\/\\/file.example\\/hls\\/720P.mp4\\/master.m3u8"},' +
+        '"embedUrl":"&amp;lt;iframe src=&amp;quot;https:\\/\\/sito.example\\/embed\\/1&amp;quot;"</script></html>';
+    const avvia = () => {
+        const est = caricaApi4("linkuniversale", api);
+        est.client.get = async url => {
+            richieste.push(url);
+            return { statusCode: 200, body: pagina, request: { url } };
+        };
+        return est;
+    };
+    const scheda = await avvia().getDetail("https://sito.example/video/12345/prova");
+    assert.equal(scheda.chapters.length, 1);
+    assert.equal(richieste.length, 1);
+    const video = await avvia().getVideoList(scheda.chapters[0].url);
+    assert.equal(video[0].url, "https://file.example/hls/720P.mp4/master.m3u8");
+    assert.equal(richieste.length, 1, "Né la pagina né il codice da incorporare si riaprono");
+    // Senza la memoria dell'app, o per un altro video, la pagina si legge.
+    await avvia().getVideoList("https://sito.example/video/99999/altro");
+    assert.equal(richieste.length, 2);
+});
+
+test("Link universale: la versione nella lingua del telefono si apre senza rinvii ripetuti", async () => {
+    const api = ambienteApi4();
+    const richieste = [];
+    const avvia = () => {
+        const est = caricaApi4("linkuniversale", api);
+        est.client.get = async url => {
+            richieste.push(url);
+            const finale = url.replace("https://www.sito.example", "https://it.sito.example");
+            return { statusCode: url.includes("/rotta") ? 404 : 200, body: "<title>x</title>", request: { url: finale } };
+        };
+        return est;
+    };
+    await avvia().getWithRetry("https://www.sito.example/rotta", {});
+    await avvia().getWithRetry("https://www.sito.example/video?o=1", {});
+    await avvia().getWithRetry("https://www.sito.example/video?o=2", {});
+    assert.deepEqual(richieste, [
+        "https://www.sito.example/rotta", "https://www.sito.example/video?o=1", "https://it.sito.example/video?o=2",
+    ]);
+    // Un rinvio a un'altra pagina o a un altro sito non vale come versione linguistica.
+    const est = caricaApi4("linkuniversale");
+    est.noteHost("https://www.sito.example/a", { statusCode: 200, request: { url: "https://it.sito.example/accesso" } });
+    est.noteHost("https://www.sito.example/a", { statusCode: 200, request: { url: "https://altro.example/a" } });
+    assert.equal(est.localHost("https://www.sito.example/a"), "https://www.sito.example/a");
+});
+
+test("Link universale: la raccolta non aspetta il sito più lento", async () => {
+    const motore = carica("linkuniversale");
+    motore.mangayomi = ambienteApi4();
+    motore.setTimeout = (funzione, ms) => setTimeout(funzione, ms / 50);
+    const { est } = motore;
+    est.sites = () => [];
+    est.searchUrl = async sito => sito + "/cerca";
+    est.homeLinks = async () => ({});
+    est.listing = async url => {
+        const nome = new URL(url).hostname;
+        if (/sunporno|xozilla/.test(nome)) await new Promise(risolvi => setTimeout(risolvi, 2000));
+        return { list: [{ name: "PMV " + nome, link: url + "/1", imageUrl: "" }], hasNextPage: true };
+    };
+    const inizio = Date.now();
+    const { list } = await est.gooning("", 1);
+    assert.equal(list.length, 8);
+    assert.ok(Date.now() - inizio < 1000);
+});
+
+test("PMVHaven: i simili si chiedono insieme alla scheda e non la trattengono", async () => {
+    const api = ambienteApi4();
+    const video = n => ({ _id: "v" + n, title: "Video " + n, top5Tags: ["Uno", "Due", "Tre"], thumbnailUrl: "https://example.org/a.jpg" });
+    let richieste = [], lento = false;
+    const avvia = () => {
+        const motore = carica("pmvhaven");
+        motore.mangayomi = api;
+        motore.setTimeout = (funzione, ms) => setTimeout(funzione, ms / 20);
+        motore.est.api = async path => {
+            richieste.push(path.split("&")[0]);
+            if (path === "/api/auth/session") return {};
+            if (path.startsWith("/api/videos/")) return { data: video(1) };
+            if (lento) await new Promise(risolvi => setTimeout(risolvi, 3000));
+            return { data: [video(1), video(7), video(8)] };
+        };
+        return motore.est;
+    };
+    avvia().toList({ videos: [1, 2, 3, 4].map(video) });
+    const nomi = scheda => Array.from(scheda.chapters, c => c.url);
+    const prima = await avvia().getDetail("v1");
+    assert.deepEqual(nomi(prima), ["v8", "v7", "v1"]);
+    // I tag erano già nell'elenco: le ricerche partono prima dei dati del video.
+    assert.ok(richieste.indexOf("/api/videos?tags=Uno%2CDue") < richieste.indexOf("/api/videos/v1"));
+    richieste = [];
+    lento = true;
+    const inizio = Date.now();
+    const seconda = await avvia().getDetail("v1");
+    assert.ok(Date.now() - inizio < 1000);
+    assert.deepEqual(nomi(seconda), ["v4", "v3", "v2", "v1"], "In ritardo si prosegue con l'elenco di partenza");
+    assert.ok(!richieste.includes("/api/auth/session"), "L'accesso non si ricontrolla a ogni scheda");
+});
+
+test("PandaTV: una richiesta per la prima pagina, le altre insieme, scheda e canale in parallelo", async () => {
+    const api = ambienteApi4();
+    const diretta = n => ({ userId: "bj" + n, userIdx: n, userNick: "Nome " + n, title: "Titolo " + n, user: 1000 - n, type: "free", category: "ind", isLive: true });
+    const tutte = Array.from({ length: 230 }, (_, i) => diretta(i + 1));
+    let richieste = [], aperte = 0, massimo = 0;
+    const avvia = () => {
+        const est = caricaApi4("pandatv", api);
+        est.apiPost = async (path, campi) => {
+            richieste.push(path + (campi.offset ? " " + campi.offset : ""));
+            massimo = Math.max(massimo, ++aperte);
+            await new Promise(risolvi => setTimeout(risolvi, 5));
+            aperte--;
+            if (path === "/v1/member/bj") return { result: true, bjInfo: { idx: Number(campi.userId.slice(2)), nick: "Nome" } };
+            if (path === "/v1/live/play") return { result: true, media: { isLive: true, title: "Prova" } };
+            return { result: true, list: tutte.slice(Number(campi.offset), Number(campi.offset) + 100), page: { total: 230 } };
+        };
+        return est;
+    };
+    const prima = await avvia().getPopular(1);
+    assert.equal(prima.list.length, 24);
+    assert.ok(prima.hasNextPage);
+    assert.deepEqual(richieste, ["/v1/live 0"]);
+    richieste = [];
+    const seconda = await avvia().getPopular(2);
+    assert.deepEqual(richieste, ["/v1/live 0", "/v1/live 100", "/v1/live 200"]);
+    assert.equal(massimo, 2, "Le pagine dopo la prima si chiedono insieme");
+    assert.equal(seconda.list[0].link, "/play/bj25");
+    richieste = [];
+    await avvia().getPopular(3);
+    assert.deepEqual(richieste, [], "Scorrendo, l'elenco appena letto si riusa");
+    massimo = 0;
+    await avvia().loadRoom("bj5");
+    assert.deepEqual(richieste.sort(), ["/v1/live/play", "/v1/member/bj"]);
+    assert.equal(massimo, 2);
+});
+
+test("JAV Guru: Dood si apre dalla pagina già letta e un server lento passa dietro", async () => {
+    const motore = carica("javguru");
+    motore.setTimeout = setTimeout;
+    motore.clearTimeout = clearTimeout;
+    const { est } = motore;
+    const intestazioni = {};
+    est.client.get = async (url, headers) => {
+        intestazioni[url] = headers;
+        if (url === "https://jav.guru/1/prova/") {
+            return { statusCode: 200, body: '<h1>Prova</h1><iframe src="https://dood.example/e/abc"></iframe>' };
+        }
+        if (url === "https://dood.example/e/abc") {
+            return { statusCode: 200, body: "$.get('/pass_md5/12-34/segno', f); return a + \"?token=segno&expiry=\" + Date.now();", request: { url } };
+        }
+        if (url === "https://dood.example/pass_md5/12-34/segno") return { statusCode: 200, body: "https://file.example/u5kj/" };
+        return { statusCode: 404, body: "" };
+    };
+    const [video] = await est.getVideoList("/1/prova/");
+    assert.match(video.url, /^https:\/\/file\.example\/u5kj\/[A-Za-z0-9]{10}\?token=segno&expiry=\d+$/);
+    assert.equal(video.headers.Referer, "https://dood.example/");
+    assert.equal(intestazioni["https://dood.example/pass_md5/12-34/segno"].Referer, "https://dood.example/e/abc");
+
+    est.videosFromHtml = async () => {
+        est._tried = { x: true };
+        return [
+            { url: "https://lento.example/1080.m3u8", quality: "1080p · lento", _slow: true },
+            { url: "https://uno.example/480.m3u8", quality: "480p · uno" },
+            { url: "https://due.example/720.m3u8", quality: "720p · due" },
+            { url: "https://tre.example/file?token=1", quality: "Dood" },
+            { url: "https://due.example/master.m3u8", quality: "Auto · due" },
+        ];
+    };
+    const ordine = Array.from(await est.getVideoList("/1/prova/"), v => v.quality);
+    assert.deepEqual(ordine, ["720p · due", "1080p · lento", "Dood", "480p · uno", "Auto · due"]);
+});
+
+test("HypnoTube: il controllo di accesso non si ripete a ogni passo", async () => {
+    const api = ambienteApi4();
+    let controlli = 0, scaduto = false;
+    const avvia = () => {
+        const est = caricaApi4("hypnotube", api);
+        est.client.post = async () => {
+            controlli++;
+            scaduto = false;
+            return { statusCode: 200, headers: {}, body: '{"ok":true}' };
+        };
+        est.client.get = async () => ({ statusCode: 200, headers: {}, body: scaduto ? "Checking access" : "<p>pagina</p>" });
+        return est;
+    };
+    for (let passo = 0; passo < 3; passo++) await avvia().getPage("https://hypnotube.com/video/1", {});
+    assert.equal(controlli, 1);
+    scaduto = true;
+    assert.match(await avvia().getPage("https://hypnotube.com/video/1", {}), /pagina/);
+    assert.equal(controlli, 2);
+    await avvia().getPage("https://hypnotube.com/video/2", {});
+    assert.equal(controlli, 2);
+});

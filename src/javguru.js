@@ -8,7 +8,7 @@ const mangayomiSources = [
         "typeSource": "single",
         "isNsfw": true,
         "itemType": 1,
-        "version": "1.1.13",
+        "version": "1.1.14",
         "dateFormat": "",
         "dateFormatLocale": "",
         "pkgPath": "anime/src/it/javguru.js",
@@ -1342,7 +1342,7 @@ class DefaultExtension extends MProvider {
                         results = results.concat(got);
                         // Il primo server basta per aprire. Gli altri hanno
                         // ancora un attimo, poi Riprendi non aspetta il più lento.
-                        if (!grace && typeof setTimeout === "function") grace = setTimeout(finish, 2500);
+                        if (!grace && typeof setTimeout === "function") grace = setTimeout(finish, 1200);
                     }
                     pending -= 1;
                     if (pending === 0) finish();
@@ -1361,8 +1361,23 @@ class DefaultExtension extends MProvider {
             if (!key || tried[key]) return false;
             tried[key] = true;
             return true;
-        }).map(function (v) { return self.expandHls(v); }), 2000);
+        }).map(function (v) { return self.expandHls(v); }), 1200);
         return [].concat.apply([], parts);
+    }
+
+    // Dood dà l'indirizzo del file in una seconda risposta, come la chiede il suo lettore.
+    // L'estrattore dell'app riapre la pagina senza Referer, viene rimandato alla home e non
+    // trovava mai nulla: qui si usa la pagina già letta.
+    async doodVideo(html, pageUrl) {
+        var path = String(html).match(/["'](\/pass_md5\/[^"'\s]+)["']/);
+        if (!path) return null;
+        var token = (html.match(/[?&]token=([^&"'\s]+)&expiry=/) || [])[1] || path[1].split("/").pop();
+        var res = await this.getTimed(originOf(pageUrl) + path[1], { "User-Agent": UA, "Referer": pageUrl }, 8000);
+        var base = String(res && res.body || "").trim();
+        if (!res || res.statusCode >= 400 || !/^https?:\/\/\S+$/.test(base)) return null;
+        var letters = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789", tail = "";
+        for (var i = 0; i < 10; i++) tail += letters.charAt(Math.floor(Math.random() * letters.length));
+        return this.video(base + tail + "?token=" + token + "&expiry=" + Date.now(), "Dood", 0, originOf(pageUrl) + "/");
     }
 
     async videosFromFrame(frameUrl, referer, depth) {
@@ -1370,6 +1385,10 @@ class DefaultExtension extends MProvider {
         var html = page.body;
         var finalUrl = page.url || frameUrl;
         if (/embed restricted for this domain/i.test(html)) return [];
+        if (!this.onTv()) {
+            var dood = await this.doodVideo(html, finalUrl);
+            if (dood) return [dood];
+        }
         var voe = voePayload(html);
         if (voe && (voe.source || voe.direct_access_url)) {
             var found = [];
@@ -1422,11 +1441,12 @@ class DefaultExtension extends MProvider {
         // La TV non imposta Referer e User-Agent nel lettore: verifichiamo
         // direttamente in queste condizioni, una sola volta per indirizzo.
         var options = this.onTv() ? { "Accept": "*/*" } : (headers || {});
+        var asked = Date.now();
         var res = await this.getTimed(url, options, 8000);
         var body = this.playlistBody(res);
         if (!body) return null;
         var base = this.pageUrlOf(res, url);
-        return { body: body, headers: options, base: base };
+        return { body: body, headers: options, base: base, slow: Date.now() - asked > 3000 };
     }
 
     async expandHls(entry) {
@@ -1445,6 +1465,7 @@ class DefaultExtension extends MProvider {
                 quality: "Auto · " + hostOf(entry.url).replace(/^www\./, ""),
                 headers: playHeaders,
                 _score: (entry._score || 0) + 1000,
+                _slow: read.slow,
             }];
         }
         var lines = body.split(/\r?\n/);
@@ -1489,6 +1510,7 @@ class DefaultExtension extends MProvider {
                 quality: (v.h ? v.h + "p" : "HLS") + " · " + host,
                 headers: playHeaders,
                 _score: baseScore + (v.h || 0),
+                _slow: read.slow,
             };
             if (v.audio && v.audio.length) item.audios = v.audio;
             return item;
@@ -1502,6 +1524,7 @@ class DefaultExtension extends MProvider {
                 quality: "Auto · " + host,
                 headers: playHeaders,
                 _score: baseScore,
+                _slow: read.slow,
             };
             out.push(master);
         }
@@ -1582,13 +1605,21 @@ class DefaultExtension extends MProvider {
                 var bm = /\bAuto\b/.test(b.quality || "") ? 1 : 0;
                 if (am !== bm) return bm - am;
             } else {
-                var ah = Number((String(a.quality || "").match(/\b(\d{3,4})p/i) || [])[1]) || 0;
-                var bh = Number((String(b.quality || "").match(/\b(\d{3,4})p/i) || [])[1]) || 0;
+                // Un server che impiega oltre 3 secondi per un testo di poche righe fa
+                // aspettare anche il video: un 720p pronto vale più del suo 1080p. I file
+                // interi (VOE, Dood) non dicono la qualità ma partono subito: stanno fra
+                // 480p e 720p.
+                var worth = function (v) {
+                    var height = Number((String(v.quality || "").match(/\b(\d{3,4})p/i) || [])[1]) || 0;
+                    if (!height && !/\bAuto\b|\bHLS\b/.test(v.quality || "") && !/\.m3u8(\?|$)/i.test(v.url)) height = 500;
+                    return height - (v._slow ? 400 : 0);
+                };
+                var ah = worth(a), bh = worth(b);
                 if (ah !== bh) return bh - ah;
             }
             return (b._score || 0) - (a._score || 0);
         });
-        expanded.forEach(function (v) { delete v._score; });
+        expanded.forEach(function (v) { delete v._score; delete v._slow; });
         return expanded;
     }
 

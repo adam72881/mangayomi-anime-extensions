@@ -8,7 +8,7 @@ const mangayomiSources = [
         "typeSource": "single",
         "isNsfw": false,
         "itemType": 1,
-        "version": "1.5.3",
+        "version": "1.5.4",
         "dateFormat": "",
         "dateFormatLocale": "",
         "pkgPath": "anime/src/it/animeworld.js",
@@ -60,6 +60,37 @@ const STATUSES = [
 
 const LATEST_SEEN = "animeworld_latest_seen";
 
+// Valore di un attributo scritto nel tag, con le poche entità usate dal sito.
+var ATTRIBUTES = {};
+
+function tagAttribute(tag, name) {
+    var re = ATTRIBUTES[name] || (ATTRIBUTES[name] = new RegExp("\\s" + name + "\\s*=\\s*(?:\"([^\"]*)\"|'([^']*)')"));
+    var m = tag.match(re);
+    var value = m ? (m[1] != null ? m[1] : m[2]) : "";
+    return value.indexOf("&") === -1 ? value : value.replace(/&quot;/g, '"').replace(/&#0?39;|&apos;/g, "'")
+        .replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&amp;/g, "&");
+}
+
+// Una serie lunga ha più di 900 episodi, che pesano quanto il resto della pagina.
+// Chiederli uno per uno al documento costava quasi un secondo: si leggono dal testo
+// e si tolgono prima di costruire il documento.
+function splitEpisodes(html) {
+    var rows = [], rest = [], from = 0, at = 0;
+    while ((at = html.indexOf("<li", at)) !== -1) {
+        var open = html.indexOf(">", at);
+        if (open === -1) break;
+        if (!/\sclass\s*=\s*["'](?:[^"']*\s)?episode(?:\s[^"']*)?["']/.test(html.slice(at, open + 1))) { at = open; continue; }
+        var end = html.indexOf("</li>", open);
+        var link = html.indexOf("<a", open), close = link === -1 ? -1 : html.indexOf(">", link);
+        if (end === -1 || close === -1 || close > end) { at = open; continue; }
+        rows.push({ tag: html.slice(link, close + 1), text: html.slice(close + 1, end).replace(/<[^>]*>/g, "").trim() });
+        rest.push(html.slice(from, at));
+        from = at = end + 5;
+    }
+    rest.push(html.slice(from));
+    return { rows: rows, html: rest.join("") };
+}
+
 class DefaultExtension extends MProvider {
     hasApi(name, minBuild) {
         if (typeof mangayomi === "undefined" || !mangayomi ||
@@ -98,10 +129,13 @@ class DefaultExtension extends MProvider {
         return res.body;
     }
 
-    async doc(path) {
+    async page(path) {
         var url = path.indexOf("http") === 0 ? path : this.getBaseUrl() + path;
-        var res = await this.client.get(url, this.headers());
-        var html = this.checkedBody(res);
+        return this.checkedBody(await this.client.get(url, this.headers()));
+    }
+
+    async doc(path) {
+        var html = await this.page(path);
         return { doc: new Document(html), html: html };
     }
 
@@ -237,7 +271,12 @@ class DefaultExtension extends MProvider {
     }
 
     async getDetail(url) {
-        var doc = (await this.doc(url)).doc;
+        var page = await this.page(url);
+        // Le date di AniList arrivano mentre si legge il resto della pagina.
+        var alId = (page.match(/href=["'][^"']*anilist\.co\/anime\/(\d+)/) || [])[1] || "";
+        var dates = alId ? this.anilistEpisodes(alId) : null;
+        var split = splitEpisodes(page);
+        var doc = new Document(split.html);
         var info = doc.selectFirst("div.widget.info");
 
         var description = "";
@@ -268,26 +307,23 @@ class DefaultExtension extends MProvider {
 
         var chapters = [];
         var seen = {};
-        for (var li of doc.select("li.episode")) {
-            var a = li.selectFirst("a");
-            if (!a) continue;
-            var href = a.getHref;
+        var stable = this.hasApi("stableEpisodeIds");
+        for (var r = 0; r < split.rows.length; r++) {
+            var tag = split.rows[r].tag, href = tagAttribute(tag, "href");
             if (!href) continue;
-            var num = a.attr("data-episode-num") || a.attr("data-num") || a.text.trim();
-            var key = a.attr("data-id") || href;
+            var num = tagAttribute(tag, "data-episode-num") || tagAttribute(tag, "data-num") || split.rows[r].text;
+            var id = tagAttribute(tag, "data-id"), key = id || href;
             if (seen[key]) continue;
             seen[key] = true;
             var episode = { name: "Episodio " + num, url: href, _n: parseFloat(num) };
-            if (this.hasApi("stableEpisodeIds") && a.attr("data-id")) episode.id = "aw:" + key;
+            if (stable && id) episode.id = "aw:" + key;
             chapters.push(episode);
         }
         chapters.reverse();
 
         var cover = doc.selectFirst("div.thumb img");
         var coverUrl = cover ? cover.attr("src") || "" : "";
-        var al = doc.selectFirst('a[href*="anilist.co/anime/"]');
-        var alId = al ? ((al.attr("href") || "").match(/anime\/(\d+)/) || [])[1] : "";
-        var extra = alId ? await this.anilistEpisodes(alId) : {};
+        var extra = dates ? await dates : {};
         for (var e = 0; e < chapters.length; e++) {
             var ch = chapters[e];
             var info2 = extra[ch._n] || {};
@@ -310,8 +346,25 @@ class DefaultExtension extends MProvider {
 
     // AnimeWorld non ha date né miniature degli episodi. AniList (id nella pagina)
     // dà la data di uscita (anime recenti) e, per molti anime già usciti, titolo e
-    // miniatura degli episodi. Se non risponde, gli episodi restano come prima.
+    // miniatura degli episodi. Se non risponde, gli episodi restano come prima; se è
+    // lento non trattiene la scheda, e alla prossima apertura i dati sono già pronti.
     async anilistEpisodes(id) {
+        var cache = this.hasApi("cache") ? mangayomi.cache : null, key = "anilist:" + id;
+        try {
+            var known = cache && cache.get(key);
+            if (known) return JSON.parse(known);
+        } catch (e) {}
+        var job = this.fetchAnilist(id).then(function (out) {
+            if (cache && Object.keys(out).length) cache.set(key, JSON.stringify(out), 21600000);
+            return out;
+        });
+        if (typeof setTimeout !== "function") return job;
+        return Promise.race([job, new Promise(function (resolve) {
+            setTimeout(function () { resolve({}); }, 2000);
+        })]);
+    }
+
+    async fetchAnilist(id) {
         var out = {};
         try {
             var res = await this.client.post(

@@ -8,7 +8,7 @@ const mangayomiSources = [
         "typeSource": "single",
         "isNsfw": true,
         "itemType": 1,
-        "version": "1.4.28",
+        "version": "1.4.29",
         "dateFormat": "",
         "dateFormatLocale": "",
         "pkgPath": "anime/src/it/linkuniversale.js",
@@ -228,10 +228,11 @@ function humanDate(raw) {
 function videoFacts(html) {
     var text = unescapeJs(html);
     var dur = "", date = "";
+    var micro = /itemprop/i.test(html) ? html : "";
     var dm = text.match(/"duration"\s*:\s*"([^"]+)"/i) ||
-        html.match(/itemprop=["']duration["'][^>]*content=["']([^"']+)/i) ||
-        html.match(/content=["']([^"']+)["'][^>]*itemprop=["']duration["']/i) ||
-        html.match(/(?:property|name)=["'](?:video:duration|og:video:duration)["'][^>]*content=["']([^"']+)/i);
+        micro.match(/itemprop=["']duration["'][^>]*content=["']([^"']+)/i) ||
+        micro.match(/content=["']([^"']+)["'][^>]*itemprop=["']duration["']/i) ||
+        metaTags(html).match(/(?:property|name)=["'](?:video:duration|og:video:duration)["'][^>]*content=["']([^"']+)/i);
     if (dm) dur = humanDuration(dm[1]);
     var dt = text.match(/"(?:uploadDate|datePublished)"\s*:\s*"([^"]+)"/i) ||
         html.match(/<time[^>]*datetime=["']([^"']+)/i);
@@ -383,6 +384,58 @@ const CATEGORIES = [
 function isJavSite(url) {
     var h = hostOf(url);
     return /jav|tokyomotion|avhwa|sextb|7mmtv|missav|supjav|mythav/i.test(h);
+}
+
+// Tutti i collegamenti della pagina: elenco, categorie, episodi e pagina
+// successiva partono dagli stessi e li leggono una volta sola. Cercare «<a» e
+// «</a>» come testo costa molto meno della stessa ricerca con un'espressione
+// regolare, che su una pagina da 1 MB occupava da sola mezzo secondo.
+var anchorsMemo = [];
+
+function anchorsOf(html) {
+    html = String(html || "");
+    for (var i = 0; i < anchorsMemo.length; i++) {
+        if (anchorsMemo[i].html === html) return anchorsMemo[i].list;
+    }
+    var list = html.indexOf("</A>") === -1 && html.indexOf("<A ") === -1 ? scanAnchors(html) : matchAnchors(html);
+    anchorsMemo.unshift({ html: html, list: list });
+    if (anchorsMemo.length > 3) anchorsMemo.pop();
+    return list;
+}
+
+function scanAnchors(html) {
+    var list = [], at = 0;
+    while ((at = html.indexOf("<a", at)) !== -1) {
+        // «<article», «<abbr»: non sono collegamenti.
+        if (/\w/.test(html.charAt(at + 2))) { at += 2; continue; }
+        var open = html.indexOf(">", at + 2);
+        var close = open === -1 ? -1 : html.indexOf("</a>", open + 1);
+        if (close === -1) break;
+        list.push({ attrs: html.slice(at + 2, open), inner: html.slice(open + 1, close), all: html.slice(at, close + 4) });
+        at = close + 4;
+    }
+    return list;
+}
+
+// Solo quelli con un testo breve (pulsanti, numeri di pagina). Se il sito ne
+// ha lasciato uno aperto, il testo lungo contiene quello che interessa.
+function shortAnchors(html, max) {
+    var out = [];
+    anchorsOf(html).forEach(function (a) {
+        if (a.inner.length <= max) { out.push(a); return; }
+        var at = a.inner.lastIndexOf("<a ");
+        var open = at === -1 ? -1 : a.inner.indexOf(">", at);
+        if (open === -1 || a.inner.length - open - 1 > max) return;
+        out.push({ attrs: a.inner.slice(at + 2, open), inner: a.inner.slice(open + 1), all: a.all.slice(a.all.length - a.inner.length - 4 + at) });
+    });
+    return out;
+}
+
+// Pagine scritte con i tag in maiuscolo.
+function matchAnchors(html) {
+    var list = [], re = /<a\b([^>]*)>([\s\S]*?)<\/a>/gi, m;
+    while ((m = re.exec(html)) !== null) list.push({ attrs: m[1], inner: m[2], all: m[0] });
+    return list;
 }
 
 // Schede che non sono video: categorie (/categories/x, /c/x, /big-tits/),
@@ -583,13 +636,11 @@ function collectCategories(html, site) {
         if (!groups[seg]) groups[seg] = [];
         groups[seg].push({ name: label, url: url });
     };
-    var re = /<a\b([^>]*)>([\s\S]*?)<\/a>/gi;
-    var m, seen = 0;
-    while ((m = re.exec(text)) !== null && seen < 5000) {
-        seen++;
-        var href = (m[1].match(/\bhref\s*=\s*["']([^"'#][^"']*)["']/i) || ["", ""])[1];
+    var anchors = anchorsOf(text), seen = 0;
+    for (; seen < anchors.length && seen < 5000; seen++) {
+        var href = (anchors[seen].attrs.match(/\bhref\s*=\s*["']([^"'#][^"']*)["']/i) || ["", ""])[1];
         if (!href || /^(javascript|mailto|tel|data):/i.test(href)) continue;
-        push(m[2], href);
+        push(anchors[seen].inner, href);
     }
     var pair = /"(?:label|name|title)"\s*:\s*"((?:\\.|[^"\\]){2,40})"\s*,\s*"(?:href|url|link)"\s*:\s*"((?:\\.|[^"\\])+)"/g;
     var rev = /"(?:href|url|link)"\s*:\s*"((?:\\.|[^"\\])+)"\s*,\s*"(?:label|name|title)"\s*:\s*"((?:\\.|[^"\\]){2,40})"/g;
@@ -716,13 +767,65 @@ function decodeEntities(s) {
 }
 
 // Toglie gli escape tipici dei JSON dentro l'HTML (https:\/\/…, \u0026).
+var unescapeMemo = [];
+
 function unescapeJs(s) {
-    return String(s || "")
-        .replace(/\\u002[fF]/g, "/").replace(/\\u0026/g, "&").replace(/\\u003[dD]/g, "=")
+    s = String(s || "");
+    for (var i = 0; i < unescapeMemo.length; i++) if (unescapeMemo[i].from === s) return unescapeMemo[i].to;
+    var out = s.replace(/\\u002[fF]/g, "/").replace(/\\u0026/g, "&").replace(/\\u003[dD]/g, "=")
         .replace(/\\\//g, "/");
+    // Una pagina intera viene riletta più volte: dal titolo ai file del video.
+    if (s.length > 20000) {
+        unescapeMemo.unshift({ from: s, to: out });
+        if (unescapeMemo.length > 2) unescapeMemo.pop();
+    }
+    return out;
+}
+
+// Gli indirizzi di file video scritti nella pagina, in ordine. Si parte dalle
+// estensioni (.mp4, .m3u8…), che sono poche, e si allarga fino ai separatori:
+// provare ogni «//» di una pagina grande era la parte più lenta dell'apertura.
+var FILE_ADDRESS = new RegExp("(?:https?:)?\\/\\/.+?\\.(?:" + "m3u8|mp4|webm|mkv|mov|m4v" + ")(?:\\?.*)?$", "i");
+
+function fileAddresses(text) {
+    var stop = function (c) { return c === "" || " \t\n\r\f\v\u00a0\u2028\u2029\ufeff\"'<>\\()".indexOf(c) !== -1; };
+    var found = {};
+    "m3u8|mp4|webm|mkv|mov|m4v|M3U8|MP4|WEBM|MKV|MOV|M4V".split("|").forEach(function (ext) {
+        var mark = "." + ext, end = 0;
+        for (var at = text.indexOf(mark); at !== -1; at = text.indexOf(mark, Math.max(at + 1, end))) {
+            var start = at;
+            while (start > 0 && !stop(text.charAt(start - 1))) start--;
+            end = at + mark.length;
+            while (!stop(text.charAt(end))) end++;
+            var m = FILE_ADDRESS.exec(text.slice(start, end));
+            if (m) found[start + m.index] = m[0];
+        }
+    });
+    return Object.keys(found).map(Number).sort(function (a, b) { return a - b; }).map(function (index) {
+        return { 0: found[index], index: index };
+    });
+}
+
+// Solo i tag <meta>, con quel che segue: cercarli nel resto della pagina
+// costava quattro letture complete per ogni titolo.
+var metaMemo = { html: "", text: "" };
+
+function metaTags(html) {
+    html = String(html || "");
+    if (html.length < 20000 || html.indexOf("<META") !== -1) return html;
+    if (metaMemo.html === html) return metaMemo.text;
+    var parts = [], at = html.indexOf("<meta");
+    while (at !== -1) {
+        var next = html.indexOf("<meta", at + 5);
+        parts.push(html.slice(at, next === -1 ? at + 4000 : Math.min(next, at + 4000)));
+        at = next;
+    }
+    metaMemo = { html: html, text: parts.join("\n") };
+    return metaMemo.text;
 }
 
 function metaContent(html, names) {
+    html = metaTags(html);
     for (var i = 0; i < names.length; i++) {
         var n = names[i].replace(/[:.]/g, "\\$&");
         var re1 = new RegExp('<meta[^>]+(?:property|name|itemprop)=["\']' + n + '["\'][^>]*content=["\']([^"\']*)', "i");
@@ -935,8 +1038,7 @@ class DefaultExtension extends MProvider {
 
     // Poche schede vere e il testo della verifica: non è un elenco.
     pageIsAgeWall(html, url) {
-        if (this.looksLikeVideoPage(url, html)) return false;
-        if (!ageWallText(html)) return false;
+        if (!ageWallText(html) || this.looksLikeVideoPage(url, html)) return false;
         var cards = [];
         try { cards = this.cardsOf(html, url); } catch (e) {}
         var good = cards.filter(function (c) { return !ageJunkTitle(c.name); });
@@ -995,13 +1097,37 @@ class DefaultExtension extends MProvider {
         return "";
     }
 
+    // Alcuni siti rimandano ogni pagina alla versione nella lingua del telefono
+    // (www.pornhub.com → it.pornhub.com). Visto una volta, si va subito lì: un
+    // rinvio in meno a ogni passo e una sola connessione da aprire invece di due.
+    localHosts() {
+        if (this._hosts) return this._hosts;
+        try { this._hosts = this.hasApi("cache") && JSON.parse(mangayomi.cache.get("host") || "null"); } catch (e) {}
+        return this._hosts || (this._hosts = {});
+    }
+
+    localHost(url) {
+        var from = originOf(url), to = this.localHosts()[from];
+        return to ? to + String(url).slice(from.length) : url;
+    }
+
+    noteHost(url, res) {
+        var end = res && res.request && String(res.request.url || ""), from = originOf(url), to = originOf(end);
+        if (!to || to === from || this.localHosts()[from] === to || res.statusCode >= 400) return;
+        // Stessa pagina sullo stesso sito, cambia solo il nome davanti al dominio.
+        if (siteOf(to) !== siteOf(from) || end.slice(to.length) !== String(url).split("#")[0].slice(from.length)) return;
+        this.localHosts()[from] = to;
+        if (this.hasApi("cache")) mangayomi.cache.set("host", JSON.stringify(this.localHosts()), 21600000);
+    }
+
     // Una connessione che salta (rete del telefono, server lento) si riprova una
     // volta; poi un messaggio chiaro invece dell'errore tecnico dell'app.
     async getWithRetry(url, headers) {
         var started = Date.now();
         this._waiting = { url: url, at: started };
         try {
-            var res = await this.client.get(url, headers);
+            var res = await this.client.get(this.localHost(url), headers);
+            this.noteHost(url, res);
             this.noteResponse(url, res, started);
             return res;
         } catch (e) {
@@ -1055,6 +1181,25 @@ class DefaultExtension extends MProvider {
         var keys = Object.keys(this._pages);
         if (keys.length > 30) delete this._pages[keys[0]];
         return html;
+    }
+
+    // L'app chiude il motore appena la scheda è pronta, quindi un lavoro lasciato in
+    // corso andrebbe perso. Si conserva invece quello che serve al video, letto dalla
+    // pagina appena scaricata: toccando Guarda non va riaperta.
+    keepPlayers(link, html) {
+        if (this.saturnPath(link) || /^https?:\/\/(?:www\.)?animeworld\./i.test(link)) return;
+        var found = this.playersOf(html, link, 0);
+        // Le anteprime di altri video non servono e occuperebbero la memoria delle altre pagine.
+        found.videos = this.tidyVideos(found.videos);
+        mangayomi.cache.set("player:" + link.split("#")[0], JSON.stringify(found), 240000);
+    }
+
+    keptPlayers(link) {
+        try {
+            var kept = this.hasApi("cache") && JSON.parse(mangayomi.cache.get("player:" + link.split("#")[0]) || "null");
+            if (kept && (kept.videos.length || kept.frames.length || kept.ajax.calls.length)) return kept;
+        } catch (e) {}
+        return null;
     }
 
     // Il video si cerca già mentre guardi la scheda: quando tocchi Guarda è pronto.
@@ -1319,8 +1464,11 @@ class DefaultExtension extends MProvider {
     noteCategories(site, html, pageUrl) {
         var key = originOf(site);
         if (!key) return;
-        var found = collectCategories(html, key);
         var cache = this.readJson(PREF_NAV, {});
+        // Le categorie cambiano di rado: non si rileggono a ogni pagina dell'elenco.
+        var known = cache[key];
+        if (known && known.cats && known.cats.length >= 10 && Date.now() - known.at < 43200000) return;
+        var found = collectCategories(html, key);
         if (found.length) {
             cache[key] = { site: key, at: Date.now(), cats: found };
             this.prefs.setString(PREF_NAV, JSON.stringify(cache));
@@ -1422,8 +1570,9 @@ class DefaultExtension extends MProvider {
 
     sortLink(html, pageUrl, kind) {
         var words = this.kindWords(kind);
-        var re = /<a\b([^>]*)>([\s\S]{0,200}?)<\/a>/gi, m;
-        while ((m = re.exec(html)) !== null) {
+        var anchors = shortAnchors(html, 200);
+        for (var i = 0; i < anchors.length; i++) {
+            var m = ["", anchors[i].attrs, anchors[i].inner];
             var label = decodeEntities(m[2].replace(/<[^>]+>/g, " ")).toLowerCase();
             if (!label || label.length > 30) continue;
             var ok = false;
@@ -1478,8 +1627,9 @@ class DefaultExtension extends MProvider {
         var words = this.kindWords(kind);
         this.noteCategories(site, html, site + "/");
         var found = "", best = words.length;
-        var re = /<a\b([^>]*)>([\s\S]{0,300}?)<\/a>/gi, m;
-        while ((m = re.exec(html)) !== null) {
+        var anchors = shortAnchors(html, 300);
+        for (var i = 0; i < anchors.length; i++) {
+            var m = ["", anchors[i].attrs, anchors[i].inner];
             var label = decodeEntities(m[2].replace(/<[^>]+>/g, " ")).toLowerCase();
             if (!label || label.length > 30) continue;
             var rank = -1;
@@ -1714,7 +1864,10 @@ class DefaultExtension extends MProvider {
         var enabled = this.sites();
         var sites = GOON_SITES.filter(function (x) { return enabled.indexOf(x) !== -1; });
         if (!sites.length) sites = GOON_SITES;
-        var late = {};
+        // Non si aspetta il sito più lento: quando hanno risposto due siti su tre,
+        // agli altri resta un secondo e mezzo.
+        var late = {}, arrived = 0, hurry = null;
+        var enough = new Promise(function (resolve) { hurry = resolve; });
         var perSite = await Promise.all(sites.map(function (site) {
             var job = (async function () {
                 var received = {};
@@ -1734,11 +1887,17 @@ class DefaultExtension extends MProvider {
                     c.name = c.name + " · " + name;
                     return c;
                 });
-            })().catch(function () { return []; });
+            })().catch(function () { return []; }).then(function (r) {
+                if (r.length) arrived++;
+                if (arrived >= Math.ceil(sites.length * 2 / 3) && typeof setTimeout === "function") {
+                    setTimeout(function () { hurry(late); }, 1500);
+                }
+                return r;
+            });
             var timer = new Promise(function (resolve) {
                 if (typeof setTimeout === "function") setTimeout(function () { resolve(late); }, 20000);
             });
-            return Promise.race([job, timer]).then(function (r) { return r === late ? [] : r; });
+            return Promise.race([job, enough, timer]).then(function (r) { return r === late ? [] : r; });
         }));
         var list = [], seen = {};
         for (var i = 0; ; i++) {
@@ -2104,32 +2263,30 @@ class DefaultExtension extends MProvider {
         html = String(html || "").replace(/THUMBNUM/g, "1");
         var out = [];
         var site = siteOf(pageUrl);
-        var re = /<a\b([^>]*)>([\s\S]*?)<\/a>/gi;
-        var m;
+        var anchors = anchorsOf(html);
         // Il titolo spesso sta in un altro link verso la stessa pagina.
-        var titles = {};
-        var tr = /<a\b([^>]*)>([\s\S]*?)<\/a>/gi, t2;
-        while ((t2 = tr.exec(html)) !== null) {
-            var hh = t2[1].match(/\bhref\s*=\s*["']([^"']+)["']/i);
+        var titles = {}, links = [];
+        for (var t = 0; t < anchors.length; t++) {
+            var hh = anchors[t].attrs.match(/\bhref\s*=\s*["']([^"']+)["']/i);
+            links.push(hh ? resolveUrl(hh[1], pageUrl).split("#")[0] : "");
             if (!hh) continue;
-            var key = resolveUrl(hh[1], pageUrl).split("#")[0];
-            var cand = decodeEntities((t2[1].match(/\btitle\s*=\s*["']([^"']+)["']/i) || ["", ""])[1]) ||
-                decodeEntities(t2[2].replace(/<[^>]+>/g, " "));
+            var key = links[t];
+            var cand = decodeEntities((anchors[t].attrs.match(/\btitle\s*=\s*["']([^"']+)["']/i) || ["", ""])[1]) ||
+                decodeEntities(anchors[t].inner.replace(/<[^>]+>/g, " "));
             if (!weakTitle(cand) && cand.length < 200 && (!titles[key] || cand.length > titles[key].length)) titles[key] = cand;
         }
-        while ((m = re.exec(html)) !== null) {
-            var attrs = m[1], inner = m[2];
-            if (!/<img\b/i.test(inner) && !pickImage(m[0]).src) continue;
-            var hrefM = attrs.match(/\bhref\s*=\s*["']([^"']+)["']/i);
-            if (!hrefM) continue;
-            var link = resolveUrl(hrefM[1], pageUrl).split("#")[0];
+        for (var n = 0; n < anchors.length; n++) {
+            var link = links[n];
+            if (!link || siteOf(link) !== site) continue;
+            var attrs = anchors[n].attrs, inner = anchors[n].inner;
+            if (!/<img\b/i.test(inner) && !pickImage(anchors[n].all).src) continue;
             if (!link || siteOf(link) !== site || /[{}]/.test(link)) continue;
             var path = link.replace(/^https?:\/\/[^\/]+/, "");
             if (path === "" || path === "/" || /\.(jpe?g|png|gif|webp|svg|css|js)(\?|$)/i.test(path)) continue;
             if (!isContentPath(path)) continue;
 
             var picked = pickImage(inner);
-            if (!picked.src) picked = pickImage(m[0]);
+            if (!picked.src) picked = pickImage(anchors[n].all);
             var img = picked.tag;
             var src = picked.src;
             var title = "";
@@ -2329,8 +2486,9 @@ class DefaultExtension extends MProvider {
         var prefix = listPrefix(pageUrl);
         var bestNext = "";
         var bestNumber = "";
-        var re = /<a\b([^>]*)>([\s\S]{0,240}?)<\/a>/gi, a;
-        while ((a = re.exec(html)) !== null) {
+        var anchors = shortAnchors(html, 240);
+        for (var i = 0; i < anchors.length; i++) {
+            var a = ["", anchors[i].attrs, anchors[i].inner];
             var hrefM = a[1].match(/\bhref\s*=\s*["']([^"'#][^"']*)["']/i);
             if (!hrefM) continue;
             var u = abs(hrefM[1]);
@@ -2424,7 +2582,9 @@ class DefaultExtension extends MProvider {
                 if (image) chapters[0].thumbnailUrl = image;
                 if (chapters[0].name === "Video · " + facts.duration) chapters[0].name = "Video";
             }
-            try { this.startPrefetch(link); } catch (e) {}
+            try {
+                if (this.hasApi("cache")) this.keepPlayers(link, html); else this.startPrefetch(link);
+            } catch (e) {}
         }
         this.remember({ name: title, imageUrl: image, link: link });
         return {
@@ -2446,9 +2606,9 @@ class DefaultExtension extends MProvider {
         var site = siteOf(pageUrl);
         var found = {};
         var list = [];
-        var re = /<a\b([^>]*)>([\s\S]*?)<\/a>/gi;
-        var m;
-        while ((m = re.exec(html)) !== null) {
+        var anchors = anchorsOf(html);
+        for (var i = 0; i < anchors.length; i++) {
+            var m = ["", anchors[i].attrs, anchors[i].inner];
             var hrefM = m[1].match(/\bhref\s*=\s*["']([^"']+)["']/i);
             if (!hrefM) continue;
             var link = resolveUrl(hrefM[1], pageUrl).split("#")[0];
@@ -2525,27 +2685,33 @@ class DefaultExtension extends MProvider {
             } catch (e) {}
         }
 
-        var html = await this.fetchPage(link);
-        videos = videos.concat(await this.videosFromHtml(html, link, 0));
+        var html = "", kept = this.keptPlayers(link);
+        if (kept) videos = await this.openPlayers(kept, link, 0);
+        if (!videos.length) {
+            html = await this.fetchPage(link);
+            videos = await this.videosFromHtml(html, link, 0);
+        }
 
-        // Stesso file con parametri diversi (?rnd=…, ?v=…): uno solo, quello
-        // con l'etichetta di qualità se c'è.
-        videos.sort(function (a, b) { return (b._score || 0) - (a._score || 0); });
-        var seen = {};
-        videos = videos.filter(function (v) {
-            var k = String(v.url).split("?")[0].replace(/\/+$/, "");
-            if (seen[k]) return false;
-            seen[k] = true;
-            return true;
-        });
-        videos.sort(function (a, b) { return (b._score || 0) - (a._score || 0); });
-        videos = this.onlyThisVideo(videos);
+        videos = this.tidyVideos(videos);
         videos.forEach(function (v) { delete v._score; });
         videos = this.orderByPreferredQuality(videos);
         if (!videos.length) {
             throw new Error(this.diagnose(html, "nessun video"));
         }
         return videos;
+    }
+
+    // Stesso file con parametri diversi (?rnd=…, ?v=…): uno solo, quello
+    // con l'etichetta di qualità se c'è.
+    tidyVideos(videos) {
+        var best = function (a, b) { return (b._score || 0) - (a._score || 0); };
+        var seen = {};
+        return this.onlyThisVideo(videos.sort(best).filter(function (v) {
+            var k = String(v.url).split("?")[0].replace(/\/+$/, "");
+            if (seen[k]) return false;
+            seen[k] = true;
+            return true;
+        }).sort(best));
     }
 
     // Alcune pagine (Pornhub) contengono anche i file delle anteprime di altri video,
@@ -2588,9 +2754,9 @@ class DefaultExtension extends MProvider {
         var text = unescapeJs(html);
         var out = [];
         var seen = {};
-        var re = new RegExp("(?:https?:)?\\/\\/[^\\s\"'<>\\\\()]+?\\.(?:" + VIDEO_EXT + ")(?:\\?[^\\s\"'<>\\\\()]*)?(?=[\\s\"'<>\\\\()]|$)", "gi");
-        var m;
-        while ((m = re.exec(text)) !== null) {
+        var m, files = fileAddresses(text);
+        for (var f = 0; f < files.length; f++) {
+            m = files[f];
             var u = resolveUrl(m[0].replace(/&amp;/g, "&"), pageUrl);
             if (!u || seen[u] || NOT_THE_VIDEO.test(u)) continue;
             // Indirizzo KVS ancora mescolato: lo legge il blocco qui sotto.
@@ -2601,8 +2767,9 @@ class DefaultExtension extends MProvider {
         }
         // Player KVS (molti siti tube): video_url / video_alt_url con l'etichetta della qualità.
         var kvs = /\b(video_url|video_alt_url\d*)\s*:\s*'((?:function\/\d+\/)?https?:\/\/[^']+)'/g;
-        var license = (text.match(/\blicense_code\s*:\s*'([^']+)'/) || [])[1];
-        while ((m = kvs.exec(text)) !== null) {
+        var hasKvs = text.indexOf("video_url") !== -1 || text.indexOf("video_alt_url") !== -1;
+        var license = hasKvs ? (text.match(/\blicense_code\s*:\s*'([^']+)'/) || [])[1] : "";
+        while (hasKvs && (m = kvs.exec(text)) !== null) {
             m[2] = kvsFile(m[2], license);
             if (seen[m[2]]) continue;
             seen[m[2]] = true;
@@ -2660,9 +2827,9 @@ class DefaultExtension extends MProvider {
 
     // Siti WordPress col tema DooPlay (molti siti hentai e anime): il player
     // non è nella pagina, arriva da admin-ajax.php quando si sceglie il server.
-    async ajaxPlayers(html, pageUrl) {
+    ajaxCalls(html, pageUrl) {
+        if (html.indexOf("get_player_contents") === -1 && html.indexOf("data-nume") === -1) return { url: "", calls: [] };
         var ajax = (html.match(/https?:\/\/[^"'\s]+\/wp-admin\/admin-ajax\.php/) || [resolveUrl("/wp-admin/admin-ajax.php", pageUrl)])[0].replace(/\\\//g, "/");
-        var h = { "Referer": pageUrl, "X-Requested-With": "XMLHttpRequest", "Content-Type": "application/x-www-form-urlencoded" };
         var calls = [];
         var gp = html.match(/action\s*:\s*["']get_player_contents["']\s*,\s*a\s*:\s*["']?(\d+)/);
         if (gp) calls.push({ body: "action=get_player_contents&a=" + gp[1] + "&i=1", kind: "list" });
@@ -2671,7 +2838,13 @@ class DefaultExtension extends MProvider {
             if (o[3] === "trailer") continue;
             calls.push({ body: "action=doo_player_ajax&post=" + o[2] + "&nume=" + o[3] + "&type=" + o[1], kind: "doo" });
         }
+        return { url: ajax, calls: calls };
+    }
+
+    async ajaxPlayers(request, pageUrl) {
+        var ajax = request.url, calls = request.calls;
         if (!calls.length) return [];
+        var h = { "Referer": pageUrl, "X-Requested-With": "XMLHttpRequest", "Content-Type": "application/x-www-form-urlencoded" };
         var self = this;
         var found = await Promise.all(calls.map(function (c) {
             return self.client.post(ajax, h, c.body).then(function (res) {
@@ -2694,13 +2867,19 @@ class DefaultExtension extends MProvider {
     }
 
     async videosFromHtml(html, pageUrl, depth) {
+        return this.openPlayers(this.playersOf(html, pageUrl, depth), pageUrl, depth);
+    }
+
+    // Quello che la pagina dice già: i file del video e i riquadri dei player,
+    // che sono ancora da aprire.
+    playersOf(html, pageUrl, depth) {
         var videos = [];
         html = html + unpackAll(html);
         var direct = this.directCandidates(html, pageUrl).concat(this.declaredCandidates(html, pageUrl));
         for (var i = 0; i < direct.length; i++) {
             videos.push(this.video(direct[i].url, hostOf(pageUrl).replace(/^www\./, ""), direct[i].quality, pageUrl));
         }
-        if (depth >= 2) return videos;
+        if (depth >= 2) return { videos: videos, frames: [], ajax: { url: "", calls: [] } };
 
         var frames = [];
         hiddenPlayerUrls(html).forEach(function (u) {
@@ -2724,7 +2903,10 @@ class DefaultExtension extends MProvider {
         // Player dichiarati nei dati della pagina (JSON-LD embedUrl, og:video che è una pagina).
         var decl = unescapeJs(html).match(/"embedUrl"\s*:\s*"([^"]+)"/i);
         var ogv = metaContent(html, ["og:video:secure_url", "og:video:url", "og:video", "twitter:player"]);
+        // Alcuni siti (Pornhub) al posto dell'indirizzo danno il codice da incollare altrove,
+        // «&lt;iframe src=&quot;…»: con un video già trovato porta allo stesso video.
         [decl ? decl[1] : "", ogv].forEach(function (u) {
+            if (/&(?:amp;)?lt;|</.test(u)) return;
             u = resolveUrl(u, pageUrl);
             if (u && u !== pageUrl && !new RegExp("\\.(" + VIDEO_EXT + ")(\\?|$)", "i").test(u) && !AD_HOSTS.test(u) && frames.indexOf(u) === -1) frames.push(u);
         });
@@ -2735,7 +2917,12 @@ class DefaultExtension extends MProvider {
             if (frames.indexOf(m[0]) === -1) frames.push(m[0]);
         }
 
-        (await this.ajaxPlayers(html, pageUrl)).forEach(function (u) {
+        return { videos: videos, frames: frames, ajax: this.ajaxCalls(html, pageUrl) };
+    }
+
+    async openPlayers(found, pageUrl, depth) {
+        var videos = found.videos, frames = found.frames;
+        (await this.ajaxPlayers(found.ajax, pageUrl)).forEach(function (u) {
             if (frames.indexOf(u) === -1) frames.unshift(u);
         });
 

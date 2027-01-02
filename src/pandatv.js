@@ -8,7 +8,7 @@ const mangayomiSources = [
         "typeSource": "single",
         "isNsfw": true,
         "itemType": 1,
-        "version": "1.0.5",
+        "version": "1.0.6",
         "dateFormat": "",
         "dateFormatLocale": "",
         "pkgPath": "anime/src/it/pandatv.js",
@@ -334,17 +334,17 @@ class DefaultExtension extends MProvider {
     // L'elenco intero sta intorno ai duecento: si prende tutto e si pagina dopo,
     // così categoria, minori e dirette chiuse non lasciano pagine vuote.
     // Per venti secondi si riusa, così scorrere le pagine non rifà le richieste.
-    async fetchLives(sort) {
+    // Con «enough» la prima risposta basta se contiene già una pagina intera: il server
+    // è lontano e ogni richiesta in più costa quasi mezzo secondo.
+    async fetchLives(sort, enough) {
         var key = sort || "user";
         var now = Date.now();
-        if (this._cache && this._cache.key === key && now - this._cache.at < 20000) return this._cache.list;
+        var saved = this.savedLives(key);
+        if (saved) return saved;
         var params = sortParams(key);
-        var out = [];
-        var seen = {};
-        var offset = 0;
-        var total = 1;
-        while (offset < total && offset < 2000) {
-            var data = await this.apiPost("/v1/live", {
+        var self = this;
+        var load = async function (offset) {
+            var data = await self.apiPost("/v1/live", {
                 orderBy: params.orderBy,
                 onlyNewBj: params.onlyNewBj,
                 onlyRealTimeYN: params.onlyRealTimeYN,
@@ -354,19 +354,26 @@ class DefaultExtension extends MProvider {
             if (data.result === false) {
                 throw new Error(data.message ? String(data.message) : "PandaTV non ha dato l'elenco. Tocca Riprova.");
             }
-            var list = data.list || [];
-            var page = data.page || {};
-            if (page.total != null) total = page.total;
-            if (!list.length) break;
-            for (var i = 0; i < list.length; i++) {
-                var id = list[i] && list[i].userId;
-                if (!id || seen[id]) continue;
+            return data;
+        };
+        var first = await load(0);
+        var step = (first.list || []).length;
+        var total = first.page && first.page.total != null ? first.page.total : step;
+        var partial = enough && step >= 100 && enough((first.list || []).filter(function (it) { return it && !it.listUp; }));
+        var offsets = [];
+        // Le pagine dopo la prima si chiedono insieme, non una dopo l'altra.
+        for (var offset = step; !partial && step >= 100 && offset < total && offset < 2000; offset += step) offsets.push(offset);
+        var answers = [first].concat(await Promise.all(offsets.map(load)));
+        var out = [];
+        var seen = {};
+        answers.forEach(function (data) {
+            (data.list || []).forEach(function (item) {
+                var id = item && item.userId;
+                if (!id || seen[id]) return;
                 seen[id] = true;
-                out.push(list[i]);
-            }
-            offset += list.length;
-            if (list.length < 100) break;
-        }
+                out.push(item);
+            });
+        });
         // Il sito incolla in cima chi ha pagato «listUp», anche con pochi
         // spettatori. Popolari e Recenti seguono l'ordine vero; quel riquadro
         // resta in fondo, non scompare.
@@ -377,21 +384,52 @@ class DefaultExtension extends MProvider {
             else organic.push(out[j]);
         }
         out = organic.concat(pin);
-        this._cache = { key: key, at: now, list: out };
-        if (!this._byId) this._byId = {};
-        if (!this._byIdAt) this._byIdAt = {};
-        for (var k = 0; k < out.length; k++) {
-            this._byId[out[k].userId] = out[k];
-            this._byIdAt[out[k].userId] = now;
-        }
+        this.keepLives(key, now, out, partial);
+        out.partial = !!partial;
         return out;
     }
 
+    // L'app usa un motore nuovo a ogni passo: senza la sua memoria, scorrere le pagine e
+    // aprire una scheda rifacevano tutte le richieste. Si conservano solo i campi usati.
+    keepLives(key, now, list, partial) {
+        var rows = list.map(function (it) {
+            var slim = {};
+            ["userId", "userIdx", "userNick", "title", "category", "isAdult", "isPw", "type", "user", "sizeHeight", "isLive",
+                "onAirType", "liveType", "newBjYN", "latencyMode", "listUp", "ivsThumbnail", "thumbUrl", "userImg"].forEach(function (name) {
+                if (it[name] !== undefined && it[name] !== null && it[name] !== "") slim[name] = it[name];
+            });
+            return slim;
+        });
+        var entry = { at: now, list: rows, partial: !!partial };
+        this._lives = this._lives || {};
+        this._lives[key] = entry;
+        if (this.hasApi("cache")) {
+            try { mangayomi.cache.set("lives:" + key, JSON.stringify(entry), 120000); } catch (e) {}
+        }
+    }
+
+    livesEntry(key) {
+        this._lives = this._lives || {};
+        if (!this._lives[key] && this.hasApi("cache")) {
+            try { this._lives[key] = JSON.parse(mangayomi.cache.get("lives:" + key) || "null"); } catch (e) {}
+        }
+        return this._lives[key] || null;
+    }
+
+    savedLives(key) {
+        var entry = this.livesEntry(key);
+        return entry && !entry.partial && Date.now() - entry.at < 20000 ? entry.list : null;
+    }
+
     cached(userId) {
-        var it = this._byId && this._byId[userId];
-        if (!it) return null;
-        if (Date.now() - (this._byIdAt[userId] || 0) > 120000) return null;
-        return it;
+        var self = this, best = null;
+        ["user", "new", "hot", "liveplus", "newbj"].forEach(function (key) {
+            var entry = self.livesEntry(key);
+            if (!entry || Date.now() - entry.at > 120000 || best && best.at >= entry.at) return;
+            var row = entry.list.filter(function (it) { return it.userId === userId; })[0];
+            if (row) best = { at: entry.at, row: row };
+        });
+        return best && best.row;
     }
 
     // Il sito impiega oltre un secondo: aprendo il video si riusano nome e numero del
@@ -449,12 +487,23 @@ class DefaultExtension extends MProvider {
 
     async getPopular(page, filters) {
         if (this.filteredList(filters)) return this.search("", page, filters);
-        return this.page(this.openable(await this.fetchLives("user"), ""), page);
+        return this.firstRows("user", page);
+    }
+
+    // La pagina 1 si apre con la prima risposta del sito; le altre usano l'elenco intero.
+    async firstRows(sort, page) {
+        var self = this;
+        var lives = await this.fetchLives(sort, page > 1 ? null : function (rows) {
+            return self.openable(rows, "").length >= PER_PAGE;
+        });
+        var result = this.page(this.openable(lives, ""), page);
+        if (lives.partial) result.hasNextPage = true;
+        return result;
     }
 
     async getLatestUpdates(page, filters) {
         if (this.filteredList(filters)) return this.search("", page, filters);
-        return this.page(this.openable(await this.fetchLives("new"), ""), page);
+        return this.firstRows("new", page);
     }
 
     async channelResult(userId) {
@@ -531,18 +580,22 @@ class DefaultExtension extends MProvider {
         if (hasMinorMark(userId)) {
             throw new Error("Questa diretta è esclusa: titolo o tag indicano minori.");
         }
+        var known = this.cached(userId);
+        var locked = known && lockedReason(known);
+        // L'elenco dice già il numero del canale: dati del BJ e diretta si chiedono insieme.
+        var early = known && known.userIdx && !locked ? this.play(userId, known.userIdx) : null;
+        if (early) early.catch(function () {});
         var info = await this.bj(userId);
         if (!info) throw new Error("Questo BJ non esiste su PandaTV («" + userId + "»).");
         var nick = String(info.nick || userId).trim();
         if (hasMinorMark(nick)) {
             throw new Error("Questa diretta è esclusa: titolo o tag indicano minori.");
         }
-        var known = this.cached(userId);
         var play = null;
-        if (known && lockedReason(known)) {
+        if (locked) {
             play = { media: known, result: false };
         } else {
-            play = await this.play(userId, info.idx);
+            play = await (early && String(known.userIdx) === String(info.idx) ? early : this.play(userId, info.idx));
         }
         var media = (play && play.media) || known || {};
         var title = String(media.title || info.channelTitle || nick).trim();
